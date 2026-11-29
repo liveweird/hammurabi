@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.4.0",
+    date: "2026-11-29",
+    en: `**Hammurabi 1.4.0 — Applies to.**
+
+- An ADR can now say what it **applies to**. The new **Applies to** tab takes a scope query for the assets concerned, how compliance is checked (an automated check with a freshness period, or a manual check with a cadence and instructions) and an optional comply-by date. While you edit, a live preview shows how many assets match, by blueprint and team, with a sample and any problems in the query.
+- An ADR with a scope enters review only when the query is accepted. The Approver sees the whole scope next to **Activate**. A decision in force can have its scope amended with a reason, but never emptied.
+- A decision in force reaches Toadie as a rule, and stays up to date when the decision is amended, withdrawn, replaced, expires or is deleted. The **Conformance** panel shows how many assets the rule covers, their status and the health of the scope. Administrators also see delivery figures in telemetry.
+- The integration is off until an administrator switches it on, and nothing changes before that. If it is switched off later, stored scopes are kept: an ADR that is not yet in force can still use **Remove scope**, and one in force keeps its scope until it is withdrawn or replaced.
+- **For operators:** after restoring a database backup, follow the Toadie step of the backup and restore runbook. Rolling back to 1.3.x is possible, but read the rollback note first: an ADR deleted while on 1.3.x may stay enforced in Toadie until the remedy in that note is applied.`,
+    pl: `**Hammurabi 1.4.0 — zakres stosowania.**
+
+- ADR może teraz określać, czego **dotyczy**. Nowa karta **Zakres stosowania** zawiera zapytanie wskazujące zasoby, sposób sprawdzania zgodności (kontrolę automatyczną z okresem aktualności wyniku albo kontrolę ręczną z częstotliwością i instrukcją) oraz opcjonalny termin zgodności. Podczas edycji podgląd na żywo pokazuje, ile zasobów pasuje, w podziale na szablony i zespoły, wraz z przykładowymi zasobami i problemami w zapytaniu.
+- ADR z zakresem trafia do przeglądu tylko wtedy, gdy zapytanie zostanie zaakceptowane. Osoba zatwierdzająca widzi cały zakres obok przycisku **Aktywuj**. Zakres obowiązującej decyzji można poprawić z uzasadnieniem, ale nie można go opróżnić.
+- Obowiązująca decyzja trafia do Toadie jako reguła i pozostaje aktualna, gdy decyzja zostanie poprawiona, wycofana, zastąpiona, wygaśnie lub zostanie usunięta. Panel **Zgodność** pokazuje, ile zasobów obejmuje reguła, jaki mają status i w jakim stanie jest zakres. Administratorzy/administratorki widzą też w telemetrii dane o wysyłce.
+- Integracja jest wyłączona, dopóki administrator/ka jej nie włączy, a do tego czasu nic się nie zmienia. Po późniejszym wyłączeniu zapisane zakresy zostają: ADR, który jeszcze nie obowiązuje, nadal może skorzystać z **Usuń zakres**, a obowiązujący zachowuje zakres, dopóki nie zostanie wycofany lub zastąpiony.
+- **Dla osób obsługujących wdrożenie:** po odtworzeniu bazy z kopii zapasowej wykonaj krok dotyczący Toadie z procedury kopii zapasowych i odtwarzania. Powrót do wersji 1.3.x jest możliwy, ale najpierw przeczytaj notatkę o wycofaniu: ADR usunięty w wersji 1.3.x może nadal być egzekwowany w Toadie, dopóki nie zastosujesz opisanego tam środka zaradczego.`,
+  },
+  {
     version: "1.3.1",
     date: "2026-11-22",
     en: `**Hammurabi 1.3.1 — My work, tightened.**

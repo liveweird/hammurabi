@@ -91,7 +91,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.3.1** (My work, tightened; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.4.0** (Applies to; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -108,6 +108,7 @@ Each increment is built and gated on its own. **Current version: 1.3.1** (My wor
 | **1.1.0 Write and see** (requested by the user 2026-11-21) | The visual Markdown editor for every long text field (Lettuce's `MarkdownEditor`, MDXEditor, with a Markdown source view; a save without typing changes nothing) and the Lifecycle tab on the ADR page (Lettuce's `LifecycleDiagram`: every status and move, who may make it, where the ADR is and the caller's own moves highlighted), released |
 | **1.2.0 Safety net** (the user's "1.2.0 = 1–3", 2026-11-21) | C-SEC-4: the per-actor mail budget (V21, 200 notices a UTC day, system notices charged to the Approver) and the `adr-write` bucket (120/min); the `PREDECESSOR_ENDED` event and notice for a pending successor whose predecessor ends unreplaced; C-ARCH-2: `db-backup.sh`/`db-restore.sh` (Adder's), the drill and the runbook, released |
 | **1.3.0 My work** | Personal landing page at `/my-work`, one DACI role filter, actionable and watch items, seven days of activity, and the caller's open ADRs. The capped read is `GET /adrs/my-work`. |
+| **1.4.0 Applies to** (conformance P1 with Toadie) | An ADR says what it applies to (a Toadie scope query, an automated or manual check, a comply-by date, per-asset overrides through the API), a live scope preview, the review gate, the Approver's whole-scope view, the rule pushed to Toadie through an outbox (V23, V24), the Conformance panel and the ADMIN outbound telemetry; off by default (`TOADIE_ENABLED`). Compliance results come with Toadie's later releases. |
 
 ## Donors
 
@@ -132,6 +133,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.4.0 — Applies to (2026-11-29)
+
+An ADR can say what it applies to: a Toadie scope query, how it is checked (an automated check with a freshness period, or a manual cadence with instructions), an optional comply-by date and per-asset overrides (no overrides editor in the UI yet). The Applies to tab shows a live scope preview while editing, an ADR with a scope enters review only when Toadie accepts the query, the Approver sees the whole scope next to Activate, and a decision in force can have its scope amended with a reason but never emptied. A decision in force is pushed to Toadie as a rule (on activation, amendment, withdrawal, supersede, expiry and deletion) through an outbox with retries, backoff and a periodic resync; the Conformance panel shows the covered assets and their status (1.4.0 reports `UNKNOWN`/`ADOPTING`; compliance comes with Toadie's later releases) and the scope's health, and the ADMIN telemetry panel gains an outbound section. Off by default (`TOADIE_ENABLED=false`); turning it on needs `TOADIE_BASE_URL` and `TOADIE_API_KEY` (a Toadie integration key with the `rules` scope), optionally `TOADIE_ALLOWED_CIDRS` (`security.md` "Outbound HTTP calls", `adr-model.md` "Applies to and enforcement" and "Delivery"). Migrations V23 and V24, both additive. **Upgrade:** (1) nothing changes until the integration is switched on. (2) Switching it off later keeps stored scopes: an ADR not yet in force can still remove its scope ("Remove scope"), one in force keeps it until withdrawn or superseded, and Toadie keeps the last rule it was sent. (3) After restoring Hammurabi's database, follow `persistence.md` "Backup and restore" (the Toadie step). (4) Rolling back to 1.3.x is possible (V23 and V24 are additive), but read the V24 rollback note in `persistence.md`: a soft delete made on 1.3.x does not bump the revision, so Toadie may keep enforcing a rule for an ADR deleted during the rollback until the remedy SQL is run.
 
 ### v1.3.1 — My work, tightened (2026-11-22)
 

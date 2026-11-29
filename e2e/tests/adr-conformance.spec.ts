@@ -11,7 +11,7 @@ import { adrRevision, apiAs, apiAsAdmin, completeAdrBody, createAdrViaApi, creat
 type Person = Awaited<ReturnType<typeof createUserViaApi>>;
 
 /** The one sentence the server says when Toadie answered 401 or 403 (`AdrScopeCheck.kt`, sync point S1): ours, never Toadie's text. */
-const KEY_REJECTED = "The conformance service rejected this deployment's integration key; an administrator has to check the key and its scope";
+const KEY_REJECTED = "The conformance service rejected this deployment's integration key: an administrator has to check the key and its permissions";
 
 /** A scope query of this test's own; `marker` is one of the fake's switches (`__DIAG__`, `__DOWN__`, `__DENY__`, `__SLOW_PUSH__`). */
 function scopeQuery(label: string, marker = ""): string {
@@ -162,7 +162,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
     // The review gate cannot ask Toadie: nothing was changed, and the status says so in words.
     const status = page.getByRole("region", { name: "Status" });
     await status.getByRole("button", { name: "Send to review" }).click();
-    await expect(page.getByText("Toadie is not reachable right now, nothing was changed.")).toBeVisible();
+    await expect(page.getByText("Toadie cannot be used right now, nothing was changed.")).toBeVisible();
     await expect(status.getByText("In review")).toHaveCount(0);
 
     // The preview of the stored scope says the same with a Retry, which asks again (and is told the same while Toadie is down).
@@ -170,11 +170,11 @@ test.describe("the Applies to tab and the conformance integration", () => {
     const tab = page.getByRole("tabpanel", { name: "Applies to" });
     await tab.getByRole("button", { name: "Edit" }).click();
     await tab.getByRole("button", { name: "Check scope" }).click();
-    await expect(tab.getByText("Toadie is not answering right now.")).toBeVisible();
+    await expect(tab.getByText("Toadie cannot be used right now.")).toBeVisible();
     const retry = tab.getByRole("button", { name: "Retry" });
     await expect(retry).toBeVisible();
     await retry.click();
-    await expect(tab.getByText("Toadie is not answering right now.")).toBeVisible();
+    await expect(tab.getByText("Toadie cannot be used right now.")).toBeVisible();
     await expect(retry).toBeEnabled();
   });
 
@@ -186,7 +186,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
     // The review gate says it too, under its own sentence, and moves nothing.
     const status = page.getByRole("region", { name: "Status" });
     await status.getByRole("button", { name: "Send to review" }).click();
-    await expect(status.getByText("Toadie is not reachable right now, nothing was changed.")).toBeVisible();
+    await expect(status.getByText("Toadie cannot be used right now, nothing was changed.")).toBeVisible();
     await expect(status.getByText(KEY_REJECTED)).toBeVisible();
     await expect(status.getByText("In review")).toHaveCount(0);
 
@@ -197,7 +197,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
 
     // The sentence names the cause and who must act, whichever of 401 and 403 Toadie answered; no Toadie text, no key.
     await expect(tab.getByText(KEY_REJECTED)).toBeVisible();
-    await expect(tab.getByText("Toadie is not answering right now.")).toBeVisible();
+    await expect(tab.getByText("Toadie cannot be used right now.")).toBeVisible();
     await expect(tab.getByRole("button", { name: "Retry" })).toBeVisible();
   });
 });

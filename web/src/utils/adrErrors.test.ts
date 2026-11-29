@@ -57,7 +57,7 @@ describe("ADR write errors", () => {
     expect(adrWriteError(problem(429, "urn:hammurabi:problem:toadie-busy"), t, "transition")).toBe("Toadie is busy, try again in a minute.");
     expect(adrWriteError(problem(429, "urn:hammurabi:problem:toadie-busy"), t, "save")).toBe("Toadie is busy, try again in a minute.");
     expect(adrWriteError(problem(503, "urn:hammurabi:problem:toadie-unavailable"), t, "transition")).toBe(
-      "Toadie is not reachable right now, nothing was changed.",
+      "Toadie cannot be used right now, nothing was changed.",
     );
   });
 
@@ -96,7 +96,7 @@ describe("the enforcement write and the conformance reads", () => {
     expect(adrWriteError(problem(409, "urn:hammurabi:problem:revision-conflict"), t, "enforcement")).toMatch(/Someone else changed this ADR/);
     expect(adrWriteError(problem(409, "urn:hammurabi:problem:adr-frozen"), t, "enforcement")).toMatch(/frozen/);
     expect(adrWriteError(problem(409), t, "enforcement")).toMatch(/Someone else changed this ADR/);
-    expect(adrWriteError(problem(503, unavailable), t, "enforcement")).toBe("Toadie is not reachable right now, nothing was changed.");
+    expect(adrWriteError(problem(503, unavailable), t, "enforcement")).toBe("Toadie cannot be used right now, nothing was changed.");
     expect(adrWriteError(problem(429, busy), t, "enforcement")).toBe("Toadie is busy, try again in a minute.");
     expect(adrWriteError(problem(429), t, "enforcement")).not.toMatch(/Toadie/);
   });
@@ -111,7 +111,7 @@ describe("the enforcement write and the conformance reads", () => {
 
   test("a failed read says whose wait or silence it is, and falls back to the usual load sentence", () => {
     expect(conformanceLoadError(problem(429, busy), t)).toBe("Toadie is busy, try again in a minute.");
-    expect(conformanceLoadError(problem(503, unavailable), t)).toBe("Toadie is not answering right now.");
+    expect(conformanceLoadError(problem(503, unavailable), t)).toBe("Toadie cannot be used right now.");
     expect(conformanceLoadError(problem(429), t)).toBe(t("common.error.tooManyRequests"));
     expect(conformanceLoadError(problem(404), t)).toBe(t("common.error.loadFailedStatus", { status: 404 }));
   });

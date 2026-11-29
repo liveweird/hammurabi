@@ -123,8 +123,8 @@
     "count": "Assets",
     "team": "Team",
     "noTeam": "No team",
-    "reconciled": "Last checked {{when}}",
-    "neverReconciled": "Not checked yet",
+    "reconciled": "Last checked {{when}}.",
+    "neverReconciled": "Not checked yet.",
     "revision": "Toadie holds revision {{revision}} of this rule.",
     "healthTitle": "Scope health",
     "healthOther": "Reported problem: ",
@@ -142,7 +142,7 @@
   },
   "error": {
     "enforcementInvalid": "Toadie or the server refused this. Check that the scope query has no problems (the preview lists them), that the enforcement is complete, and that an amendment of a decision in force has its reason and keeps its scope.",
-    "unavailable": "Toadie is not answering right now.",
+    "unavailable": "Toadie cannot be used right now.",
     "busy": "Toadie is busy, try again in a minute."
   },
   "toast": {

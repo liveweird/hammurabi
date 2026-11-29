@@ -44,7 +44,7 @@ describe("AdrConformancePanel", () => {
     expect(row("Compliant")).toHaveTextContent("112");
     expect(row("Adopting")).toHaveTextContent("0");
     expect(within(counts).getAllByRole("row")).toHaveLength(7);
-    expect(screen.getByText("Last checked 2026-11-29 09:15 Toadie holds revision 7 of this rule.")).toBeInTheDocument();
+    expect(screen.getByText("Last checked 2026-11-29 09:15. Toadie holds revision 7 of this rule.")).toBeInTheDocument();
     const teams = screen.getByRole("table", { name: "Conformance by team" });
     expect(within(teams).getByText("payments")).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -67,7 +67,7 @@ describe("AdrConformancePanel", () => {
     });
     const user = userEvent.setup();
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope />);
-    expect(await screen.findByText("Toadie is not answering right now.")).toBeInTheDocument();
+    expect(await screen.findByText("Toadie cannot be used right now.")).toBeInTheDocument();
     expect(screen.getByText("The conformance service no longer holds this rule; it will be sent again")).toBeInTheDocument();
     // No automatic retry.
     await new Promise((resolve) => setTimeout(resolve, 100));

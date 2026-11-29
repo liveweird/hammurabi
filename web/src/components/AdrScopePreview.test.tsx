@@ -134,7 +134,7 @@ describe("AdrScopePreview", () => {
   test("Toadie being busy and being down are told apart, never retried and the server's reason is shown", async () => {
     const stub = stubFetch(() => problemBody(503, "urn:hammurabi:problem:toadie-unavailable", "The conformance service rejected this deployment's integration key"));
     const { unmount } = renderWithProviders(<AdrScopePreview query="FROM a" baseline="" />);
-    expect(await screen.findByText("Toadie is not answering right now.")).toBeInTheDocument();
+    expect(await screen.findByText("Toadie cannot be used right now.")).toBeInTheDocument();
     expect(screen.getByText("The conformance service rejected this deployment's integration key")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(stub.requests).toHaveLength(1);
@@ -177,7 +177,7 @@ describe("AdrScopePreview", () => {
     });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithProviders(<AdrScopePreview query="FROM a" baseline="" />);
-    await screen.findByText("Toadie is not answering right now.");
+    await screen.findByText("Toadie cannot be used right now.");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("150")).toBeInTheDocument();
     expect(stub.requests).toHaveLength(2);

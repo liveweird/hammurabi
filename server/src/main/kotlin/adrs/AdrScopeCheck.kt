@@ -91,7 +91,7 @@ private fun ConformanceFailure.unavailableDetail(): String = when (this) {
     ConformanceFailure.UNREACHABLE -> "The conformance service could not be reached"
     ConformanceFailure.TIMEOUT -> "The conformance service did not answer in time"
     ConformanceFailure.UNAUTHORIZED, ConformanceFailure.FORBIDDEN ->
-        "The conformance service rejected this deployment's integration key; an administrator has to check the key and its scope"
+        "The conformance service rejected this deployment's integration key: an administrator has to check the key and its permissions"
     ConformanceFailure.NOT_FOUND -> "The conformance service is not enabled on its side"
     ConformanceFailure.BAD_REQUEST -> "The conformance service refused the request"
     ConformanceFailure.SERVER_ERROR -> "The conformance service is failing"

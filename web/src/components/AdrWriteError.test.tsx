@@ -35,7 +35,7 @@ describe("AdrWriteError", () => {
   test("the server's own sentence for an unavailable Toadie is shown as its own line under the fixed words", () => {
     const unavailable = new ApiError(503, { type: "urn:hammurabi:problem:toadie-unavailable", status: 503, detail: "The conformance service rejected this deployment's integration key" });
     renderWithProviders(<AdrWriteError error={unavailable} kind="transition" onReloaded={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Toadie is not reachable right now, nothing was changed.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Toadie cannot be used right now, nothing was changed.");
     expect(screen.getByText("The conformance service rejected this deployment's integration key")).toBeInTheDocument();
   });
 

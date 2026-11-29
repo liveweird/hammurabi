@@ -267,7 +267,7 @@
     "successorNotAccepted": "This ADR cannot be activated yet: the Approver of the decision it replaces has to accept it first. Ask them to open that ADR and accept it.",
     "acceptGone": "That successor is not pending any more. Reload to see this ADR's latest state.",
     "acceptConflict": "This ADR is not in force yet, so its successor cannot be accepted. Reload to see its latest state.",
-    "conformanceUnavailable": "Toadie is not reachable right now, nothing was changed.",
+    "conformanceUnavailable": "Toadie cannot be used right now, nothing was changed.",
     "conformanceBusy": "Toadie is busy, try again in a minute."
   },
   "toast": {

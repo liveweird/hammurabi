@@ -135,7 +135,7 @@ describe("AdrEnforcementEditor", () => {
     ["404", problemBody(404), "This ADR no longer exists."],
     ["409 stale revision", problemBody(409, "urn:hammurabi:problem:revision-conflict"), /Someone else changed this ADR/],
     ["409 frozen", problemBody(409, "urn:hammurabi:problem:adr-frozen"), /This ADR is frozen/],
-    ["503 toadie-unavailable", problemBody(503, "urn:hammurabi:problem:toadie-unavailable", "The conformance service rejected this deployment's integration key"), "Toadie is not reachable right now, nothing was changed."],
+    ["503 toadie-unavailable", problemBody(503, "urn:hammurabi:problem:toadie-unavailable", "The conformance service rejected this deployment's integration key"), "Toadie cannot be used right now, nothing was changed."],
     ["429 toadie-busy", problemBody(429, "urn:hammurabi:problem:toadie-busy"), "Toadie is busy, try again in a minute."],
     ["a plain 429", problemBody(429), "Too many requests. Wait a minute and try again."],
   ])("maps %s to fixed words", async (_name, response, expected) => {

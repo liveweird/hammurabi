@@ -9,6 +9,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import okhttp3.Authenticator
+import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.EventListener
@@ -280,6 +281,10 @@ fun guardedOkHttpClient(
     .followRedirects(false)
     .followSslRedirects(false)
     .retryOnConnectionFailure(false)
+    // An idle connection is dropped after a few seconds, before a server or proxy closes it under us: OkHttp's default keeps one for
+    // 5 minutes, and with no retry the first call after a quiet spell then failed on a socket the far end had closed (Node closes an
+    // idle keep-alive after 5 s, many proxies after a minute), costing the outbox a 30 s backoff.
+    .connectionPool(ConnectionPool(IDLE_CONNECTIONS, IDLE_KEEP_ALIVE_SECONDS, TimeUnit.SECONDS))
     .cookieJar(CookieJar.NO_COOKIES)
     .authenticator(Authenticator.NONE)
     .proxyAuthenticator(Authenticator.NONE)
@@ -289,3 +294,6 @@ fun guardedOkHttpClient(
     .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
     .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
     .build()
+
+private const val IDLE_CONNECTIONS = 2
+private const val IDLE_KEEP_ALIVE_SECONDS = 4L

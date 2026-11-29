@@ -125,8 +125,8 @@
     "count": "Zasoby",
     "team": "Zespół",
     "noTeam": "Bez zespołu",
-    "reconciled": "Ostatnio sprawdzono {{when}}",
-    "neverReconciled": "Jeszcze nie sprawdzono",
+    "reconciled": "Ostatnio sprawdzono {{when}}.",
+    "neverReconciled": "Jeszcze nie sprawdzono.",
     "revision": "Toadie ma wersję {{revision}} tej reguły.",
     "healthTitle": "Kondycja zakresu",
     "healthOther": "Zgłoszony problem: ",
@@ -144,7 +144,7 @@
   },
   "error": {
     "enforcementInvalid": "Toadie lub serwer odrzucił zmianę. Sprawdź, czy zapytanie zakresu nie ma problemów (podgląd je wylicza), czy egzekwowanie jest kompletne oraz czy poprawka obowiązującej decyzji ma uzasadnienie i zachowuje zakres.",
-    "unavailable": "Toadie teraz nie odpowiada.",
+    "unavailable": "Z Toadie nie można teraz korzystać.",
     "busy": "Toadie jest zajęty, spróbuj ponownie za minutę."
   },
   "toast": {

@@ -41,9 +41,9 @@
 
 1. A complete draft ADR with a scope carrying the `__DOWN__` marker and an enforcement is raised through the API. The Driver signs in, opens
    it and clicks **Send to review**.
-   - *Expected*: "Toadie is not reachable right now, nothing was changed." and the status is not **In review**.
+   - *Expected*: "Toadie cannot be used right now, nothing was changed." and the status is not **In review**.
 2. They open the **Applies to** tab, click **Edit** and **Check scope**.
-   - *Expected*: "Toadie is not answering right now." with a **Retry** button.
+   - *Expected*: "Toadie cannot be used right now." with a **Retry** button.
 3. They click **Retry**.
    - *Expected*: the same message and the button again (Toadie is still down).
 
@@ -51,10 +51,10 @@
 
 1. A complete draft ADR with a scope carrying the `__DENY__` marker (the fake answers 401) and an enforcement is raised through the API. The
    Driver signs in, opens it and clicks **Send to review**.
-   - *Expected*: "Toadie is not reachable right now, nothing was changed." with the server's sentence "The conformance service rejected this
-     deployment's integration key; an administrator has to check the key and its scope"; the status is not **In review**.
+   - *Expected*: "Toadie cannot be used right now, nothing was changed." with the server's sentence "The conformance service rejected this
+     deployment's integration key: an administrator has to check the key and its permissions"; the status is not **In review**.
 2. They open the **Applies to** tab, click **Edit** and **Check scope**.
-   - *Expected*: the same sentence under "Toadie is not answering right now.", with a **Retry** button; no text of Toadie's and no key.
+   - *Expected*: the same sentence under "Toadie cannot be used right now.", with a **Retry** button; no text of Toadie's and no key.
 
 ## Not covered here (and why)
 

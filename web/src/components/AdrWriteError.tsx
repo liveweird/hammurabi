@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, Button, Group, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { adrConflict, adrWriteError, toadieUnavailableDetail, type AdrWriteKind } from "../utils/adrErrors";
+import { invalidateConformanceSummary } from "../utils/conformance";
 import FormErrorAlert from "./FormErrorAlert";
 
 /**
@@ -49,7 +50,7 @@ export default function AdrWriteError({
           variant="default"
           onClick={() => {
             // The conformance panel's answer belongs to the ADR the user is reloading: ask again for it too.
-            void queryClient.invalidateQueries({ queryKey: ["conformance"] });
+            void invalidateConformanceSummary(queryClient);
             void queryClient.invalidateQueries({ queryKey: ["adrs"] }).then(onReloaded);
           }}
         >

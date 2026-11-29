@@ -1,13 +1,15 @@
 import { useTranslation } from "react-i18next";
 import { Alert, Badge, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import type { AdrStatus } from "../api/adrs";
+import type { AdrEnforcementMode, AdrStatus } from "../api/adrs";
 import { getAdrConformance } from "../api/conformance";
 import type { components } from "../api/schema";
-import { conformanceLoadError, isToadieBusy, isToadieUnavailable, toadieUnavailableDetail } from "../utils/adrErrors";
-import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, statusView, teamStatusParts } from "../utils/conformance";
+import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, teamStatusParts } from "../utils/conformance";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
+import AdrConformanceRecords from "./AdrConformanceRecords";
+import ConformanceLoadAlert from "./ConformanceLoadAlert";
+import ConformanceStatusBadge from "./ConformanceStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
 import FormErrorAlert from "./FormErrorAlert";
 import LoadingBlock from "./LoadingBlock";
@@ -17,16 +19,6 @@ type Summary = components["schemas"]["ConformanceSummary"];
 
 /** A summary stays fresh for a minute (the server caches it as long): no polling, no refetch on focus, no retries. */
 const SUMMARY_STALE_MS = 60_000;
-
-function StatusBadge({ token }: { token: string }) {
-  const { t } = useTranslation();
-  const view = statusView(token);
-  return (
-    <Badge color={view.color} variant="light">
-      {t(view.label)}
-    </Badge>
-  );
-}
 
 function ScopeHealth({ token }: { token: string }) {
   const { t } = useTranslation();
@@ -51,7 +43,7 @@ function TeamStatuses({ byStatus }: { byStatus: Record<string, unknown> }) {
     <Group gap={4}>
       {known.map(({ status, count }) => (
         <Group key={status} gap={4} wrap="nowrap">
-          <StatusBadge token={status} />
+          <ConformanceStatusBadge token={status} />
           <Text size="xs">{formatCount(count)}</Text>
         </Group>
       ))}
@@ -85,7 +77,7 @@ function SummaryTables({ summary }: { summary: Summary }) {
             {CONFORMANCE_STATUSES.map((status) => (
               <Table.Tr key={status}>
                 <Table.Td>
-                  <StatusBadge token={status} />
+                  <ConformanceStatusBadge token={status} />
                 </Table.Td>
                 <Table.Td>{formatCount(summary.byStatus[status])}</Table.Td>
               </Table.Tr>
@@ -121,7 +113,7 @@ function SummaryTables({ summary }: { summary: Summary }) {
   );
 }
 
-function SummaryView({ summary }: { summary: Summary }) {
+function SummaryView({ adrId, summary, mode, summaryBusy }: { adrId: number; summary: Summary; mode: AdrEnforcementMode | null; summaryBusy: boolean }) {
   const { t } = useTranslation();
   const reconciledAt = safeToadieTime(summary.lastReconciledAt);
   const reconciled = reconciledAt === null ? null : formatDateTime(reconciledAt, browserTimeZone());
@@ -141,11 +133,18 @@ function SummaryView({ summary }: { summary: Summary }) {
         {t("conformance.panel.revision", { revision: formatCount(summary.revision) })}
       </Text>
       <SummaryTables summary={summary} />
+      {/* Only a manual rule reads "stale" as an overdue review (an automated one is stale when its result is old). */}
+      {mode === "MANUAL" && (
+        <Text size="xs" c="dimmed">
+          {t("conformance.panel.staleLegendManual")}
+        </Text>
+      )}
+      <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} />
     </Stack>
   );
 }
 
-function PanelBody({ adrId, status }: { adrId: number; status: AdrStatus }) {
+function PanelBody({ adrId, status, mode }: { adrId: number; status: AdrStatus; mode: AdrEnforcementMode | null }) {
   const { t } = useTranslation();
   const summary = useQuery({
     // Outside the `["adrs"]` prefix: an ADR write refreshes that whole area and must not re-ask Toadie on every save.
@@ -159,21 +158,7 @@ function PanelBody({ adrId, status }: { adrId: number; status: AdrStatus }) {
   if (summary.isLoading) return <LoadingBlock />;
   if (summary.isError) {
     // Toadie's silence and its busyness each get a Retry; the server's one fixed sentence says why (the key, a lost rule), as its own line.
-    const why = toadieUnavailableDetail(summary.error);
-    const retryable = isToadieUnavailable(summary.error) || isToadieBusy(summary.error);
-    return (
-      <FormErrorAlert>
-        <Stack gap="xs" align="flex-start">
-          <Text size="sm">{conformanceLoadError(summary.error, t)}</Text>
-          {why !== null && <Text size="xs">{why}</Text>}
-          {retryable && (
-            <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
-              {t("conformance.panel.retry")}
-            </Button>
-          )}
-        </Stack>
-      </FormErrorAlert>
-    );
+    return <ConformanceLoadAlert error={summary.error} fetching={summary.isFetching} onRetry={() => void summary.refetch()} />;
   }
   if (!summary.data?.pushed || summary.data.summary === null) {
     // A decision in force whose rule has not arrived is on its way (the outbox sends it within seconds); before that, it is not owed yet.
@@ -203,17 +188,28 @@ function PanelBody({ adrId, status }: { adrId: number; status: AdrStatus }) {
         </FormErrorAlert>
       }
     >
-      <SummaryView summary={summary.data.summary} />
+      <SummaryView adrId={adrId} summary={summary.data.summary} mode={mode} summaryBusy={summary.isFetching} />
     </ErrorBoundary>
   );
 }
 
 /**
- * How far the assets an ADR governs comply, from Toadie's summary (a counts table; no records, no overrides editor, no links into Toadie in
- * 1.4.0). Fetches nothing unless the ADR has a scope. Its own error boundary: Toadie's data is another trust domain, so a surprise in it
+ * How far the assets an ADR governs comply, from Toadie's summary (a counts table) and, under it, the records with their review (no
+ * overrides editor, no links). Fetches nothing unless the ADR has a scope. Its own error boundary: Toadie's data is another trust domain, so a surprise in it
  * must never take the ADR page down.
  */
-export default function AdrConformancePanel({ adrId, status, hasScope }: { adrId: number; status: AdrStatus; hasScope: boolean }) {
+export default function AdrConformancePanel({
+  adrId,
+  status,
+  hasScope,
+  mode = null,
+}: {
+  adrId: number;
+  status: AdrStatus;
+  hasScope: boolean;
+  /** The ADR's enforcement mode: a MANUAL one gets the legend that reads STALE as an overdue review. */
+  mode?: AdrEnforcementMode | null;
+}) {
   const { t } = useTranslation();
   if (!hasScope) return null;
   return (
@@ -222,7 +218,7 @@ export default function AdrConformancePanel({ adrId, status, hasScope }: { adrId
         {t("conformance.panel.title")}
       </Title>
       <ErrorBoundary fallback={<FormErrorAlert>{t("conformance.panel.crashed")}</FormErrorAlert>}>
-        <PanelBody adrId={adrId} status={status} />
+        <PanelBody adrId={adrId} status={status} mode={mode} />
       </ErrorBoundary>
     </Stack>
   );

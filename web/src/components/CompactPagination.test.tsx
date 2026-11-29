@@ -25,6 +25,24 @@ describe("CompactPagination", () => {
     expect(onChange).toHaveBeenLastCalledWith(1);
   });
 
+  test("disabled makes every control inert but leaves it focusable (aria-disabled, not the disabled attribute)", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(<CompactPagination page={2} totalPages={3} onChange={onChange} disabled />);
+    for (const name of ["Next page", "Previous page", "3"]) {
+      const control = screen.getByRole("button", { name });
+      expect(control).toHaveAttribute("aria-disabled", "true");
+      expect(control).not.toBeDisabled();
+      await user.click(control);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    const next = screen.getByRole("button", { name: "Next page" });
+    next.focus();
+    expect(next).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test("siblings narrows the window of page buttons around the current page", () => {
     renderWithProviders(<CompactPagination page={5} totalPages={9} onChange={vi.fn()} siblings={0} />);
     expect(screen.getByRole("button", { name: "5" })).toBeInTheDocument();

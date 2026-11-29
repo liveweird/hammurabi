@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { adrFixture } from "../test/adrFixtures";
+import { isRecordsRequest, recordsAnswer } from "../test/conformanceFixtures";
 import { noContent, stubFetch } from "../test/fetchStub";
 import { jsonResponse } from "../test/http";
 import { renderWithProviders, screen, waitFor, within } from "../test/render";
@@ -55,6 +56,17 @@ describe("AdrAppliesTo", () => {
     expect(screen.getByText(/Open the \*\*dashboard\*\* <b>x<\/b>/)).toBeInTheDocument();
     expect(document.querySelector("b, strong")).toBeNull();
     expect(screen.getByText("No date")).toBeInTheDocument();
+  });
+
+  test("the panel gets the ADR's mode: only a manual check explains that Stale means an overdue review", async () => {
+    stubFetch((r) => (isRecordsRequest(r.url) ? recordsAnswer([]) : jsonResponse(200, SUMMARY)));
+    const manual = adrFixture({ status: "ACTIVE", conformanceEnabled: true, scopeQuery: "FROM s", enforcement: { mode: "MANUAL", manual: { cadenceDays: 90, instructions: "Look" }, complyBy: null } });
+    const { unmount } = renderWithProviders(<AdrAppliesTo adr={manual} />);
+    expect(await screen.findByText("Stale: the review is overdue")).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canEditEnforcement: false, ...ENFORCED })} />);
+    expect(await screen.findByRole("table", { name: "Assets by conformance status" })).toBeInTheDocument();
+    expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
   });
 
   test("an ADR with no scope says it is ordinary and fetches nothing; Edit opens the form for whoever the server allows", async () => {

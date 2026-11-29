@@ -138,7 +138,46 @@
     "crashed": "The conformance panel could not be drawn.",
     "notPushedActive": "Being sent to the conformance service. This can take a moment: refresh to see whether it has arrived.",
     "refresh": "Refresh",
-    "other": "Other statuses"
+    "other": "Other statuses",
+    "staleLegendManual": "Stale: the review is overdue"
+  },
+  "records": {
+    "title": "Assets and their review",
+    "filterStatus": "Status",
+    "anyStatus": "Any status",
+    "clearStatus": "Clear the status filter",
+    "filterTeam": "Team",
+    "anyTeam": "Any team",
+    "clearTeam": "Clear the team filter",
+    "noTeams": "No teams",
+    "empty": "No assets are in this rule's scope.",
+    "emptyFiltered": "No assets match these filters.",
+    "tableAria": "Assets in scope with their review",
+    "crashed": "The list of assets could not be drawn.",
+    "announce_one": "{{count}} asset, page {{page}} of {{pages}}",
+    "announce_other": "{{count}} assets, page {{page}} of {{pages}}",
+    "column": {
+      "asset": "Asset",
+      "team": "Team",
+      "status": "Status",
+      "review": "Review"
+    }
+  },
+  "review": {
+    "never": "Not reviewed yet",
+    "by": "by",
+    "separator": ", ",
+    "verdict": {
+      "PASS": "Passed",
+      "FAIL": "Failed",
+      "other": "Other result"
+    },
+    "due_one": "Review due in {{count}} day",
+    "due_other": "Review due in {{count}} days",
+    "dueToday": "Review due today",
+    "overdue_one": "Review overdue by {{count}} day",
+    "overdue_other": "Review overdue by {{count}} days",
+    "overdueNoCount": "Review overdue"
   },
   "error": {
     "enforcementInvalid": "Toadie or the server refused this. Check that the scope query has no problems (the preview lists them), that the enforcement is complete, and that an amendment of a decision in force has its reason and keeps its scope.",

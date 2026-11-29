@@ -140,7 +140,52 @@
     "crashed": "Nie udało się wyświetlić panelu zgodności.",
     "notPushedActive": "Trwa wysyłanie do usługi zgodności. To może chwilę potrwać: odśwież, aby sprawdzić, czy dotarło.",
     "refresh": "Odśwież",
-    "other": "Inne statusy"
+    "other": "Inne statusy",
+    "staleLegendManual": "Nieaktualny: przegląd jest spóźniony"
+  },
+  "records": {
+    "title": "Zasoby i ich przeglądy",
+    "filterStatus": "Status",
+    "anyStatus": "Dowolny status",
+    "clearStatus": "Wyczyść filtr statusu",
+    "filterTeam": "Zespół",
+    "anyTeam": "Dowolny zespół",
+    "clearTeam": "Wyczyść filtr zespołu",
+    "noTeams": "Brak zespołów",
+    "empty": "Żaden zasób nie należy do zakresu tej reguły.",
+    "emptyFiltered": "Żaden zasób nie pasuje do tych filtrów.",
+    "tableAria": "Zasoby w zakresie wraz z przeglądem",
+    "crashed": "Nie udało się wyświetlić listy zasobów.",
+    "announce_one": "{{count}} zasób, strona {{page}} z {{pages}}",
+    "announce_few": "{{count}} zasoby, strona {{page}} z {{pages}}",
+    "announce_many": "{{count}} zasobów, strona {{page}} z {{pages}}",
+    "announce_other": "{{count}} zasobu, strona {{page}} z {{pages}}",
+    "column": {
+      "asset": "Zasób",
+      "team": "Zespół",
+      "status": "Status",
+      "review": "Przegląd"
+    }
+  },
+  "review": {
+    "never": "Jeszcze nie przeglądano",
+    "by": "przez",
+    "separator": ", ",
+    "verdict": {
+      "PASS": "Zaliczono",
+      "FAIL": "Nie zaliczono",
+      "other": "Inny wynik"
+    },
+    "due_one": "Przegląd za {{count}} dzień",
+    "due_few": "Przegląd za {{count}} dni",
+    "due_many": "Przegląd za {{count}} dni",
+    "due_other": "Przegląd za {{count}} dnia",
+    "dueToday": "Przegląd przypada dziś",
+    "overdue_one": "Przegląd spóźniony o {{count}} dzień",
+    "overdue_few": "Przegląd spóźniony o {{count}} dni",
+    "overdue_many": "Przegląd spóźniony o {{count}} dni",
+    "overdue_other": "Przegląd spóźniony o {{count}} dnia",
+    "overdueNoCount": "Przegląd spóźniony"
   },
   "error": {
     "enforcementInvalid": "Toadie lub serwer odrzucił zmianę. Sprawdź, czy zapytanie zakresu nie ma problemów (podgląd je wylicza), czy egzekwowanie jest kompletne oraz czy poprawka obowiązującej decyzji ma uzasadnienie i zachowuje zakres.",

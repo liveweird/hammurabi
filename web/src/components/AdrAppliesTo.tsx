@@ -82,7 +82,7 @@ export default function AdrAppliesTo({ adr }: { adr: AdrResponse }) {
             </Button>
           )}
           {!enabled && adr.canEditEnforcement && <RemoveScope adr={adr} />}
-          {enabled && <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} />}
+          {enabled && <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} mode={adr.enforcement?.mode ?? null} />}
         </>
       )}
     </Stack>

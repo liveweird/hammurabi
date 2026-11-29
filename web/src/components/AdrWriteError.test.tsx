@@ -28,8 +28,8 @@ describe("AdrWriteError", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Reload the ADR" }));
     await waitFor(() => expect(onReloaded).toHaveBeenCalled());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["adrs"] });
-    // The page's conformance panel answers for the same ADR: it is asked again too.
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conformance"] });
+    // The page's conformance panel answers for the same ADR: it is asked again too, its summary only (the records follow the new summary).
+    expect(invalidate).toHaveBeenCalledWith({ predicate: expect.any(Function) });
   });
 
   test("the server's own sentence for an unavailable Toadie is shown as its own line under the fixed words", () => {

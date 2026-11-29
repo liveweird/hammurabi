@@ -4,7 +4,7 @@ import { Alert, Button, Group, Stack, Text, Textarea, TextInput, Title } from "@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrEnforcement, type AdrResponse } from "../api/adrs";
 import { useDraftGuard } from "../hooks/useDraftGuard";
-import { MAX_SCOPE_QUERY_LENGTH } from "../utils/conformance";
+import { invalidateConformanceSummary, MAX_SCOPE_QUERY_LENGTH } from "../utils/conformance";
 import {
   enforcementFormValues,
   enforcementProblems,
@@ -40,7 +40,7 @@ export default function AdrEnforcementEditor({ adr, onClose }: { adr: AdrRespons
       markSaved();
       await refreshQueriesAfterMutation(queryClient, ["adrs"]);
       // The rule Toadie holds may have changed under the panel: mark it stale (the server's own cache answers cheaply).
-      void queryClient.invalidateQueries({ queryKey: ["conformance", opened.id] });
+      void invalidateConformanceSummary(queryClient, opened.id);
       showSuccessToast(t("conformance.toast.saved"));
       onClose();
     },

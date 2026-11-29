@@ -1,5 +1,6 @@
 import type { MantineColor } from "@mantine/core";
-import type { ParseKeys } from "i18next";
+import type { QueryClient } from "@tanstack/react-query";
+import type { ParseKeys, TFunction } from "i18next";
 import type { AdrResponse } from "../api/adrs";
 import type { components } from "../api/schema";
 
@@ -55,13 +56,18 @@ export function diagnosticLabel(code: string): ParseKeys | null {
 }
 
 /** Counts above this read as `999999999+`: a count is a number of assets, so anything larger is a broken answer, not a figure to print. */
-const MAX_COUNT = 999_999_999;
+export const MAX_COUNT = 999_999_999;
 
 /** A count as text: a non-number or negative reads 0, a whole number is kept, an absurd one is capped with a plus. */
 export function formatCount(value: unknown): string {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "0";
   const whole = Math.trunc(value);
   return whole > MAX_COUNT ? `${MAX_COUNT}+` : String(whole);
+}
+
+/** A whole, non-negative number of rows (a page total) from Toadie's value: anything that is not a finite number is 0. Never clamped, unlike `formatCount`, which draws. */
+export function wholeCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
 }
 
 /** A small integer position (a line, a column), or null when it is not one: never printed unclamped. */
@@ -110,4 +116,77 @@ export function teamStatusParts(byStatus: Record<string, unknown>): { known: { s
     .filter(([status]) => !(CONFORMANCE_STATUSES as readonly string[]).includes(status))
     .reduce((sum, [, value]) => sum + count(value), 0);
   return { known, other };
+}
+
+const VERDICT_VIEW: ReadonlyMap<string, { color: MantineColor; label: ParseKeys }> = new Map([
+  ["PASS", { color: "teal", label: "conformance.review.verdict.PASS" }],
+  ["FAIL", { color: "red", label: "conformance.review.verdict.FAIL" }],
+]);
+
+/** A runner's verdict token: ours get their colour and words, any other is neutral gray and shown as the token itself (`label` null). */
+export function verdictView(token: unknown): { color: MantineColor; label: ParseKeys | null } {
+  return (typeof token === "string" ? VERDICT_VIEW.get(token) : undefined) ?? { color: "gray", label: null };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whole UTC calendar days from today to a review's `dueOn` (`YYYY-MM-DD`): 0 on the due day itself, negative once it has passed. Both
+ * sides are UTC dates, so the answer does not depend on the viewer's time zone. `null` for a value that is not a real date (Toadie's
+ * `dueOn` is an open string). Ported from Toadie's `utils/conformance.ts`.
+ */
+export function daysUntilDue(dueOn: unknown, now = Date.now()): number | null {
+  if (typeof dueOn !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueOn);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const due = new Date(Date.UTC(year, month - 1, day));
+  if (due.getUTCFullYear() !== year || due.getUTCMonth() !== month - 1 || due.getUTCDate() !== day) return null;
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  return Math.round((due.getTime() - today) / DAY_MS);
+}
+
+/**
+ * The review-due line of a record, chosen by the STATUS first so the badge and the text never contradict each other: `STALE` is always
+ * "overdue" (with the day count once the UTC date shows it), any other status reads "due today" / "due in N days", so a browser clock
+ * that runs ahead cannot turn a compliant row overdue. `null` when there is nothing to say (an automated record has no `dueOn`, an
+ * exempt one is not reviewed, a `dueOn` that is not a real date). Ported from Toadie's `reviewDue`.
+ */
+export function reviewDue(status: string, dueOn: unknown, t: TFunction, now = Date.now()): { text: string; overdue: boolean } | null {
+  if (dueOn === null || dueOn === undefined || status === "EXEMPT") return null;
+  const days = daysUntilDue(dueOn, now);
+  if (days === null) return null;
+  if (status === "STALE") {
+    return { text: days < 0 ? t("conformance.review.overdue", { count: -days }) : t("conformance.review.overdueNoCount"), overdue: true };
+  }
+  return { text: days <= 0 ? t("conformance.review.dueToday") : t("conformance.review.due", { count: days }), overdue: false };
+}
+
+/** The records page size: small enough for a narrow tab, and a page is one call to Toadie. */
+export const RECORDS_PAGE_SIZE = 10;
+
+/** The longest team name the records filter accepts (the server's bound, in characters). */
+const MAX_TEAM_FILTER = 200;
+
+/**
+ * The teams the records filter offers, from the summary's own breakdown: only a name of 1 to 200 characters on one line (a longer or
+ * multi-line name would be a 400 from our own validation, not an answer), each once, in the summary's order.
+ */
+export function teamFilterOptions(byTeam: readonly { team: string | null }[]): string[] {
+  const names = byTeam
+    .slice(0, MAX_GROUP_ROWS)
+    .map((entry) => entry.team)
+    .filter((team): team is string => typeof team === "string" && Array.from(team).length >= 1 && Array.from(team).length <= MAX_TEAM_FILTER && !/[\p{Cc}\u2028\u2029]/u.test(team));
+  return [...new Set(names)];
+}
+
+/**
+ * Marks the SUMMARY queries (`["conformance", id]`, one ADR's or every ADR's) stale and asks again for the mounted ones, and ONLY those: the
+ * records under `["conformance", id, "records", ...]` follow the new summary (the panel remounts them), because the server lets a user
+ * have one call to Toadie in flight, and a summary and a page asked together make one of them `toadie-busy`.
+ */
+export function invalidateConformanceSummary(queryClient: QueryClient, id?: number): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "conformance" && queryKey.length === 2 && (id === undefined || queryKey[1] === id),
+  });
 }

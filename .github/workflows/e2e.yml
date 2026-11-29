@@ -32,6 +32,12 @@ jobs:
       # THIS job builds and starts below (the host ports docker-compose.yaml publishes).
       E2E_BASE_URL: http://localhost:8090
       E2E_MAILPIT_URL: http://localhost:8031
+      # The conformance integration is ON in this stack, against the FAKE Toadie of the `e2e` compose profile (e2e/fake-toadie/server.mjs;
+      # e2e/README.md "The fake Toadie"). Both variables reach every `docker compose` call below (build, up, logs): the profile starts the
+      # fake and the env file turns the app's integration on, pointing it at the fake with a TEST key that opens nothing. A plain
+      # `docker compose up` (no profile) is unchanged: integration off, no fake.
+      COMPOSE_PROFILES: e2e
+      COMPOSE_ENV_FILES: e2e/fake-toadie/e2e.env
       # The notification digest of this stack mails within seconds (the `notifications` spec waits for it in Mailpit); compose passes these on.
       NOTIFICATIONS_EMAIL_DELAY_SECONDS: '0'
       NOTIFICATIONS_EMAIL_MIN_INTERVAL_SECONDS: '0'
@@ -89,7 +95,7 @@ jobs:
       - name: Build images
         run: docker compose build
 
-      # Every service that defines a healthcheck must report healthy — postgres and app declare theirs in
+      # Every service that defines a healthcheck must report healthy — postgres, app and the fake Toadie declare theirs in
       # docker-compose.yaml, mailpit ships one in its image; `--wait` fails the step (with
       # the failing service named) instead of leaving the wait to the first Playwright step.
       - name: Start the stack

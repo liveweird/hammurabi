@@ -59,7 +59,7 @@ files included), and `npm run typecheck` covers what Playwright's transpile-only
 never checks. CI also runs `cd e2e && npm run test:setup`; the setup tests cover reuse of a
 healthy stack, startup of the unavailable default stack, and the invariant that services and
 volumes remain intact. E2E global setup reuses a healthy stack, starts the default stack when
-unavailable, and leaves services and volumes intact. (Flow's shared read-only synced fixture, exported to the specs as `E2E_SHARED_*`, is not ported; the ADR increments add a deterministic dataset and its own fixture rules here — `e2e/README.md` "Parallel execution".)
+unavailable, and leaves services and volumes intact. (Flow's shared read-only synced fixture, exported to the specs as `E2E_SHARED_*`, is not ported; the ADR increments add a deterministic dataset and its own fixture rules here — `e2e/README.md` "Parallel execution".) The e2e stack also runs a fixture-backed **fake Toadie** (`e2e/fake-toadie/server.mjs`, the `e2e` compose profile, markers in the scope text; the server-side twin is `FakeToadie.kt`): `e2e/README.md` "The fake Toadie".
 
 **Balanced fork order (`-Pforks>=2`).** Gradle's `MaxNParallelTestDefinitionProcessor` deals candidate classes to
 the forks round-robin in visit order (position `p` goes to fork `p % forks`), all up front, with no work stealing;

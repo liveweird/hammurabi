@@ -116,5 +116,37 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # The fake Toadie of the e2e stack (e2e/fake-toadie/server.mjs; e2e/README.md "The fake Toadie"). Profile `e2e` only: a plain
+  # `docker compose up` neither starts nor mentions it, and the integration stays off. Same image and digest as the Dockerfile's `web`
+  # stage (scripts/check-toolchain-pins.mjs keeps the tag in step with mise.toml). Node's built-in http only, nothing installed: the
+  # server and the contract fixtures are mounted read-only. The key is the e2e stack's TEST key (e2e/fake-toadie/e2e.env, shared with
+  # the app through TOADIE_API_KEY); it has no default here, so a stack started without it refuses instead of answering open.
+  fake-toadie:
+    profiles: ["e2e"]
+    image: node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+    restart: "no"
+    command: ["node", "/app/server.mjs"]
+    environment:
+      FAKE_TOADIE_API_KEY: "${TOADIE_API_KEY:-}"
+      FAKE_TOADIE_HOST: 0.0.0.0
+      FAKE_TOADIE_PORT: "8099"
+      FAKE_TOADIE_FIXTURES: /fixtures
+    volumes:
+      - ./e2e/fake-toadie:/app:ro
+      - ./server/src/test/resources/conformance-contract/v1:/fixtures:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8099/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+    mem_limit: 64m
+    user: node
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   postgres-data:

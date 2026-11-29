@@ -12,7 +12,7 @@ export { expect };
  * `error` level, and every uncaught exception, fails the test that caused it. Keep an entry only for noise the app cannot avoid, with
  * the reason.
  */
-const ALLOWED_CONSOLE_ERRORS: { pattern: RegExp; apiOnly: boolean; reason: string }[] = [
+const ALLOWED_CONSOLE_ERRORS: { pattern: RegExp; apiOnly: boolean; apiPath?: RegExp; reason: string }[] = [
   {
     // The browser itself logs every 4xx subresource answer as an error. Specs that exercise a refusal on purpose (a 401 that triggers
     // the silent refresh, a 403, a 404 page) cause them; the status is the server's, asserted where it matters. Only an answer of the
@@ -21,13 +21,22 @@ const ALLOWED_CONSOLE_ERRORS: { pattern: RegExp; apiOnly: boolean; reason: strin
     apiOnly: true,
     reason: "an HTTP 4xx answer of /api/ that the app handles",
   },
+  {
+    // `adr-conformance.spec.ts` drives a Toadie that is down or rejects the key ON PURPOSE: the app answers the typed 503
+    // `toadie-unavailable` and shows its fixed sentence. Only the two calls that ask Toadie in the foreground qualify (the scope preview
+    // and a lifecycle move); any other 5xx stays a failure.
+    pattern: /^Failed to load resource: the server responded with a status of 503\b/,
+    apiOnly: true,
+    apiPath: /^\/api\/v1\/adrs\/(scope\/preview|\d+\/transitions)$/,
+    reason: "the typed 503 of a Toadie that is down or rejected the key, which the app handles",
+  },
 ];
 
-/** Is `url` a request to the app's own API (same origin as the page under test, path under /api/)? */
-function isOwnApi(url: string, pageUrl: string): boolean {
+/** Is `url` a request to the app's own API (same origin as the page under test, path under /api/, and under `apiPath` when one is given)? */
+function isOwnApi(url: string, pageUrl: string, apiPath?: RegExp): boolean {
   try {
     const target = new URL(url);
-    return target.origin === new URL(pageUrl).origin && target.pathname.startsWith("/api/");
+    return target.origin === new URL(pageUrl).origin && target.pathname.startsWith("/api/") && (apiPath?.test(target.pathname) ?? true);
   } catch {
     return false;
   }
@@ -47,7 +56,7 @@ export const test = base.extend<{ consoleGuard: void }>({
         const text = message.text();
         const source = message.location().url;
         const pageUrl = message.page()?.url() ?? "";
-        if (ALLOWED_CONSOLE_ERRORS.some(({ pattern, apiOnly }) => pattern.test(text) && (!apiOnly || isOwnApi(source, pageUrl)))) return;
+        if (ALLOWED_CONSOLE_ERRORS.some(({ pattern, apiOnly, apiPath }) => pattern.test(text) && (!apiOnly || isOwnApi(source, pageUrl, apiPath)))) return;
         problems.push(`console.error: ${text.slice(0, 300)}`);
       });
       context.on("weberror", (webError) => {

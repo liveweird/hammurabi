@@ -1,6 +1,6 @@
 // Drift guard for the toolchain pins that no Dependabot ecosystem moves together (node built-ins only;
 // see .claude/docs/dependencies.md "CI toolchain pins and scans"):
-//   node: mise.toml == .nvmrc == every `FROM node:<v>-…` in the Dockerfile
+//   node: mise.toml == .nvmrc == every `FROM node:<v>-…` in the Dockerfile == every `image: node:<v>-…` in docker-compose.yaml (the e2e fake Toadie, same digest too)
 //   java: mise.toml (temurin-<v>+…) == every `java-version:` in ci.yml == every `eclipse-temurin:<v>_…` in the Dockerfile,
 //         the Docker tag including mise's respin (temurin-21.0.12+101 → 21.0.12.1)
 // Run from anywhere: node scripts/check-toolchain-pins.mjs — exits 1 with one line per mismatch.
@@ -14,6 +14,7 @@ const all = (text, re) => [...text.matchAll(re)].map((m) => m[1]);
 
 const mise = read("mise.toml");
 const dockerfile = read("Dockerfile");
+const compose = read("docker-compose.yaml");
 const ci = read(".github/workflows/ci.yml");
 
 const misePin = (tool) => mise.match(new RegExp(`^${tool}\\s*=\\s*"([^"]+)"`, "m"))?.[1];
@@ -36,6 +37,12 @@ if (!java) problems.push(`mise.toml: cannot read the java patch version from "${
 if (node) {
   expect(".nvmrc", node, "mise.toml node", [read(".nvmrc").trim().replace(/^v/, "")]);
   expect("Dockerfile node tag", node, "mise.toml node", all(dockerfile, /^FROM node:([\d.]+)-/gm));
+  expect("docker-compose.yaml node tag", node, "mise.toml node", all(compose, /^\s*image:\s*node:([\d.]+)-/gm));
+  // The e2e fake runs the Dockerfile's own node image: Dependabot's compose ecosystem could move its digest alone.
+  const dockerDigests = all(dockerfile, /^FROM node:[\d.]+-alpine@(sha256:[0-9a-f]{64})/gm);
+  if (dockerDigests.length === 1) {
+    expect("docker-compose.yaml node digest", dockerDigests[0], "the Dockerfile node digest", all(compose, /^\s*image:\s*node:[\d.]+-alpine@(sha256:[0-9a-f]{64})/gm));
+  } else problems.push(`Dockerfile: expected one digest-pinned node:<v>-alpine stage, found ${dockerDigests.length}`);
 }
 if (java) {
   // setup-java resolves a patch to its newest respin, so ci.yml names the patch only; the Docker tag names the respin.
@@ -44,7 +51,7 @@ if (java) {
 }
 
 if (problems.length) {
-  console.error("Toolchain pins have drifted apart — bump mise.toml, .nvmrc, ci.yml and the Dockerfile together:");
+  console.error("Toolchain pins have drifted apart — bump mise.toml, .nvmrc, ci.yml, the Dockerfile and docker-compose.yaml together:");
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }

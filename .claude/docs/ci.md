@@ -12,7 +12,7 @@ Read on demand before changing a CI job, a Dependabot rule or a static-analysis 
   random seed it prints; CI picks the seed itself and writes it, with the replay command, to the job summary before the run, so a shuffle-order failure can be reproduced), `e2e-static` —
   lint/knip/typecheck/scenario parity/setup, the toolchain-pins check, sample-data target tests, `npm audit` (high+) on both npm workspaces, `k8s-static` (kubeconform over
   `k8s/`, the app deployment pinned to one replica, and "No path around the Ingress": no `LoadBalancer`/`NodePort`, `hostPort` or `hostNetwork`, the `app` Service a `ClusterIP`, the NetworkPolicy naming the `ingress-nginx` controller), and `images`, an image build plus a Trivy scan of it, on `master` pushes and on every pull request that changes more than Markdown — the `changes` job decides it, as it does `server`); the blackbox Playwright
-  suite (`e2e.yml`) runs nightly and on demand, and re-scans the image it built with the same Trivy gate (its "Build images" step is a plain `docker compose build`, like `images`). Dependabot (`.github/dependabot.yml`) checks every
+  suite (`e2e.yml`) runs nightly and on demand, and re-scans the image it built with the same Trivy gate (its "Build images" step is a plain `docker compose build`, like `images`; the job sets `COMPOSE_PROFILES=e2e` and `COMPOSE_ENV_FILES=e2e/fake-toadie/e2e.env`, so its stack also runs the fake Toadie with the integration on, `e2e/README.md` "The fake Toadie"). Dependabot (`.github/dependabot.yml`) checks every
   workspace, Actions and container manifests weekly; `.claude/docs/dependencies.md` describes
   grouping, compatibility pins and runtime verification, and
   `.claude/docs/dependency-reproducibility.md` describes the Gradle lock/checksum mechanism itself. The job time budgets are PROVISIONAL until measured (`build-times.md`).
@@ -65,7 +65,7 @@ files count as entries, so a flagged export is unused even by tests) — the gen
 `admin@hammurabi.local` — see the README for where the initial password comes from); local dev is
 `docker compose up postgres mailpit` (Postgres on host port **5440**) + `./gradlew :server:run`
 (API on **8090**) + `cd web && npm run dev` (Vite on **5181**, proxying `/api` to :8090), each in
-its own terminal. The compose stack is postgres + mailpit + app only, and bundles **Mailpit** (`http://localhost:8031`) and wires the
+its own terminal. The compose stack is postgres + mailpit + app only (plus the `fake-toadie` of the `e2e` profile, which a plain `up` never starts), and bundles **Mailpit** (`http://localhost:8031`) and wires the
 app's password-reset and MFA email to it (`MAIL_TRANSPORT=smtp`). Ports deliberately differ across the sibling repos so every stack can run side by side
 (host ports bind to 127.0.0.1 only):
 

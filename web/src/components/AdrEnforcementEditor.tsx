@@ -70,7 +70,8 @@ export default function AdrEnforcementEditor({ adr, onClose }: { adr: AdrRespons
           autosize
           minRows={3}
           maxRows={14}
-          ff="monospace"
+          // A style prop (`ff`) lands on the wrapper, so the label and the hint would turn monospace: only the query text is.
+          styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"

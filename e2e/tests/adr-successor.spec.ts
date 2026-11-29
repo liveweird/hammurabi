@@ -3,10 +3,29 @@
 // a successor's Approver with no role on the predecessor is refused in words until then; a link that would close a loop is refused in words. The rules (cycles, rival successors, the activation's one transaction, the locks) are the server's (`AdrSuccessorTest`,
 // `SuccessorGraphTest`); this asserts what a person SEES. The predecessor's Driver also detaches a pending successor somebody else parked on it. Owns: its throwaway users (unique `e2e-*` names) and the ADRs they raise
 // (unique `e2e-adr-*` names) - deleted through the API in afterEach (the ADRs first, then the users).
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { adrRevision, apiAs, apiAsAdmin, completeAdrBody, createAdrViaApi, createUserViaApi, deleteViaApi, expect, login, signOut, test, transitionViaApi, uniqueText } from "./helpers";
 
 type Person = Awaited<ReturnType<typeof createUserViaApi>>;
+
+/**
+ * Picks the ADR this one replaces from the Successor picker. The picker sits at the bottom of the side panel and re-renders its options
+ * when the debounced search answers, so the section is scrolled into view first, the search response is awaited, and only then is the
+ * option clicked (clicking while the list re-rendered detached the dropdown: a CI flake on 1.3.1 and twice on 1.4.0).
+ */
+async function pickPredecessor(page: Page, successor: Locator, search: string, option: string | RegExp): Promise<void> {
+  await successor.scrollIntoViewIfNeeded();
+  const combobox = successor.getByRole("combobox", { name: "This ADR supersedes…" });
+  const answered = page.waitForResponse(
+    (r) => r.url().includes("/api/v1/adrs?") && r.request().method() === "GET" && r.ok() && (search === "" || r.url().includes(`q=${encodeURIComponent(search)}`)),
+  );
+  if (search === "") await combobox.click();
+  else await combobox.fill(search);
+  await answered;
+  const choice = page.getByRole("option", { name: option });
+  await expect(choice).toBeVisible();
+  await choice.click();
+}
 
 test.describe("ADR successors", () => {
   let admin: APIRequestContext;
@@ -53,8 +72,7 @@ test.describe("ADR successors", () => {
     const successor = page.getByRole("region", { name: "Successor" });
     await expect(successor.getByText("Replaces no ADR.")).toBeVisible();
     await expect(successor.getByRole("button", { name: "Link" })).toBeDisabled();
-    await successor.getByRole("combobox", { name: "This ADR supersedes…" }).fill(oldName);
-    await page.getByRole("option", { name: `${old.key} ${oldName}` }).click();
+    await pickPredecessor(page, successor, oldName, `${old.key} ${oldName}`);
     await successor.getByRole("button", { name: "Link" }).click();
     await expect(successor.getByRole("link", { name: `${old.key} ${oldName}` })).toBeVisible();
     await expect(successor.getByRole("button", { name: "Remove the link" })).toBeVisible();
@@ -244,8 +262,7 @@ test.describe("ADR successors", () => {
     await page.goto(`/adrs/${first.id}`);
     const successor = page.getByRole("region", { name: "Successor" });
     await expect(successor.getByText("Set to replace this ADR")).toBeVisible();
-    await successor.getByRole("combobox", { name: "This ADR supersedes…" }).click();
-    await page.getByRole("option", { name: new RegExp(`^${second.key} `) }).click();
+    await pickPredecessor(page, successor, "", new RegExp(`^${second.key} `));
     await successor.getByRole("button", { name: "Link" }).click();
     await expect(successor.getByRole("alert")).toContainText("close a loop of successors");
     await expect(successor.getByText("Replaces no ADR.")).toBeVisible();

@@ -26,7 +26,7 @@ import styles from "./AdrWorkspace.module.css";
 
 /**
  * One ADR (`/adrs/:id`). The main pane is four tabs - the five Markdown sections (or their editor while editing), the discussion, the
- * issues and the lifecycle diagram (`AdrMainPane`); the side panel holds Status, DACI, Details and History. What the signed-in user may do comes from the server's verdicts on the ADR (`allowedTransitions`, `canEditContent`,
+ * issues and the lifecycle diagram - plus Applies to when the conformance integration is on or the ADR holds a scope (`AdrMainPane`); the side panel holds Status, DACI, Details and History. What the signed-in user may do comes from the server's verdicts on the ADR (`allowedTransitions`, `canEditContent`,
  * `canEditExpiry`, `canManageParticipants`, ...); only an ADMIN deletes. Every write refreshes the `["adrs"]` prefix, so the page, the history and the list
  * follow, and each write carries the revision the page holds.
  */
@@ -131,7 +131,7 @@ function AdrDetailsPage({ id }: { id: number }) {
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Paper withBorder radius="lg" p={{ base: "md", sm: "lg" }} className={`${classes.surface} ${styles.pane} ${styles.sidePanel}`}>
-            <AdrSidePanel adr={data} />
+            <AdrSidePanel adr={data} onOpenAppliesTo={() => selectTab("appliesTo")} />
           </Paper>
         </Grid.Col>
       </Grid>

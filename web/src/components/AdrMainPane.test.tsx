@@ -93,4 +93,29 @@ describe("AdrMainPane", () => {
     expect(screen.getByRole("tab", { name: "Discussion" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Issues" })).toBeInTheDocument();
   });
+
+  test("the Applies to tab: there when the integration is on, only for a stored scope when it is off, otherwise absent with no fetch", async () => {
+    const stub = stubFetch(() => jsonResponse(200, { key: "ADR-0001", pushed: false, summary: null }));
+    const user = userEvent.setup();
+    const { unmount } = renderWithProviders(<Harness adr={adrFixture({ conformanceEnabled: true })} />);
+    expect(screen.getByRole("tab", { name: "Applies to" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Applies to" }));
+    expect(await screen.findByText("This ADR has no scope. It is an ordinary ADR and nothing is checked.")).toBeInTheDocument();
+    unmount();
+    const off = renderWithProviders(<Harness adr={adrFixture({ conformanceEnabled: false, scopeQuery: "FROM s" })} />);
+    expect(screen.getByRole("tab", { name: "Applies to" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Applies to" }));
+    expect(screen.getByTestId("scope-query")).toHaveTextContent("FROM s");
+    off.unmount();
+    renderWithProviders(<Harness adr={adrFixture({ conformanceEnabled: false, scopeQuery: null })} />);
+    expect(screen.queryByRole("tab", { name: "Applies to" })).not.toBeInTheDocument();
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  test("a request for a tab that does not exist shows the document", () => {
+    stubFetch(() => null);
+    renderWithProviders(<Harness adr={adrFixture({ conformanceEnabled: false })} initial="appliesTo" />);
+    expect(screen.getByRole("tab", { name: "Document", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "document draft" })).toBeVisible();
+  });
 });

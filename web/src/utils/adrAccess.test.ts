@@ -18,6 +18,13 @@ describe("missingForReview", () => {
     expect(missingForReview(adrFixture({ context: "  \n", decision: "D", consequences: "C", participants: PEOPLE }))).toEqual(["context"]);
   });
 
+  test("a scope without its enforcement is missing the enforcement; an ordinary ADR or a complete scope is not", () => {
+    const complete = { context: "X", decision: "D", consequences: "C", participants: PEOPLE };
+    expect(missingForReview(adrFixture({ ...complete, scopeQuery: "FROM s", enforcement: null }))).toEqual(["enforcement"]);
+    expect(missingForReview(adrFixture({ ...complete, scopeQuery: "FROM s", enforcement: { mode: "MANUAL", manual: { cadenceDays: 90, instructions: "Look" } } }))).toEqual([]);
+    expect(missingForReview(adrFixture({ ...complete, scopeQuery: null, enforcement: null }))).toEqual([]);
+  });
+
   test("nothing is missing from a complete ADR", () => {
     expect(missingForReview(adrFixture({ context: "X", decision: "D", consequences: "C", participants: PEOPLE }))).toEqual([]);
   });

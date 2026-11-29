@@ -26,13 +26,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The ADR's side panel (Adder's `ThreadSidePanel` shape), with each section an h3 under the page h2. */
-export default function AdrSidePanel({ adr }: { adr: AdrResponse }) {
+export default function AdrSidePanel({ adr, onOpenAppliesTo }: { adr: AdrResponse; onOpenAppliesTo?: () => void }) {
   const { t } = useTranslation();
   const validityHeading = useId();
   return (
     <Stack gap="lg">
       <Section title={t("adrs.side.status")}>
-        <AdrStatusControl adr={adr} />
+        <AdrStatusControl adr={adr} onOpenAppliesTo={onOpenAppliesTo} />
       </Section>
       <Stack
         gap="xs"

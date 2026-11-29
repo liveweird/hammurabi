@@ -108,7 +108,8 @@
     "context": "context",
     "decision": "decision",
     "consequences": "consequences",
-    "approver": "an Approver"
+    "approver": "an Approver",
+    "enforcement": "how the scope is enforced"
   },
   "role": {
     "DRIVER": "Driver",
@@ -250,7 +251,7 @@
     "reload": "Reload the ADR",
     "createInvalid": "Check the fields: the problem is required, the lengths are limited and the people you name must be active users.",
     "saveInvalid": "Check the fields: the name and the problem are required, the lengths are limited and the expiry date must not be in the past.",
-    "transitionInvalid": "Not ready for that move: entering review or activation needs a context, a decision, consequences and an Approver, an expiry date that is not in the past, and - when this ADR replaces another one - that ADR being active.",
+    "transitionInvalid": "Not ready for that move: entering review or activation needs a context, a decision, consequences and an Approver, an expiry date that is not in the past, a scope that has its enforcement set and that Toadie accepts (no problems in its preview), and - when this ADR replaces another one - that ADR being active.",
     "participantsInvalid": "Check the participants: exactly one Driver, at most one Approver, each person once, and only active users can be added.",
     "revisionConflict": "Someone else changed this ADR after you opened it. Reload it to see the latest version; unsaved edits in the open form are discarded.",
     "frozen": "This ADR is frozen: its content can no longer be changed in its current status. Reload to see its latest state.",

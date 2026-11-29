@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Badge, Stack, Tabs, Title, VisuallyHidden } from "@mantine/core";
 import type { AdrResponse } from "../api/adrs";
 import { DISCUSSION_KIND_COLOR } from "../utils/adrDiscussion";
+import { hasAppliesToTab } from "../utils/conformance";
+import AdrAppliesTo from "./AdrAppliesTo";
 import AdrDiscussion from "./AdrDiscussion";
 import AdrLifecycleDiagram from "./AdrLifecycleDiagram";
 
-export type AdrTab = "document" | "discussion" | "issues" | "lifecycle";
+export type AdrTab = "document" | "discussion" | "issues" | "lifecycle" | "appliesTo";
 
 /** A count badge: the number is what sighted users read, the visually hidden words are what the tab's accessible name adds. */
 function CountBadge({ count, color, label }: { count: number; color: string; label: string }) {
@@ -19,7 +21,7 @@ function CountBadge({ count, color, label }: { count: number; color: string; lab
 }
 
 /**
- * The ADR page's main pane: four tabs - the document (its five Markdown sections, or their editor: the caller passes it), the discussion
+ * The ADR page's main pane: four tabs (a fifth, "Applies to", when the conformance integration is on or the ADR holds a scope) - the document (its five Markdown sections, or their editor: the caller passes it), the discussion
  * (comments and questions), the issues (issues and escalations) and the lifecycle (the workflow as a picture: where this ADR is, which moves
  * the caller may make). The active tab belongs to the PAGE (`tab`/`onTabChange`: Edit has to
  * bring the document forward). The discussion and issue tabs carry the counts the ADR serves (unanswered questions, open issues) and stay
@@ -38,11 +40,14 @@ export default function AdrMainPane({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [visited, setVisited] = useState<ReadonlySet<AdrTab>>(() => new Set([tab]));
-  if (!visited.has(tab)) setVisited(new Set([...visited, tab]));
+  // The Applies to tab exists only while the integration is on or the ADR holds a scope to remove; without it a request for the tab shows the document.
+  const showAppliesTo = hasAppliesToTab(adr);
+  const current: AdrTab = tab === "appliesTo" && !showAppliesTo ? "document" : tab;
+  const [visited, setVisited] = useState<ReadonlySet<AdrTab>>(() => new Set([current]));
+  if (!visited.has(current)) setVisited(new Set([...visited, current]));
 
   return (
-    <Tabs value={tab} onChange={(next) => next && onTabChange(next as AdrTab)} keepMounted>
+    <Tabs value={current} onChange={(next) => next && onTabChange(next as AdrTab)} keepMounted>
       <Tabs.List>
         <Tabs.Tab value="document">{t("adrs.tab.document")}</Tabs.Tab>
         <Tabs.Tab
@@ -66,6 +71,7 @@ export default function AdrMainPane({
           {t("adrs.tab.issues")}
         </Tabs.Tab>
         <Tabs.Tab value="lifecycle">{t("adrs.tab.lifecycle")}</Tabs.Tab>
+        {showAppliesTo && <Tabs.Tab value="appliesTo">{t("conformance.tab")}</Tabs.Tab>}
       </Tabs.List>
       <Tabs.Panel value="document" pt="md">
         {children}
@@ -86,6 +92,11 @@ export default function AdrMainPane({
           </Stack>
         )}
       </Tabs.Panel>
+      {showAppliesTo && (
+        <Tabs.Panel value="appliesTo" pt="md">
+          {visited.has("appliesTo") && <AdrAppliesTo adr={adr} />}
+        </Tabs.Panel>
+      )}
     </Tabs>
   );
 }

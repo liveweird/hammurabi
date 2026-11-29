@@ -25,6 +25,10 @@ export type AdrMyWorkAdr = components["schemas"]["AdrMyWorkAdr"];
 export type AdrMyWorkAttention = components["schemas"]["AdrMyWorkAttention"];
 export type AdrMyWorkReason = components["schemas"]["AdrMyWorkReason"];
 export type AdrMyWork = components["schemas"]["AdrMyWork"];
+export type AdrEnforcement = components["schemas"]["AdrEnforcement"];
+export type AdrEnforcementMode = components["schemas"]["AdrEnforcementMode"];
+export type AdrOverride = components["schemas"]["AdrOverride"];
+export type AdrEnforcementRequest = components["schemas"]["AdrEnforcementRequest"];
 export type AdrCreateBody = paths["/api/v1/adrs"]["post"]["requestBody"]["content"]["application/json"];
 export type AdrUpdateBody = paths["/api/v1/adrs/{id}"]["put"]["requestBody"]["content"]["application/json"];
 
@@ -143,6 +147,18 @@ export async function replaceAdrTags(id: number, revision: number, tags: string[
     method: "PUT",
     headers: { [REVISION_HEADER]: String(revision) },
     body: JSON.stringify({ tags }),
+  });
+}
+
+/**
+ * The whole "Applies to" document (scope, enforcement, overrides, and the reason an `ACTIVE` ADR's amendment needs), a full replace under the
+ * revision the caller read (1.4.0; `adr-model.md` "Applies to and enforcement"). A save that changes nothing is a 204 as well.
+ */
+export async function replaceAdrEnforcement(id: number, revision: number, body: AdrEnforcementRequest): Promise<void> {
+  await voidRequest(`/api/v1/adrs/${id}/enforcement`, {
+    method: "PUT",
+    headers: { [REVISION_HEADER]: String(revision) },
+    body: JSON.stringify(body),
   });
 }
 

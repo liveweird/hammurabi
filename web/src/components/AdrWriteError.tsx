@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { Alert, Button, Group } from "@mantine/core";
+import { Alert, Button, Group, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { adrConflict, adrWriteError, type AdrWriteKind } from "../utils/adrErrors";
+import { adrConflict, adrWriteError, toadieUnavailableDetail, type AdrWriteKind } from "../utils/adrErrors";
 import FormErrorAlert from "./FormErrorAlert";
 
 /**
@@ -24,7 +24,20 @@ export default function AdrWriteError({
   const queryClient = useQueryClient();
   const message = adrWriteError(error, t, kind);
   const conflict = adrConflict(error);
-  if (conflict === null) return <FormErrorAlert title={title}>{message}</FormErrorAlert>;
+  if (conflict === null) {
+    // A Toadie that did not answer says why in ONE fixed server sentence (the key was rejected, the rule was lost): its own text node.
+    const why = toadieUnavailableDetail(error);
+    return (
+      <FormErrorAlert title={title}>
+        {message}
+        {why !== null && (
+          <Text size="xs" mt={4}>
+            {why}
+          </Text>
+        )}
+      </FormErrorAlert>
+    );
+  }
   // The one conflict that is not a stale page: the ADR is current, the predecessor's Approver has yet to accept it.
   const defaultTitle = conflict === "successorNotAccepted" ? t("adrs.error.successorNotAcceptedTitle") : t("adrs.error.conflictTitle");
   return (
@@ -35,6 +48,8 @@ export default function AdrWriteError({
           size="compact-sm"
           variant="default"
           onClick={() => {
+            // The conformance panel's answer belongs to the ADR the user is reloading: ask again for it too.
+            void queryClient.invalidateQueries({ queryKey: ["conformance"] });
             void queryClient.invalidateQueries({ queryKey: ["adrs"] }).then(onReloaded);
           }}
         >

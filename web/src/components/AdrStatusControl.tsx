@@ -9,6 +9,7 @@ import { missingForReview } from "../utils/adrAccess";
 import { CONFIRMED_MOVES, ENDING_MOVES, isConfirmedMove, isTerminal, moveOf, type AdrMove, type ConfirmedMove } from "../utils/adrStatus";
 import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
 import { showSuccessToast } from "../utils/toast";
+import AdrReviewScopeNotice from "./AdrReviewScopeNotice";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrTransitionModal from "./AdrTransitionModal";
 import AdrWriteError from "./AdrWriteError";
@@ -35,15 +36,17 @@ type Move = { id: number; revision: number; to: AdrStatus; kind: AdrMove; reason
  * (`X-Expected-Revision`); a stale one, or a move the map no longer allows, is the orange reload notice. Entering review or activation
  * needs the context, decision, consequences and an Approver: the section lists what is still missing (a hint — the server judges).
  */
-export default function AdrStatusControl({ adr }: { adr: AdrResponse }) {
+export default function AdrStatusControl({ adr, onOpenAppliesTo }: { adr: AdrResponse; onOpenAppliesTo?: () => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<(Move & { kind: ConfirmedMove }) | null>(null);
   const move = useMutation({
     mutationFn: ({ id, revision, to, reason }: Move) => transitionAdr(id, revision, to, reason),
-    onSuccess: async (_adr, { kind }) => {
+    onSuccess: async (_adr, { kind, id }) => {
       setConfirming(null);
       await refreshQueriesAfterMutation(queryClient, ["adrs"]);
+      // A move to ACTIVE, a withdrawal or a supersede changes what Toadie holds: the conformance panel must not keep its older answer.
+      void queryClient.invalidateQueries({ queryKey: ["conformance", id] });
       showSuccessToast(movedToast(kind, t));
     },
     // A failed ending reports in the section, not inside the modal - except a 400, which for a confirmed move is the reason: the modal
@@ -67,6 +70,7 @@ export default function AdrStatusControl({ adr }: { adr: AdrResponse }) {
       <Group gap="xs">
         <AdrStatusBadge status={adr.status} />
       </Group>
+      {onOpenAppliesTo && <AdrReviewScopeNotice adr={adr} onOpenAppliesTo={onOpenAppliesTo} />}
       {moves.length > 0 ? (
         <Group gap="xs">
           {moves.map(({ to, kind }) => (

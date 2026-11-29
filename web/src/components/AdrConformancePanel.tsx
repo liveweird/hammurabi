@@ -1,0 +1,229 @@
+import { useTranslation } from "react-i18next";
+import { Alert, Badge, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
+import { useQuery } from "@tanstack/react-query";
+import type { AdrStatus } from "../api/adrs";
+import { getAdrConformance } from "../api/conformance";
+import type { components } from "../api/schema";
+import { conformanceLoadError, isToadieBusy, isToadieUnavailable, toadieUnavailableDetail } from "../utils/adrErrors";
+import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, statusView, teamStatusParts } from "../utils/conformance";
+import { browserTimeZone, formatDateTime } from "../utils/formatDate";
+import classes from "../theme.module.css";
+import ErrorBoundary from "./ErrorBoundary";
+import FormErrorAlert from "./FormErrorAlert";
+import LoadingBlock from "./LoadingBlock";
+import ScrollRegion from "./ScrollRegion";
+
+type Summary = components["schemas"]["ConformanceSummary"];
+
+/** A summary stays fresh for a minute (the server caches it as long): no polling, no refetch on focus, no retries. */
+const SUMMARY_STALE_MS = 60_000;
+
+function StatusBadge({ token }: { token: string }) {
+  const { t } = useTranslation();
+  const view = statusView(token);
+  return (
+    <Badge color={view.color} variant="light">
+      {t(view.label)}
+    </Badge>
+  );
+}
+
+function ScopeHealth({ token }: { token: string }) {
+  const { t } = useTranslation();
+  const view = healthView(token);
+  return (
+    <Alert color={view.color} variant="light" title={t("conformance.panel.healthTitle")}>
+      {view.label ? t(view.label) : (
+        <>
+          {t("conformance.panel.healthOther")}
+          {clampText(token, 64)}
+        </>
+      )}
+    </Alert>
+  );
+}
+
+/** One team's counts: the statuses we know, each with its own badge, and one "Other statuses" sum. */
+function TeamStatuses({ byStatus }: { byStatus: Record<string, unknown> }) {
+  const { t } = useTranslation();
+  const { known, other } = teamStatusParts(byStatus);
+  return (
+    <Group gap={4}>
+      {known.map(({ status, count }) => (
+        <Group key={status} gap={4} wrap="nowrap">
+          <StatusBadge token={status} />
+          <Text size="xs">{formatCount(count)}</Text>
+        </Group>
+      ))}
+      {other > 0 && (
+        <Group gap={4} wrap="nowrap">
+          <Badge color="gray" variant="light">
+            {t("conformance.panel.other")}
+          </Badge>
+          <Text size="xs">{formatCount(other)}</Text>
+        </Group>
+      )}
+    </Group>
+  );
+}
+
+/** The counts per status (all six, worst first) and the per-team breakdown, every figure clamped and every name a text node. */
+function SummaryTables({ summary }: { summary: Summary }) {
+  const { t } = useTranslation();
+  const teams = summary.byTeam.slice(0, MAX_GROUP_ROWS);
+  return (
+    <Stack gap="sm">
+      <ScrollRegion label={t("conformance.panel.countsAria")} minWidth={260}>
+        <Table aria-label={t("conformance.panel.countsAria")}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{t("conformance.panel.status")}</Table.Th>
+              <Table.Th>{t("conformance.panel.count")}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {CONFORMANCE_STATUSES.map((status) => (
+              <Table.Tr key={status}>
+                <Table.Td>
+                  <StatusBadge token={status} />
+                </Table.Td>
+                <Table.Td>{formatCount(summary.byStatus[status])}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </ScrollRegion>
+      {teams.length > 0 && (
+        <ScrollRegion label={t("conformance.panel.teamsAria")} minWidth={420}>
+          <Table aria-label={t("conformance.panel.teamsAria")}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("conformance.panel.team")}</Table.Th>
+                <Table.Th>{t("conformance.panel.count")}</Table.Th>
+                <Table.Th>{t("conformance.panel.status")}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {teams.map((team, index) => (
+                <Table.Tr key={`${index}-${team.team ?? ""}`}>
+                  <Table.Td className={classes.breakWord}>{team.team === null ? t("conformance.panel.noTeam") : clampText(team.team, 100)}</Table.Td>
+                  <Table.Td>{formatCount(team.total)}</Table.Td>
+                  <Table.Td>
+                    <TeamStatuses byStatus={team.byStatus} />
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </ScrollRegion>
+      )}
+    </Stack>
+  );
+}
+
+function SummaryView({ summary }: { summary: Summary }) {
+  const { t } = useTranslation();
+  const reconciledAt = safeToadieTime(summary.lastReconciledAt);
+  const reconciled = reconciledAt === null ? null : formatDateTime(reconciledAt, browserTimeZone());
+  return (
+    <Stack gap="sm">
+      {summary.scopeHealth !== null && summary.scopeHealth !== "" && <ScopeHealth token={summary.scopeHealth} />}
+      <Group gap="lg">
+        <Text size="sm">
+          {t("conformance.panel.total")}: <strong>{formatCount(summary.total)}</strong>
+        </Text>
+        <Text size="sm">
+          {t("conformance.panel.undetermined")}: <strong>{formatCount(summary.undetermined)}</strong>
+        </Text>
+      </Group>
+      <Text size="xs" c="dimmed">
+        {reconciled === null ? t("conformance.panel.neverReconciled") : t("conformance.panel.reconciled", { when: reconciled })}{" "}
+        {t("conformance.panel.revision", { revision: formatCount(summary.revision) })}
+      </Text>
+      <SummaryTables summary={summary} />
+    </Stack>
+  );
+}
+
+function PanelBody({ adrId, status }: { adrId: number; status: AdrStatus }) {
+  const { t } = useTranslation();
+  const summary = useQuery({
+    // Outside the `["adrs"]` prefix: an ADR write refreshes that whole area and must not re-ask Toadie on every save.
+    queryKey: ["conformance", adrId],
+    queryFn: ({ signal }) => getAdrConformance(adrId, signal),
+    retry: false,
+    staleTime: SUMMARY_STALE_MS,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  if (summary.isLoading) return <LoadingBlock />;
+  if (summary.isError) {
+    // Toadie's silence and its busyness each get a Retry; the server's one fixed sentence says why (the key, a lost rule), as its own line.
+    const why = toadieUnavailableDetail(summary.error);
+    const retryable = isToadieUnavailable(summary.error) || isToadieBusy(summary.error);
+    return (
+      <FormErrorAlert>
+        <Stack gap="xs" align="flex-start">
+          <Text size="sm">{conformanceLoadError(summary.error, t)}</Text>
+          {why !== null && <Text size="xs">{why}</Text>}
+          {retryable && (
+            <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
+              {t("conformance.panel.retry")}
+            </Button>
+          )}
+        </Stack>
+      </FormErrorAlert>
+    );
+  }
+  if (!summary.data?.pushed || summary.data.summary === null) {
+    // A decision in force whose rule has not arrived is on its way (the outbox sends it within seconds); before that, it is not owed yet.
+    return (
+      <Stack gap="xs" align="flex-start">
+        <Text size="sm" c="dimmed">
+          {t(status === "ACTIVE" ? "conformance.panel.notPushedActive" : "conformance.panel.notPushed")}
+        </Text>
+        <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
+          {t("conformance.panel.refresh")}
+        </Button>
+      </Stack>
+    );
+  }
+  // Keyed by the answer: a boundary that caught one bad summary starts afresh with the next one, which its Refresh asks for.
+  return (
+    <ErrorBoundary
+      key={summary.dataUpdatedAt}
+      fallback={
+        <FormErrorAlert>
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">{t("conformance.panel.crashed")}</Text>
+            <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
+              {t("conformance.panel.refresh")}
+            </Button>
+          </Stack>
+        </FormErrorAlert>
+      }
+    >
+      <SummaryView summary={summary.data.summary} />
+    </ErrorBoundary>
+  );
+}
+
+/**
+ * How far the assets an ADR governs comply, from Toadie's summary (a counts table; no records, no overrides editor, no links into Toadie in
+ * 1.4.0). Fetches nothing unless the ADR has a scope. Its own error boundary: Toadie's data is another trust domain, so a surprise in it
+ * must never take the ADR page down.
+ */
+export default function AdrConformancePanel({ adrId, status, hasScope }: { adrId: number; status: AdrStatus; hasScope: boolean }) {
+  const { t } = useTranslation();
+  if (!hasScope) return null;
+  return (
+    <Stack gap="xs">
+      <Title order={4} size="h5">
+        {t("conformance.panel.title")}
+      </Title>
+      <ErrorBoundary fallback={<FormErrorAlert>{t("conformance.panel.crashed")}</FormErrorAlert>}>
+        <PanelBody adrId={adrId} status={status} />
+      </ErrorBoundary>
+    </Stack>
+  );
+}

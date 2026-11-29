@@ -1,6 +1,6 @@
 import type { ParseKeys, TFunction } from "i18next";
 import { ApiError } from "../api/http";
-import { saveErrorMessage } from "./saveError";
+import { loadErrorMessage, saveErrorMessage } from "./saveError";
 
 /** The typed 409 problems the ADR writes answer (`ProblemTypes.kt`); every other 409 is `about:blank` (a name clash). */
 const REVISION_CONFLICT = "urn:hammurabi:problem:revision-conflict";
@@ -10,6 +10,8 @@ const DISCUSSION_CLOSED = "urn:hammurabi:problem:discussion-closed";
 const SUCCESSOR_NOT_ACCEPTED = "urn:hammurabi:problem:successor-not-accepted";
 /** The typed 429 of everything the conformance service's shared limit causes; our own `adr-write` bucket's 429 is a plain one. */
 const TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy";
+/** The typed 503 of every call that got no answer from the conformance service (or a deployment without it). */
+const TOADIE_UNAVAILABLE = "urn:hammurabi:problem:toadie-unavailable";
 
 /**
  * What went stale or is still missing under a write: the document moved on, the content froze, the lifecycle map refused the move, the
@@ -35,8 +37,22 @@ export function isToadieBusy(err: unknown): boolean {
   return err instanceof ApiError && err.status === 429 && err.type === TOADIE_BUSY;
 }
 
+/** True for the typed 503 of a call Toadie did not answer (it is down, refused our key, or the integration is off here). */
+export function isToadieUnavailable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503 && err.type === TOADIE_UNAVAILABLE;
+}
+
+/**
+ * The SERVER's one fixed sentence for why Toadie gave no answer ("the integration key was rejected; an administrator has to check it",
+ * "no longer holds this rule; it will be sent again"), or null. It is ours, never Toadie's text, and is drawn as its own text node (English
+ * only: the localized line above it says "not reachable", this one says why).
+ */
+export function toadieUnavailableDetail(err: unknown): string | null {
+  return isToadieUnavailable(err) ? ((err as ApiError).detail ?? null) : null;
+}
+
 /** Which write failed — each has its own 400 (and 409) meaning. */
-export type AdrWriteKind = "create" | "save" | "transition" | "participants" | "tags" | "supersedes" | "detach" | "accept" | "discussion";
+export type AdrWriteKind = "create" | "save" | "transition" | "participants" | "tags" | "supersedes" | "detach" | "accept" | "discussion" | "enforcement";
 
 /** The 400 of each write; a detach has no body and an accept's one field is the page's own, so neither has one to be invalid. */
 const INVALID: Record<Exclude<AdrWriteKind, "detach" | "accept">, ParseKeys> = {
@@ -47,6 +63,7 @@ const INVALID: Record<Exclude<AdrWriteKind, "detach" | "accept">, ParseKeys> = {
   tags: "adrs.error.tagsInvalid",
   supersedes: "adrs.error.supersedesInvalid",
   discussion: "adrs.discussion.error.invalid",
+  enforcement: "conformance.error.enforcementInvalid",
 };
 
 /** The 404 of each write: the ADR is gone - or, for a detach or an accept, the pending successor is. */
@@ -60,6 +77,7 @@ const NOT_FOUND: Record<AdrWriteKind, ParseKeys> = {
   detach: "adrs.error.detachGone",
   accept: "adrs.error.acceptGone",
   discussion: "adrs.discussion.error.gone",
+  enforcement: "adrs.error.gone",
 };
 
 const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
@@ -74,6 +92,8 @@ const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
 const UNTYPED_CONFLICT: Partial<Record<AdrWriteKind, ParseKeys>> = {
   supersedes: "adrs.error.supersedesConflict",
   accept: "adrs.error.acceptConflict",
+  // Every conflict of the enforcement PUT is typed; an untyped one can only mean the page is stale.
+  enforcement: "adrs.error.revisionConflict",
 };
 
 /** The fixed words of a failed ADR write — never the server's text. */
@@ -96,4 +116,14 @@ export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): s
     failedStatus: "common.error.saveFailedStatus",
     failed: "common.error.saveFailedNetwork",
   });
+}
+
+/**
+ * The fixed words of a failed conformance READ (the preview, the summary): Toadie's busyness and its silence each say what to do, every
+ * other failure is the usual load sentence. The server's own sentence for an unavailable service is drawn beside it (`toadieUnavailableDetail`).
+ */
+export function conformanceLoadError(err: unknown, t: TFunction): string {
+  if (isToadieBusy(err)) return t("conformance.error.busy");
+  if (isToadieUnavailable(err)) return t("conformance.error.unavailable");
+  return loadErrorMessage(err, t);
 }

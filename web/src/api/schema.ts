@@ -2026,7 +2026,7 @@ export interface components {
             overrides: components["schemas"]["AdrOverride"][];
             /** @description This caller may write the scope, enforcement and overrides now: the Driver, a Contributor or ADMIN while the ADR is pre-active; the Approver or ADMIN once it is `ACTIVE` (with a reason); nobody once it is terminal. */
             canEditEnforcement: boolean;
-            /** @description The conformance integration is on in this deployment (`TOADIE_ENABLED`). False: the SPA shows nothing of "Applies to", and a PUT with a scope is `503`. */
+            /** @description The conformance integration is on in this deployment (`TOADIE_ENABLED`). False: the SPA shows nothing of "Applies to" except a stored scope and its removal (a PUT with a null scope), and a PUT with a scope is `503`. */
             conformanceEnabled: boolean;
         };
         AdrListItem: {

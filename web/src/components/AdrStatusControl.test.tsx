@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { adrFixture } from "../test/adrFixtures";
 import { problem, stubFetch } from "../test/fetchStub";
 import { jsonResponse } from "../test/http";
+import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, renderWithProviders, screen, waitFor, within } from "../test/render";
 import { showSuccessToast } from "../utils/toast";
 import AdrStatusControl from "./AdrStatusControl";
@@ -263,5 +264,77 @@ describe("AdrStatusControl", () => {
     await user.click(screen.getByRole("button", { name: "Reload the ADR" }));
     await user.click(screen.getByRole("button", { name: "Send to review" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Not ready for that move");
+  });
+
+  test("a successful move marks the conformance answer of THIS ADR stale", async () => {
+    stubFetch((r) => (r.method === "POST" ? jsonResponse(200, adrFixture({ status: "ACTIVE" })) : null));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["conformance", 1], { key: "ADR-0001", pushed: false, summary: null });
+    queryClient.setQueryData(["conformance", 2], { key: "ADR-0002", pushed: false, summary: null });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <AdrStatusControl adr={adrFixture({ status: "IN_REVIEW", allowedTransitions: ["ACTIVE"], ...COMPLETE, participants: WITH_APPROVER })} />,
+      { queryClient },
+    );
+    await user.click(screen.getByRole("button", { name: "Activate" }));
+    await waitFor(() => expect(queryClient.getQueryState(["conformance", 1])?.isInvalidated).toBe(true));
+    expect(queryClient.getQueryState(["conformance", 2])?.isInvalidated).toBe(false);
+  });
+
+  test("a scope without its enforcement is listed among what review still needs", () => {
+    stubFetch(() => null);
+    renderWithProviders(<AdrStatusControl adr={adrFixture({ ...COMPLETE, participants: WITH_APPROVER, scopeQuery: "FROM s", enforcement: null })} />);
+    expect(screen.getByText("Still needed to continue: how the scope is enforced.")).toBeInTheDocument();
+  });
+
+  describe("the scope notice next to Activate", () => {
+    const REVIEW = {
+      status: "IN_REVIEW" as const,
+      allowedTransitions: ["ACTIVE" as const, "SOLUTION_DRAFT" as const, "WITHDRAWN" as const],
+      ...COMPLETE,
+      participants: WITH_APPROVER,
+      scopeQuery: "FROM service WHERE <b>tier</b> = 'gold'",
+      enforcement: { mode: "MANUAL" as const, manual: { cadenceDays: 90, instructions: "Look" }, complyBy: null },
+    };
+
+    test("an Approver about to activate a scope sees it, how it is checked and a way to the tab - in text only", async () => {
+      stubFetch(() => null);
+      const open = vi.fn();
+      const user = userEvent.setup();
+      renderWithProviders(<AdrStatusControl adr={adrFixture(REVIEW)} onOpenAppliesTo={open} />);
+      expect(screen.getByText("Check what this ADR applies to")).toBeInTheDocument();
+      expect(screen.getByTestId("gate-scope")).toHaveTextContent("FROM service WHERE <b>tier</b> = 'gold'");
+      expect(document.querySelector("b")).toBeNull();
+      expect(screen.getByText("Manual check")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Activate" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Open Applies to" }));
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    test("the whole scope is in the notice, in a scrollable labelled block: a broad clause behind 300 blanks is not hidden; a missing enforcement is said", () => {
+      stubFetch(() => null);
+      const scope = `FROM service WHERE tier = 'gold'${" ".repeat(300)}OR tier = 'bronze' OR owner IS NOT NULL`;
+      renderWithProviders(<AdrStatusControl adr={adrFixture({ ...REVIEW, scopeQuery: scope, enforcement: null })} onOpenAppliesTo={() => undefined} />);
+      const block = screen.getByRole("region", { name: "Scope query (scrolls)" });
+      expect(block.textContent).toBe(scope);
+      expect(block).toHaveAttribute("tabindex", "0");
+      expect(block.style.overflow).toBe("auto");
+      expect(screen.getByText("No enforcement is set yet.")).toBeInTheDocument();
+    });
+
+    test("no notice without a scope, without an activate move or outside review", () => {
+      stubFetch(() => null);
+      const shows = (patch: Parameters<typeof adrFixture>[0]) => {
+        const { unmount } = renderWithProviders(<AdrStatusControl adr={adrFixture({ ...REVIEW, ...patch })} onOpenAppliesTo={() => undefined} />);
+        const found = screen.queryByText("Check what this ADR applies to") !== null;
+        unmount();
+        return found;
+      };
+      expect(shows({})).toBe(true);
+      expect(shows({ scopeQuery: null, enforcement: null })).toBe(false);
+      expect(shows({ allowedTransitions: ["SOLUTION_DRAFT"] })).toBe(false);
+      expect(shows({ status: "ACTIVE", allowedTransitions: ["WITHDRAWN"] })).toBe(false);
+      expect(shows({ status: "SOLUTION_DRAFT", allowedTransitions: ["IN_REVIEW"] })).toBe(false);
+    });
   });
 });

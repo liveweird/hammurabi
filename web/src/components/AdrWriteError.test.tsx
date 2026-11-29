@@ -28,6 +28,15 @@ describe("AdrWriteError", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Reload the ADR" }));
     await waitFor(() => expect(onReloaded).toHaveBeenCalled());
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["adrs"] });
+    // The page's conformance panel answers for the same ADR: it is asked again too.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conformance"] });
+  });
+
+  test("the server's own sentence for an unavailable Toadie is shown as its own line under the fixed words", () => {
+    const unavailable = new ApiError(503, { type: "urn:hammurabi:problem:toadie-unavailable", status: 503, detail: "The conformance service rejected this deployment's integration key" });
+    renderWithProviders(<AdrWriteError error={unavailable} kind="transition" onReloaded={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Toadie is not reachable right now, nothing was changed.");
+    expect(screen.getByText("The conformance service rejected this deployment's integration key")).toBeInTheDocument();
   });
 
   test("the frozen and illegal-transition conflicts have their own messages and the same reload", () => {

@@ -291,6 +291,11 @@
   overflow-wrap: break-word;
 }
 
+/* Plain text whose line breaks are the author's own (a manual check's instructions). */
+.preWrap {
+  white-space: pre-wrap;
+}
+
 .breakAnywhere {
   overflow-wrap: anywhere;
 }

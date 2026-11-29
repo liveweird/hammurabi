@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ApiError } from "../api/http";
 import i18n from "../i18n";
-import { adrConflict, adrWriteError, isToadieBusy } from "./adrErrors";
+import { adrConflict, adrWriteError, conformanceLoadError, isToadieBusy, toadieUnavailableDetail } from "./adrErrors";
 
 const t = i18n.t.bind(i18n);
 const problem = (status: number, type?: string) => new ApiError(status, type ? { type, status } : { status });
@@ -82,5 +82,37 @@ describe("ADR write errors", () => {
   test("anything else is the status or the network, never the server's text", () => {
     expect(adrWriteError(problem(500), t, "save")).toBe("Save failed (500)");
     expect(adrWriteError(new TypeError("Failed to fetch"), t, "save")).toBe("Save failed. Check your connection and try again.");
+  });
+});
+
+describe("the enforcement write and the conformance reads", () => {
+  const busy = "urn:hammurabi:problem:toadie-busy";
+  const unavailable = "urn:hammurabi:problem:toadie-unavailable";
+
+  test("each refusal of the enforcement PUT has its words", () => {
+    expect(adrWriteError(problem(400), t, "enforcement")).toMatch(/preview lists them/);
+    expect(adrWriteError(problem(403), t, "enforcement")).toBe("Your role on this ADR does not allow this.");
+    expect(adrWriteError(problem(404), t, "enforcement")).toBe("This ADR no longer exists.");
+    expect(adrWriteError(problem(409, "urn:hammurabi:problem:revision-conflict"), t, "enforcement")).toMatch(/Someone else changed this ADR/);
+    expect(adrWriteError(problem(409, "urn:hammurabi:problem:adr-frozen"), t, "enforcement")).toMatch(/frozen/);
+    expect(adrWriteError(problem(409), t, "enforcement")).toMatch(/Someone else changed this ADR/);
+    expect(adrWriteError(problem(503, unavailable), t, "enforcement")).toBe("Toadie is not reachable right now, nothing was changed.");
+    expect(adrWriteError(problem(429, busy), t, "enforcement")).toBe("Toadie is busy, try again in a minute.");
+    expect(adrWriteError(problem(429), t, "enforcement")).not.toMatch(/Toadie/);
+  });
+
+  test("the server's fixed sentence for an unavailable Toadie is read from the typed 503 only", () => {
+    expect(toadieUnavailableDetail(new ApiError(503, { type: unavailable, detail: "Toadie rejected the key" }))).toBe("Toadie rejected the key");
+    expect(toadieUnavailableDetail(new ApiError(503, { type: unavailable }))).toBeNull();
+    expect(toadieUnavailableDetail(new ApiError(503, { detail: "x" }))).toBeNull();
+    expect(toadieUnavailableDetail(new ApiError(429, { type: busy, detail: "x" }))).toBeNull();
+    expect(toadieUnavailableDetail(new Error("x"))).toBeNull();
+  });
+
+  test("a failed read says whose wait or silence it is, and falls back to the usual load sentence", () => {
+    expect(conformanceLoadError(problem(429, busy), t)).toBe("Toadie is busy, try again in a minute.");
+    expect(conformanceLoadError(problem(503, unavailable), t)).toBe("Toadie is not answering right now.");
+    expect(conformanceLoadError(problem(429), t)).toBe(t("common.error.tooManyRequests"));
+    expect(conformanceLoadError(problem(404), t)).toBe(t("common.error.loadFailedStatus", { status: 404 }));
   });
 });

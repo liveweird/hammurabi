@@ -102,6 +102,45 @@ describe("adrEventLines", () => {
     expect(adrEventLines(eventFixture({ type: "TRANSITIONED", params: { from: "ACTIVE", to: "WITHDRAWN", reason: "" } }), t)).toEqual([]);
   });
 
+  test("an enforcement change names what changed (the scope and the instructions by name only, the short fields with their sides)", () => {
+    const changed = "scopeQuery,mode,checkId,freshnessDays,cadenceDays,instructions,complyBy,overrides";
+    const params = {
+      changed,
+      "mode.from": "AUTOMATED",
+      "mode.to": "MANUAL",
+      "checkId.from": "tls",
+      "freshnessDays.from": "30",
+      "cadenceDays.to": "90",
+      "complyBy.to": "2027-01-31",
+      "overrides.from": "1",
+      "overrides.to": "2",
+    };
+    expect(adrEventLines(eventFixture({ type: "ENFORCEMENT_CHANGED", params }), t)).toEqual([
+      "Scope query changed",
+      "Check: Automated check → Manual check",
+      "Check name: tls → not set",
+      "Fresh for (days): 30 → not set",
+      "Person checks every (days): not set → 90",
+      "Instructions changed",
+      "Comply by: not set → 2027-01-31",
+      "Overrides: 1 → 2",
+    ]);
+    // A swap at the same count carries no sides; a mode this build does not know shows as recorded; a field it does not know shows its name.
+    expect(adrEventLines(eventFixture({ type: "ENFORCEMENT_CHANGED", params: { changed: "overrides,mode,future", "mode.to": "HYBRID" } }), t)).toEqual([
+      "Overrides changed",
+      "Check: not set → HYBRID",
+      "future",
+    ]);
+    expect(adrEventLines(eventFixture({ type: "ENFORCEMENT_CHANGED", params: {} }), t)).toEqual([]);
+  });
+
+  test("an amendment of a decision in force says so and shows its reason", () => {
+    expect(describeAdrEvent(eventFixture({ type: "ENFORCEMENT_CHANGED", params: {} }), t)).toBe("Applies to and enforcement changed");
+    expect(describeAdrEvent(eventFixture({ type: "SCOPE_AMENDED", params: { reason: "Blueprint renamed" } }), t)).toBe("Scope amended while in force");
+    expect(adrEventLines(eventFixture({ type: "SCOPE_AMENDED", params: { reason: "Blueprint renamed" } }), t)).toEqual(["Reason: Blueprint renamed"]);
+    expect(adrEventLines(eventFixture({ type: "SCOPE_AMENDED", params: {} }), t)).toEqual([]);
+  });
+
   test("other events have no detail lines", () => {
     expect(adrEventLines(eventFixture({ type: "EXPIRED", params: { expiresOn: "2026-12-31" } }), t)).toEqual([]);
   });

@@ -108,7 +108,8 @@
     "context": "kontekst",
     "decision": "decyzja",
     "consequences": "konsekwencje",
-    "approver": "Zatwierdzający/a"
+    "approver": "Zatwierdzający/a",
+    "enforcement": "sposób egzekwowania zakresu"
   },
   "role": {
     "DRIVER": "Prowadzący/a",
@@ -250,7 +251,7 @@
     "reload": "Wczytaj ADR ponownie",
     "createInvalid": "Sprawdź pola: problem jest wymagany, długości są ograniczone, a wskazane osoby muszą mieć aktywne konta.",
     "saveInvalid": "Sprawdź pola: nazwa i problem są wymagane, długości są ograniczone, a data wygaśnięcia nie może być z przeszłości.",
-    "transitionInvalid": "Ten ruch nie jest jeszcze możliwy: przegląd i aktywacja wymagają kontekstu, decyzji, konsekwencji i Zatwierdzającego/ej, daty wygaśnięcia, która nie jest z przeszłości, a gdy ADR zastępuje inny — aktywności tamtego.",
+    "transitionInvalid": "Ten ruch nie jest jeszcze możliwy: przegląd i aktywacja wymagają kontekstu, decyzji, konsekwencji i Zatwierdzającego/ej, daty wygaśnięcia, która nie jest z przeszłości, zakresu z ustawionym egzekwowaniem, który Toadie akceptuje (podgląd bez problemów), a gdy ADR zastępuje inny — aktywności tamtego.",
     "participantsInvalid": "Sprawdź uczestników/czki: dokładnie jeden/a Prowadzący/a, najwyżej jeden/a Zatwierdzający/a, każda osoba raz, a dodać można tylko aktywne konta.",
     "revisionConflict": "Ktoś zmienił ten ADR, gdy go otworzyłeś/aś. Wczytaj go ponownie, aby zobaczyć najnowszą wersję; niezapisane zmiany w otwartym formularzu przepadną.",
     "frozen": "Ten ADR jest zamrożony: w obecnym statusie nie można już zmieniać jego treści. Wczytaj go ponownie, aby zobaczyć aktualny stan.",

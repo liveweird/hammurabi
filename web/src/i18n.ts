@@ -12,6 +12,7 @@ import enAdrs from "./locales/en/adrs.json";
 import enAppShell from "./locales/en/appShell.json";
 import enAuth from "./locales/en/auth.json";
 import enChangelog from "./locales/en/changelog.json";
+import enConformance from "./locales/en/conformance.json";
 import enDecisionLog from "./locales/en/decisionLog.json";
 import enUsers from "./locales/en/users.json";
 import enMyWork from "./locales/en/myWork.json";
@@ -62,6 +63,7 @@ export const en = {
   appShell: enAppShell,
   auth: enAuth,
   changelog: enChangelog,
+  conformance: enConformance,
   decisionLog: enDecisionLog,
   users: enUsers,
   myWork: enMyWork,

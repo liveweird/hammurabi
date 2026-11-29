@@ -56,7 +56,7 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
       return t("adrs.history.event.PREDECESSOR_ENDED", { key: p.key ?? DASH, status: statusName(p.status, t) });
     case "ENFORCEMENT_CHANGED":
     case "SCOPE_AMENDED":
-      // "Applies to" (1.4.0): the form that edits it arrives with the Applies to tab; until then the history names the fact only.
+      // "Applies to" (1.4.0): the sentence names the fact, the lines under it (`enforcementLines`) what changed and, for an amendment, why.
       return t(`adrs.history.event.${event.type}`);
     case "COMMENTED":
     case "QUESTION_ASKED":
@@ -90,6 +90,39 @@ function changedLines(p: AdrEventResponse["params"], t: TFunction): string[] {
     });
 }
 
+/** The fields of an ENFORCEMENT_CHANGED event that carry their two sides, and the words of each line. */
+const ENFORCEMENT_SIDES = {
+  checkId: "conformance.history.line.checkId",
+  freshnessDays: "conformance.history.line.freshnessDays",
+  cadenceDays: "conformance.history.line.cadenceDays",
+  complyBy: "conformance.history.line.complyBy",
+  overrides: "conformance.history.line.overrides",
+} as const;
+
+/** A check mode in the viewer's language (an unknown value shows as recorded, an absent one as unset). */
+function modeName(value: string | undefined, t: TFunction): string {
+  if (value === "AUTOMATED" || value === "MANUAL") return t(`conformance.mode.${value}`);
+  return value ?? t("conformance.history.line.unset");
+}
+
+/** One line per changed field of an ENFORCEMENT_CHANGED event: the scope and the instructions by NAME only, the short fields with their sides. */
+function enforcementLines(p: AdrEventResponse["params"], t: TFunction): string[] {
+  return (p.changed ?? "")
+    .split(",")
+    .filter((field) => field !== "")
+    .map((field) => {
+      const from = p[`${field}.from`];
+      const to = p[`${field}.to`];
+      const unset = t("conformance.history.line.unset");
+      if (field === "scopeQuery") return t("conformance.history.line.scopeQuery");
+      if (field === "instructions") return t("conformance.history.line.instructions");
+      if (field === "mode") return t("conformance.history.line.mode", { from: modeName(from, t), to: modeName(to, t) });
+      if (field === "overrides" && from === undefined && to === undefined) return t("conformance.history.line.overridesChanged");
+      if (Object.hasOwn(ENFORCEMENT_SIDES, field)) return t(ENFORCEMENT_SIDES[field as keyof typeof ENFORCEMENT_SIDES], { from: from ?? unset, to: to ?? unset });
+      return field;
+    });
+}
+
 /** The tag names a TAGS_CHANGED event added and removed, one line each (a side with none has no line). */
 function tagLines(p: AdrEventResponse["params"], t: TFunction): string[] {
   return [
@@ -115,6 +148,8 @@ export function adrEventLines(event: AdrEventResponse, t: TFunction): string[] {
       return changedLines(p, t);
     case "TAGS_CHANGED":
       return tagLines(p, t);
+    case "ENFORCEMENT_CHANGED":
+      return enforcementLines(p, t);
     case "TRANSITIONED":
     case "SCOPE_AMENDED":
       return p.reason ? [t("adrs.history.line.reason", { reason: p.reason })] : [];

@@ -14,7 +14,11 @@ import ch.nokillswit.users.UserCreateRequest
 import ch.nokillswit.users.UserRole
 import ch.nokillswit.users.PasswordUpdateRequest
 import ch.nokillswit.infra.maskedSecret
+import ch.nokillswit.infra.outbound.Origin
+import ch.nokillswit.infra.outbound.SelfManagedHosts
 import ch.nokillswit.plugins.JwtConfig
+import ch.nokillswit.toadie.ToadieConfig
+import ch.nokillswit.toadie.ToadieConnection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -89,5 +93,11 @@ class SecretToStringTest {
     fun `configuration shapes mask their secrets`() {
         val jwt = JwtConfig(secret, "issuer-x", "aud-x", "realm-x", 900, 86_400)
         assertMasked(jwt.toString(), "issuer-x")
+        val origin = Origin("https", "toadie.example.com", 443)
+        val connection = ToadieConnection("https://toadie.example.com", origin, secret, SelfManagedHosts.NONE)
+        assertMasked(connection.toString(), "toadie.example.com")
+        val config = ToadieConfig(connection, 21_600, outboxEnabled = true, outboxIntervalSeconds = 15)
+        assertMasked(config.toString(), "resyncIntervalSeconds=21600")
+        assertEquals("null", ToadieConfig(null, 21_600, true, 15).toString().substringAfter("connection=").substringBefore(","))
     }
 }

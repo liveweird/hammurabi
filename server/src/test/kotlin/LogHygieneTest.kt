@@ -122,9 +122,10 @@ class LogHygieneTest {
     }
 
     /**
-     * Five loggers print a failure's message, a bound value or a request URI below INFO (Exposed's retry DEBUG line, StatusPages'
-     * TRACE line, the R2DBC driver's bound parameters, Ktor Authentication's and RateLimit's traces with `?q=`); `logback.xml` pins all
-     * five so a root-level change cannot switch them on.
+     * Seven loggers print a failure's message, a bound value, a request URI or a header below INFO (Exposed's retry DEBUG line,
+     * StatusPages' TRACE line, the R2DBC driver's bound parameters, Ktor Authentication's and RateLimit's traces with `?q=`, and
+     * the Toadie client's Ktor and OkHttp loggers, whose requests carry the bearer key); `logback.xml` pins all of them so a
+     * root-level change cannot switch them on.
      */
     @Test
     fun `the loggers that print a failure's message below INFO are pinned to INFO`() {
@@ -134,6 +135,8 @@ class LogHygieneTest {
             "io.r2dbc.postgresql",
             "io.ktor.server.auth.Authentication",
             "io.ktor.server.plugins.ratelimit.RateLimit",
+            "io.ktor.client",
+            "okhttp3",
         ).forEach { name ->
             assertEquals(Level.INFO, (LoggerFactory.getLogger(name) as Logger).level, name)
         }

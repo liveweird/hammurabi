@@ -36,9 +36,15 @@ private const val MAX_URL_PORT = 65535
 /**
  * Validates `mail.appUrl` as an origin and returns it without a trailing slash, or null when blank. A malformed value
  * refuses startup in ANY mode: it can never produce a correct link, and a wrong origin would mail reset tokens to
- * another host. `http` is accepted in development mode only. The message never echoes the value.
+ * another host. `http` is accepted in development mode only. The message never echoes the value. [key] and [owner] only
+ * word the refusal: `toadie.baseUrl` is checked by the same rule ("Toadie's"), so the two origins cannot drift.
  */
-internal fun validatedAppUrlOrigin(value: String, development: Boolean): String? {
+internal fun validatedAppUrlOrigin(
+    value: String,
+    development: Boolean,
+    key: String = "mail.appUrl",
+    owner: String = "the deployment's",
+): String? {
     if (value.isBlank()) return null
     val uri = try {
         java.net.URI(value)
@@ -53,7 +59,7 @@ internal fun validatedAppUrlOrigin(value: String, development: Boolean): String?
         // java.net.URI reads both "h:" and "h:0" as a harmless port; neither is an origin anyone means.
         !uri.rawAuthority.endsWith(":") && (uri.port == -1 || uri.port in 1..MAX_URL_PORT)
     check(valid) {
-        "mail.appUrl must be the deployment's https origin (http only in development), " +
+        "$key must be $owner https origin (http only in development), " +
             "without path, query, fragment or credentials"
     }
     // The scheme is case-insensitive (RFC 3986); the emailed link carries it lower-cased.

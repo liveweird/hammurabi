@@ -39,7 +39,7 @@ class PackageBoundaryTest {
     )
 
     private val featurePackages = listOf(
-        "adrs", "lenses", "notifications", "tags", "teams", "users", "auth", "authz", "telemetry",
+        "adrs", "lenses", "notifications", "tags", "teams", "toadie", "users", "auth", "authz", "telemetry",
     )
 
     private fun packageOf(text: String): String? =
@@ -126,6 +126,21 @@ class PackageBoundaryTest {
         }
         domainFeatures.forEach { visit(it, emptyList()) }
         assertEquals(emptyList(), cycles.distinct())
+    }
+
+    @Test
+    fun `toadie reaches infra and the cross-cutting seams, never a domain feature, and no domain feature reaches toadie`() {
+        // toadie/ (1.4.0, the conformance client) is a sibling of infra/outbound: it may import infra/, audit, plugins and authz, but
+        // not adrs/ (the ADR side reaches it through an interface it owns, `ConformanceGateway`, wired in the composition root).
+        val toadie = mainSources.filter { packageOf(it.readText()) == "ch.nokillswit.toadie" }
+        assertTrue(toadie.size >= 5, "the scan saw only ${toadie.size} toadie sources")
+        val outward = toadie.flatMap { file ->
+            forbiddenReferences(file.readText(), domainFeatures + "telemetry").map { "${file.name} $it" }
+        }
+        assertEquals(emptyList(), outward)
+        val inward = mainSources.filter { packageOf(it.readText()) in domainFeatures.map { feature -> "ch.nokillswit.$feature" } }
+            .flatMap { file -> forbiddenReferences(file.readText(), listOf("toadie")).map { "${file.name} $it" } }
+        assertEquals(emptyList(), inward)
     }
 
     @Test

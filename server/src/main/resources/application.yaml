@@ -31,6 +31,9 @@ ktor:
       # Crypto before Database: the composition root hands the FieldCipher to any service
       # owning encrypted columns (none yet - the cipher is published for the first one).
       - ch.nokillswit.infra.crypto.CryptoKt.configureCrypto
+      # The Toadie conformance client (`.claude/docs/security.md` "Outbound HTTP calls"): after Mail (the push link is built from
+      # mail.appUrl) and before Flyway, so a bad configuration fails before any connection; Database hands the client to its services.
+      - ch.nokillswit.toadie.ToadieKt.configureToadie
       - ch.nokillswit.infra.db.FlywayKt.configureFlyway
       - ch.nokillswit.infra.db.DatabaseKt.configureDatabase
       - ch.nokillswit.infra.db.BootstrapKt.configureBootstrap
@@ -242,6 +245,24 @@ adrs:
   # is within this many days of today (UTC), overdue ones included; 1..365.
   overview:
     expiringSoonDays: "$ADRS_OVERVIEW_EXPIRING_SOON_DAYS:30"
+
+toadie:
+  # The Toadie conformance integration (`toadie/`, `.claude/docs/security.md` "Outbound HTTP calls", 1.4.0): OFF by default. When on,
+  # `baseUrl` and `apiKey` are required, `mail.appUrl` must be set (the push links back to the ADR through it), and production
+  # refuses anything but an `https` origin named by a DNS name; development also takes `http` and an address literal, and skips the
+  # address check for that one host. The host is exactly `baseUrl`'s. `apiKey` is a secret (never logged).
+  enabled: "$TOADIE_ENABLED:false"
+  baseUrl: "$TOADIE_BASE_URL:"
+  apiKey: "$TOADIE_API_KEY:"
+  # Comma-separated private ranges (`10.20.0.0/16`) Toadie's host may resolve to. Production only needs it for a private address;
+  # loopback, link-local (cloud metadata), any-local, multicast and tunnelling ranges are refused whatever it says. At most /8 (IPv4).
+  allowedCidrs: "$TOADIE_ALLOWED_CIDRS:"
+  # The full resync (every ACTIVE-or-ended rule with a scope is pushed again; 300..604800 seconds, 6 hours by default).
+  resyncIntervalSeconds: "$TOADIE_RESYNC_INTERVAL_SECONDS:21600"
+  # The delivery outbox sweep (validated on every boot, enabled or not): how often it looks for due pushes, 1..3600 seconds.
+  outbox:
+    enabled: "$TOADIE_OUTBOX_ENABLED:true"
+    intervalSeconds: "$TOADIE_OUTBOX_INTERVAL_SECONDS:15"
 
 notifications:
   # How long a notice is kept (`notifications/NotificationSweep.kt`): older rows are deleted, at most once an hour, in the sweep's own scope

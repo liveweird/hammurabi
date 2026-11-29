@@ -11,8 +11,7 @@ Responsibility follows **DACI**: one Driver, one Approver, any number of Contrib
 ADRs are tagged, searchable by several criteria, discussed before they are active (comments/questions) and challenged after (issues/escalations).
 My work (`/my-work`) is the signed-in user's personal ADR workspace.
 
-**Roadmap:** 0.1.0 = the foundation, Flow trimmed to its generic core: auth + email MFA, password reset, users, feature flags, teams,
-EN/PL, light/dark, changelog, the ADMIN telemetry panel, the lapis brand and the "Stele" logo. 0.2.0 = the ADR core
+**Roadmap:** 0.1.0 = the foundation (Flow's generic core: auth + MFA, users, flags, teams, EN/PL, themes, telemetry panel, brand). 0.2.0 = the ADR core
 (ids, lifecycle, DACI, history, expiry), 0.3.0 = discussion, 0.4.0 = tags and successors, 0.5.0 = find, 0.6.0 = notify, 0.7.0 = send back and withdraw, 0.8.0 = Markdown export, 0.9.0 = Decision log, 1.0.0 = checkup, 1.1.0 = visual editor and Lifecycle tab, 1.2.x = safety net. **1.3.x (current release) = My work**, with a personal ADR queue, activity and DACI role filtering.
 Per-version scope, the user's decisions and the assumptions: `.claude/docs/product.md`; the domain model: `.claude/docs/adr-model.md`. Open items: `BACKLOG.md`.
 
@@ -94,7 +93,7 @@ application is wired declaratively in `server/src/main/resources/application.yam
 `ktor.application.modules` — each entry is a fully-qualified extension function on `Application`
 (e.g. `ch.nokillswit.plugins.HttpKt.configureHttp`). **Module order is load-bearing**: base plugins
 (Http → SecurityHeaders → Monitoring → Serialization → Security → RateLimits → ErrorHandling → OpenTelemetry → AutoHeadResponse → Resources) →
-infra (Mail → Crypto → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, auth, password
+infra (Mail → Crypto → Toadie → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, auth, password
 reset, telemetry reads) → `RoutingKt.configureRouting` strictly last (the SPA catch-all). `configureDatabase` publishes the services into
 `Application.attributes` via `AttributeKey`s. To add a cross-cutting concern, create a `configureXxx()` extension under `plugins/` and register it
 in `application.yaml`; do not call it from `main.kt`. There is no DI framework — services travel via `attributes`.
@@ -116,6 +115,7 @@ except the composition root (`infra/db/Database.kt`, `Bootstrap.kt`); `telemetry
 - `infra/revision/` — `X-Expected-Revision` (Toadie's): REQUIRED via `expectedRevision()` (400) on the ADR and tag-category writes, OPTIONAL via `optionalExpectedRevision()` (a bad or repeated value still 400) on the discussion edit/delete/state; `requireRevision` is the typed 409 `urn:hammurabi:problem:revision-conflict`.
 - `infra/BackgroundScope.kt` — `Application.backgroundScope(name)`: the ONE way to own a background loop (cancel + bounded join on `ApplicationStopping`, before the pool is disposed; a source guard keeps hand-built scopes out).
 - `infra/time/` — `Millis.kt`, `MILLIS_PER_DAY`, the one fixed-24h-day constant.
+- `infra/outbound/` — Flow's SSRF guard, ported: the one allowed host, `GuardedDns`, blocked ranges, `TOADIE_ALLOWED_CIDRS`, audit `outbound.blocked` (`security.md` "Outbound HTTP calls").
 - `infra/config/` — `requireConfigInt`/`requireConfigLong`, boot-validated numeric config (Lettuce's).
 - `infra/ProblemTypes.kt` — the ONE registry of the typed `urn:hammurabi:problem:*` URIs (`ProblemTypesTest` diffs it against the spec and the SPA).
 - `infra/ExpiringIndex.kt` — the TTL-bounded in-memory index behind the throttles. `infra/ClientAddress.kt` — the ONE per-IP key (IPv4 whole, IPv6 by /64, junk counts under the TCP peer). `infra/Failures.kt` — `catchingFailures` (keeps the failure without swallowing cancellation).
@@ -128,6 +128,7 @@ except the composition root (`infra/db/Database.kt`, `Bootstrap.kt`); `telemetry
 - `notifications/` — the bell, per-user switches, email digest, expiry reminders and retention (0.6.0, V17–V18, V21, REST `/api/v1/notifications`; `adr-model.md` "Notifications"): Adder's, every notice derives from an `adr_events` row in its own transaction (`AdrNotices`).
 - `teams/` — flat teams (V6) with an optional manager: GET any authenticated, POST/PUT/DELETE ADMIN only. **The feature template** (below).
 - `adrs/` — the ADR core (0.2.0, REST `/api/v1/adrs`; `adr-model.md`): the record + DACI participants (V10) and history (V11), the lifecycle map (`AdrLifecycle`, typed 409s), the role verdicts (`AdrAccess`), numbering under an advisory lock, the `X-Expected-Revision` document PUT, the participants diff, the events read, and the expiry sweep (`AdrExpirySweep`, `adrs.expiry.*`). 0.3.0 adds the discussion (V12 `adr_discussion`, `AdrDiscussionService`/`Routes`/`Access`, `openIssueCount` on the ADR rows); 0.4.0 adds `adr_tags` (V13, `AdrTagService`) and the successor link (V14, `SuccessorGraph`, `AdrSuccessorService`); 0.5.0 the search vector (V15, `AdrListService`, `AdrListFilter`); 0.8.0 the Markdown export (`AdrMarkdown`, `AdrExportService`, `AdrExportRoutes`: one file, or a ZIP over the list's filters); 0.9.0 the decision log (`AdrOverviewService`, `GET /adrs/overview`); 1.3.0 My work (`AdrMyWorkService`, `GET /adrs/my-work`).
+- `toadie/` — the conformance client (1.4.0): `TOADIE_*` config, `conformance/v1` DTOs, a never-throwing client; imports `infra/`, never `adrs/`.
 - `telemetry/` — per-process JVM/cgroup/request/storage samples in `ops.*` (V9), 90 days, hourly, ADMIN read API (`observability.md`).
 
 **Feature template — copy `teams/`** (a small ADMIN-curated registry; the only shape the foundation ships). Before adding a feature, route,

@@ -117,7 +117,7 @@ was copied from Covenant; Lettuce and Toadie came in through it. **Port, don't r
 port its implementation.
 
 - **Flow** (`~/Sources/flow`, the primary donor): the whole foundation — stack, API design, UI/UX, testing, gates, versioning, deployment, the
-  telemetry panel.
+  telemetry panel. Ported in 1.4.0: `infra/outbound/` (the SSRF guard, for the Toadie client) and `fetch/NodeCeiling` (the JSON ceiling, now `infra/json/JsonCeiling.kt`).
 - **Adder** (`~/Sources/adder`): the trimmed bootstrap tree; ported in 0.2.0 (server): `infra/db/EventLog.kt`, the thread-number allocation (made global,
   an advisory lock), `infra/revision/ExpectedRevision.kt`'s first use; ported in 0.5.0: `infra/db/Fts.kt`, the search column (V15), `SearchBudget` and the typed search `429`s (the per-user `search` bucket was left out, `security.md` "Search"); ported in 0.6.0: `notifications/` (the notices, the bell's routes, the preferences, the email digest with its claim-then-send machinery and the `mailSafe` text hardening, the retention sweep; the per-actor digest budget of V24 was left out here and ported in 1.2.0 as a counter of notices, V21 `notification_email_budget`, `security.md` "Notices" (5), with the chat-write bucket's idea as the `adr-write` bucket; Adder @ `48865f7`), `NotificationsButton` and the preferences page; ported on the way: the pickers (`UserDirectorySelect`, `SearchPicker`), `EventTimeline` and the Markdown view and field (the `ThreadPane`/`ThreadSidePanel` rooms layout was not: there are no rooms); ported in 1.0.0 (checkup, Adder @ `2161ea5`): the progressive login lockout and the MFA wrong-code and live-challenge bounds (`auth/AccountLockout.kt`, `LoginThrottle`, `MfaChallenges`), the password-change bucket and lockout, `AuditDigest`, `ExpiringIndex`, `DatabasePassword`, the ingress-nginx Ingress and its `k8s-static` check, the foundation tests, the naming rule (`43b2fb4`) and the release rule (`a11ebf4`); ported in 1.2.0: `scripts/db-backup.sh`, `scripts/db-restore.sh` and the runbook (`50851b9`, with a drill script of our own, `scripts/db-drill.mjs`).
   (`UserDirectorySelect`), the `ThreadPane`/`ThreadSidePanel` detail layout, `EventTimeline`, Markdown building blocks.
@@ -128,8 +128,8 @@ port its implementation.
 - **Lettuce** (`~/Sources/lettuce`): `infra/mail`, `infra/crypto`, `infra/paging` (through Flow); `MarkdownEditor` (ported as `MarkdownField` + `MarkdownRichEditor`: the visual Markdown editor over `@mdxeditor/editor`, with a Markdown source view and no emoji picker; 1.1.0) and `LifecycleDiagram` (1.1.0, grown for an eight-status graph: path edges, two-line captions, the caller's moves emphasised, a text list of the moves; `AdrLifecycleDiagram`); not ported: the sharing pickers.
 - **Astrolabe** (`~/Sources/astrolabe`): `planning/DependencyGraph.kt` (`cycleClosedBy`) is ported for the successor chain (0.4.0, `adrs/SuccessorGraph.kt`, reduced to one kind of node).
 
-Left in Flow on purpose: `ingest/`, `fetch/`, `jira/`, `gitlab/`, `norm/`, `identities/`, `metrics/`, `reports/`, `integration/` (service tokens),
-`infra/outbound/` (the SSRF guard — port it with the first server-initiated call other than SMTP), `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`.
+Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitlab/`, `norm/`, `identities/`, `metrics/`, `reports/`, `integration/` (service tokens),
+`plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
 

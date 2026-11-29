@@ -103,7 +103,8 @@ spec:
         - protocol: TCP
           port: 53
     # Outbound HTTPS (443) and an SMTP relay (587 STARTTLS, 465 implicit TLS, 25) on the public
-    # internet — the only server-initiated calls the app makes (mail transport). Private and
+    # internet — the only server-initiated calls the app makes (the mail transport and, when TOADIE_ENABLED, the Toadie conformance API
+    # at TOADIE_BASE_URL; an operator-enabled OTLP exporter is the one other). Private and
     # link-local ranges are excluded so a compromised pod cannot reach cluster-internal services,
     # other namespaces or the cloud metadata endpoint (169.254.169.254).
     # An in-cluster or private SMTP relay needs its own additional policy, scoped to its address
@@ -114,6 +115,15 @@ spec:
     #     ports:
     #       - protocol: TCP
     #         port: 587
+    # A Toadie (TOADIE_BASE_URL) on a PRIVATE address needs the same, scoped to its address and port, AND the same range in the app's
+    # TOADIE_ALLOWED_CIDRS (the app refuses a private address outside it; loopback and link-local never): one item for its https port
+    #   - to:
+    #       - ipBlock:
+    #           cidr: 10.20.0.0/16
+    #     ports:
+    #       - protocol: TCP
+    #         port: 443
+    # A public Toadie on 443 is already covered by the rule below.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

@@ -148,6 +148,10 @@ dependencies {
         implementation(libs.guava)
     }
     implementation(project(":core"))
+    // The Toadie conformance client (`toadie/`, 1.4.0): Ktor's client core plus the OkHttp engine, so `infra/outbound/OutboundGuard.kt`'s
+    // guarded `okhttp3.OkHttpClient` (Dns pinning, no redirects/proxy/connection-failure-retry) preconfigures the transport.
+    implementation(ktorLibs.client.core)
+    implementation(ktorLibs.client.okhttp)
     implementation(ktorLibs.serialization.kotlinx.json)
     implementation(ktorLibs.server.auth)
     implementation(ktorLibs.server.auth.jwt)

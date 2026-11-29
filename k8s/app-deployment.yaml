@@ -77,7 +77,10 @@ spec:
               value: r2dbc:postgresql://postgres:5432/hammurabi
             # Production posture (the image default). For throwaway local-cluster testing over
             # plain HTTP (no TLS ingress), set this to "true" — HTTPS redirect / HSTS turn off
-            # and the seed credentials are tolerated, exactly like the compose demo.
+            # and the seed credentials are tolerated, exactly like the compose demo. It also relaxes the Toadie
+            # integration: an http TOADIE_BASE_URL and an address-literal host are accepted, and Toadie's host may
+            # resolve to loopback or a private address without TOADIE_ALLOWED_CIDRS (link-local and the cloud
+            # metadata addresses stay refused). The Toadie bearer key then travels in clear: never with a real key.
             - name: KTOR_DEVELOPMENT
               value: "false"
             # The app sits behind the ingress-nginx Ingress (ingress.yaml), which terminates TLS and
@@ -122,6 +125,22 @@ spec:
                 secretKeyRef:
                   name: hammurabi-secrets
                   key: SMTP_PASSWORD
+                  optional: true
+            # The Toadie conformance integration (security.md "Outbound HTTP calls"): OFF. To turn it on set TOADIE_ENABLED "true",
+            # TOADIE_BASE_URL to Toadie's https origin (a DNS name; MAIL_APP_URL above must be set too) and add TOADIE_API_KEY to the
+            # Secret (`--from-literal=TOADIE_API_KEY=...`); a private Toadie also needs TOADIE_ALLOWED_CIDRS and an egress rule
+            # (k8s/network-policies.yaml). The key is never a plain `value:`.
+            - name: TOADIE_ENABLED
+              value: "false"
+            - name: TOADIE_BASE_URL
+              value: ""
+            - name: TOADIE_ALLOWED_CIDRS
+              value: ""
+            - name: TOADIE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: hammurabi-secrets
+                  key: TOADIE_API_KEY
                   optional: true
           # Local render placeholder. apply-local.sh substitutes an immutable per-build tag
           # before kubectl sees the manifest; OrbStack shares Docker's image store.

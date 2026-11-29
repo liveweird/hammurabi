@@ -178,8 +178,10 @@ workspace here running the same tools:
 ## Dependency history
 
 Flow's batch-by-batch bump log (2026-09 .. 2026-11) is not carried over: Hammurabi starts from the dependency set Flow 1.57.1 resolved at `4e43e480` (minus WireMock and the
-integration-only clients, `infra/outbound`'s guarded HTTP client with them), and its own rounds are recorded below, newest first, as they happen. The v0.1.0 lockfiles and
+integration-only clients), and its own rounds are recorded below, newest first, as they happen. The v0.1.0 lockfiles and
 `gradle/verification-metadata.xml` were regenerated from an empty `GRADLE_USER_HOME` per `dependency-reproducibility.md`.
+
+**1.4.0 (conformance C2):** `ktorLibs.client.core` and `ktorLibs.client.okhttp` (Ktor 3.6.1) join `implementation` for the guarded Toadie client (`infra/outbound/GuardedKtorClient.kt`); OkHttp 5.5.0 -> 5.5.1 and Okio 3.18.1 -> 3.18.2 follow from `ktor-client-okhttp`'s own requirement (OpenTelemetry's sender uses them too), and `ktor-client-okhttp(-jvm)` is new on all four classpaths. `server/gradle.lockfile` and `gradle/verification-metadata.xml` regenerated per `dependency-reproducibility.md`.
 
 A dependency kept for a future consumer stays on the classpath only while a test or source file uses it; knip/dependency analysis flags an orphan, and a consumer-less one is deleted
 and re-added with its feature.

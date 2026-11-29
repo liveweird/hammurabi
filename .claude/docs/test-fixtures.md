@@ -203,6 +203,7 @@ above any legitimate statement (a lock wait behind another transaction) and belo
   `moveAdr` / `moveAdrNow` / `setParticipants` / `adrEvents` and `forceAdrStatus` / `forceAdrExpiry` / `rawAdrStatus` (direct table access: a state the API refuses to reach, e.g.
   a past expiry). ADRs are SHARED suite state like teams: every name is unique (`adrName()`), a list assertion is scoped by a unique marker or participant, and the
   suite runs no expiry loop (`configureApp` sets `adrs.expiry.enabled` to false; `AdrExpirySweepTest` builds `AdrExpirySweep` with a pinned `Clock` or opts in).
+- Toadie fixtures (1.4.0, `FakeToadie.kt`): `FakeToadie()` is an in-process Netty server on a free loopback port answering the four P1 calls (6.3, 6.4, 6.6, 6.7) from `conformance-contract/v1/` through `ConformanceContract.text(name)` (read-only: a fixture change is a contract change), recording every request (`requests`: method, path, query, `Authorization`, body) and with switches for a status (`status`, with `location` and `retryAfter`), a delay, a malformed body and an oversize one; `maxInFlight` is the client's concurrency high-water mark. Its `baseUrl` is the development form (`http://127.0.0.1:<port>`), so a test boots the app with `"toadie.enabled" to "true", "toadie.baseUrl" to fake.baseUrl, "toadie.apiKey" to ...` (the host skips the address check in development) or builds the client from `buildGuardedToadieHttpClient(Origin(...), hosts, developmentMode)`; always `close()` it. `parseToadieHosts(hosts, cidrs)` (`SelfManagedHostsTest.kt`) spells the production key names for guard tests.
 - `TestTeams.seed(name)` — a fresh team fixture; beside it, raw-row readers for what
   the API hides (`TestTeams.rawRows`, `TestUsers.stampPasswordChangedAt`). Shared
   suite state (the seed admin) is never mutated destructively — tests mint UNIQUE rows and remove
@@ -212,7 +213,7 @@ above any legitimate statement (a lock wait behind another transaction) and belo
   pristine V3 state. Production-mode boots must also override `"mail.transport" to "disabled"` —
   the dev-default `log` transport is refused in production (`MailTransportTest`) — and
   `"security.encryption.key" to strongEncryptionKey()` — the dev-default data-encryption key is
-  burned (`CryptoBootTest`); the checks fire in module order (JWT → mail → crypto → DB password → seed
+  burned (`CryptoBootTest`); the checks fire in module order (JWT → mail → crypto → Toadie → DB password → seed
   passwords), so a test asserting a later check must satisfy every earlier one; the shared test container carries a private
   password (`hammurabi-test-db-password`, `PostgresTestSupport`), so the database-password check passes without an override.
 

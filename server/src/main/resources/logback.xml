@@ -31,4 +31,8 @@
     <logger name="io.r2dbc.postgresql" level="INFO"/>
     <logger name="io.ktor.server.auth.Authentication" level="INFO"/>
     <logger name="io.ktor.server.plugins.ratelimit.RateLimit" level="INFO"/>
+    <!-- The Toadie client (security.md "Outbound HTTP calls"): Ktor's client loggers trace request URLs and OkHttp's headers at DEBUG and
+         below, and the request carries the bearer API key and the scope query. Pinned to INFO so a root-level change cannot switch them on. -->
+    <logger name="io.ktor.client" level="INFO"/>
+    <logger name="okhttp3" level="INFO"/>
 </configuration>

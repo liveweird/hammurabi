@@ -21,6 +21,8 @@ The `backlog` mod (`liveweird/claude-mods`) summarises the tags on the status li
 
 - [new] **External systems writing ADRs.** Port Flow's `integration/` service tokens when an external system should create or update ADRs.
 
+- [new] **Toadie on an internal CA** (`TOADIE_CA_BUNDLE`): port Flow's `CaBundle.kt` so a Toadie with an internal-CA certificate works in production without a JVM-wide truststore; until then, a truststore through `JAVA_OPTS` (`-Djavax.net.ssl.trustStore=…`).
+
 ## 1.0.0 checkup follow-ups
 
 Source: `.claude/docs/audit-status.md` (the findings table has the evidence and the proposed fix of every id).

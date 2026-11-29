@@ -16,15 +16,18 @@ import ch.nokillswit.adrs.ConformanceTeamSummary
 import ch.nokillswit.adrs.ScopeCheck
 import ch.nokillswit.adrs.ScopeDiagnostic
 import ch.nokillswit.adrs.ScopePreviewResponse
+import ch.nokillswit.infra.outbound.isDnsName
 import ch.nokillswit.infra.paging.PageResponse
 import ch.nokillswit.toadie.ConformanceRecord
 import ch.nokillswit.toadie.EntitySample
+import ch.nokillswit.toadie.EvidenceHosts
 import ch.nokillswit.toadie.PreviewResponse
 import ch.nokillswit.toadie.RecordsPage
 import ch.nokillswit.toadie.SummaryResponse
 import ch.nokillswit.toadie.ToadieClient
 import ch.nokillswit.toadie.ToadieFailure
 import ch.nokillswit.toadie.ToadieResult
+import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.JsonObject
 import java.net.URI
 import java.net.URISyntaxException
@@ -42,7 +45,22 @@ import java.net.URISyntaxException
  * negative total); what is merely too much is cut (a sample past the one asked for, a page past its size, more than 50 diagnostics,
  * more than 100 teams or blueprints, a string past its cap); our own requested page and size are the page's, never Toadie's echo.
  */
-class ToadieConformanceGateway(private val client: ToadieClient, override val enabled: Boolean) : ConformanceGateway {
+class ToadieConformanceGateway(
+    private val client: ToadieClient,
+    override val enabled: Boolean,
+    /** `TOADIE_BROWSER_URL`, validated and without a trailing slash (null: no links into Toadie): the origin of every link built here. */
+    private val browserUrl: String? = null,
+    /** `TOADIE_EVIDENCE_HOSTS`: the only hosts whose evidence address is kept as a link (none: no evidence link, the host as text). */
+    evidenceHosts: EvidenceHosts = EvidenceHosts.NONE,
+    /** Development mode: an evidence address may be `http` there (and only there). */
+    developmentMode: Boolean = false,
+) : ConformanceGateway {
+    private val links = Links(browserUrl, evidenceHosts, developmentMode)
+
+    /** `{origin}/ontology/conformance/{key}` (6.12), from OUR key: null without an origin or for anything that is not an ADR key. */
+    override fun ruleUrl(key: String): String? =
+        browserUrl?.takeIf { OWN_KEY.matches(key) }?.let { "$it/ontology/conformance/${segment(key)}" }
+
     /** A scope check asks for NO sample (`sampleSize` 0): only the diagnostics matter, so Toadie evaluates less; its text is dropped. */
     override suspend fun checkScope(query: String): ScopeCheck = when (val result = client.preview(query, sampleSize = 0)) {
         is ToadieResult.Ok -> result.value.diagnostics.let { found ->
@@ -71,7 +89,7 @@ class ToadieConformanceGateway(private val client: ToadieClient, override val en
         page: Int,
         pageSize: Int,
     ): ConformanceAnswer<ConformanceRecordsPage?> = when (val result = client.getRecords(key, status, team, page, pageSize)) {
-        is ToadieResult.Ok -> bounded { result.value.toResponse(page, pageSize) }
+        is ToadieResult.Ok -> bounded { result.value.toResponse(page, pageSize, links) }
         is ToadieResult.Failed -> if (result.failure == ToadieFailure.NOT_FOUND) ConformanceAnswer.Ok(null) else result.unavailable()
     }
 }
@@ -86,7 +104,8 @@ private const val MAX_DIAGNOSTICS = 50
 private const val MAX_DIAGNOSTIC_TEXT = 500
 private const val MAX_GROUPS = 100
 private const val MAX_TEXT = 300
-private const val MAX_EVIDENCE_URL = 2048
+private const val MAX_EVIDENCE_URL = 2000
+private const val ASCII_LIMIT = 0x80
 private const val UNKNOWN_DIAGNOSTIC = "UNKNOWN"
 private val DIAGNOSTIC_CODE = Regex("^[A-Z][A-Z0-9_]{0,63}$")
 private val ISO_DAY = Regex("""\d{4}-\d{2}-\d{2}""")
@@ -152,10 +171,22 @@ private fun SummaryResponse.toResponse(expectedKey: String): ConformanceSummary 
     )
 }
 
-private fun RecordsPage.toResponse(page: Int, pageSize: Int): ConformanceRecordsPage =
-    PageResponse(items.take(pageSize).map { it.toResponse() }, page, pageSize, total(total))
+/** What decides the links of a record: the deployment's own configuration, never Toadie's answer. */
+private class Links(val browserUrl: String?, val evidenceHosts: EvidenceHosts, val developmentMode: Boolean)
 
-private fun ConformanceRecord.toResponse(): ConformanceRecordRow {
+private fun RecordsPage.toResponse(page: Int, pageSize: Int, links: Links): ConformanceRecordsPage =
+    PageResponse(items.take(pageSize).map { it.toResponse(links) }, page, pageSize, total(total))
+
+/** `{origin}/entities/{id}/edit` (6.12): null without an origin or for an id that is not positive. */
+internal fun entityUrl(browserUrl: String?, entityId: Long): String? =
+    browserUrl?.takeIf { entityId > 0 }?.let { "$it/entities/${segment(entityId.toString())}/edit" }
+
+/** Our own rule keys (`adrKey`): `ADR-` and at least four digits, nothing else (so a key can never carry a path or a query). */
+private val OWN_KEY = Regex("ADR-\\d{4,}")
+
+private fun segment(value: String): String = value.encodeURLPathPart()
+
+private fun ConformanceRecord.toResponse(links: Links): ConformanceRecordRow {
     if (status !in CONFORMANCE_STATUSES || mode !in MODES) malformed()
     return ConformanceRecordRow(
         entity = entity.toResponse(),
@@ -163,26 +194,42 @@ private fun ConformanceRecord.toResponse(): ConformanceRecordRow {
         mode = mode,
         enteredAt = enteredAt,
         latest = latest?.let {
-            ConformanceLatest(it.verdict.capped(), it.checkedAt, webAddress(it.evidenceUrl), it.reporter.cappedOrNull())
+            val evidence = webAddress(it.evidenceUrl, links.developmentMode)
+            ConformanceLatest(
+                verdict = it.verdict.capped(),
+                checkedAt = it.checkedAt,
+                evidenceUrl = evidence?.takeIf { found -> links.evidenceHosts.matches(found.host) }?.url,
+                reporter = it.reporter.cappedOrNull(),
+                evidenceHost = evidence?.host,
+            )
         },
         freshUntil = freshUntil,
         dueOn = dueOn?.takeIf { ISO_DAY.matches(it) },
         waiver = waiver as? JsonObject,
+        entityUrl = entityUrl(links.browserUrl, entity.id),
     )
 }
 
+/** An evidence address that passed [webAddress]: [url] as sent, [host] its lower-cased DNS host. */
+internal class EvidenceAddress(val url: String, val host: String)
+
 /**
- * Evidence is a link a browser may be given: it is kept only when it parses as a URI (`java.net.URI` refuses leading whitespace, control
- * characters and spaces), its scheme is http or https, it has a host and no userinfo, and it is at most 2048 characters. Anything else
- * (`javascript:`, `data:`, `vbscript:`, a scheme-relative `//host`, an empty string) is null.
+ * The evidence address of a result, kept only when it is one a browser could be sent to without surprise (6.9): it parses as a URI
+ * (`java.net.URI` refuses leading whitespace, control characters and spaces), is ASCII and at most 2000 characters, its scheme is `https`
+ * (`http` only when [developmentMode]), it has no userinfo, and its host is a DNS name of at least two labels (no IP literal, no
+ * single-label name, no trailing dot). Anything else (`javascript:`, `data:`, a scheme-relative `//host`, an empty string) is null.
+ * Whether the address is also drawn as a LINK is the deployment's choice (`TOADIE_EVIDENCE_HOSTS`), made by the caller.
  */
-internal fun webAddress(raw: String?): String? {
-    if (raw == null || raw.length > MAX_EVIDENCE_URL) return null
+internal fun webAddress(raw: String?, developmentMode: Boolean = false): EvidenceAddress? {
+    if (raw == null || raw.length > MAX_EVIDENCE_URL || !raw.all { it.code < ASCII_LIMIT }) return null
     val uri = try {
         URI(raw)
     } catch (_: URISyntaxException) {
         return null
     }
-    val web = uri.scheme?.lowercase() in setOf("http", "https")
-    return raw.takeIf { web && !uri.host.isNullOrEmpty() && uri.userInfo == null }
+    val scheme = uri.scheme?.lowercase()
+    val host = uri.host?.lowercase()
+    val schemeAllowed = scheme == "https" || (developmentMode && scheme == "http")
+    val named = host != null && '.' in host && isDnsName(host)
+    return if (schemeAllowed && named && uri.userInfo == null) EvidenceAddress(raw, host.orEmpty()) else null
 }

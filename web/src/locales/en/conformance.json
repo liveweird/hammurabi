@@ -163,9 +163,15 @@
       "review": "Review"
     }
   },
+  "link": {
+    "newTab": " (opens in a new tab)",
+    "rule": "Open this rule in Toadie"
+  },
   "review": {
     "never": "Not reviewed yet",
     "by": "by",
+    "evidence": "Evidence",
+    "evidenceHost": "Evidence:",
     "separator": ", ",
     "verdict": {
       "PASS": "Passed",

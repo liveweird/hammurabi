@@ -134,6 +134,14 @@ spec:
               value: "false"
             - name: TOADIE_BASE_URL
               value: ""
+            # Optional, link-only: the https origin users' BROWSERS reach Toadie's web app at (the server never calls it). No links into
+            # Toadie unless it is set.
+            - name: TOADIE_BROWSER_URL
+              value: ""
+            # Optional: comma-separated hosts (`ci.example.com`, `*.example.com`) whose evidence addresses are drawn as links. No evidence
+            # link unless the host is listed (any Toadie user or runner can plant an address); the host alone shows as text.
+            - name: TOADIE_EVIDENCE_HOSTS
+              value: ""
             - name: TOADIE_ALLOWED_CIDRS
               value: ""
             - name: TOADIE_API_KEY

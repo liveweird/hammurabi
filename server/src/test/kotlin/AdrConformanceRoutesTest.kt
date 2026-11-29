@@ -16,6 +16,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,6 +50,19 @@ internal suspend fun AdrCast.scoped(): AdrResponse = raise().also {
     forceAdrScope(it.id, SCOPE, automatedEnforcement())
     forceRuleActivated(it.id, System.currentTimeMillis())
 }
+
+/** The records page without the `entityUrl` and `evidenceHost` this server adds to every row, to diff the rest of it with a fixture. */
+private fun JsonObject.withoutOurFields(): JsonObject = JsonObject(
+    this + ("items" to JsonArray(getValue("items").jsonArray.map { it.jsonObject.withoutOurRowFields() })),
+)
+
+private fun JsonObject.withoutOurRowFields(): JsonObject {
+    val latest = (get("latest") as? JsonObject)?.let { JsonObject(it.filterKeys { key -> key != "evidenceHost" }) }
+    return JsonObject(filterKeys { it != "entityUrl" } + ("latest" to (latest ?: JsonNull)))
+}
+
+private const val BROWSER_URL = "toadie.browserUrl"
+private const val EVIDENCE_HOSTS = "toadie.evidenceHosts"
 
 /** The three proxy reads, each a request that has not been sent yet: the shared cases below run over all of them. */
 internal fun HttpClient.conformanceProxies(adr: UInt): Map<String, suspend () -> HttpResponse> = mapOf(
@@ -145,6 +159,7 @@ class AdrConformanceRoutesTest {
                 assertEquals(key, body.getValue("key").jsonPrimitive.content, "our key, whatever Toadie's body names")
                 assertEquals(JsonPrimitive(true), body.getValue("pushed"))
                 assertEquals(JsonObject(conformanceFixture("summary.json").filterKeys { it != "key" }), body.getValue("summary"))
+                assertEquals(JsonNull, body.getValue("ruleUrl"), "no TOADIE_BROWSER_URL, no link")
             }
             val call = fake.requests.single()
             assertEquals("GET", call.method)
@@ -220,6 +235,7 @@ class AdrConformanceRoutesTest {
             assertEquals(JsonNull, row.getValue("freshUntil"))
             val latest = row.getValue("latest").jsonObject
             assertEquals(JsonNull, latest.getValue("evidenceUrl"))
+            assertEquals(JsonNull, latest.getValue("evidenceHost"))
             assertEquals("Alex Reviewer", latest.getValue("reporter").jsonPrimitive.content)
         }
     }
@@ -227,7 +243,7 @@ class AdrConformanceRoutesTest {
     @Test
     fun `the records pass page, pageSize, status and team to Toadie and answer its page`() = testApplication {
         FakeToadie().use { fake ->
-            useToadie(fake)
+            useToadie(fake, EVIDENCE_HOSTS to "ci.example.com")
             val cast = adrCast()
             val adr = cast.scoped()
             val key = adrKey(adr.number)
@@ -236,7 +252,7 @@ class AdrConformanceRoutesTest {
             assertEquals(HttpStatusCode.OK, response.status)
             // The rows and the total are Toadie's; the page and its size are OUR request's (the fixture echoes page 1).
             val expected = JsonObject(conformanceFixture("records-page.json") + mapOf("page" to JsonPrimitive(2)))
-            assertEquals(expected, response.jsonBody(), "the contract's page, row for row")
+            assertEquals(expected, response.jsonBody().withoutOurFields(), "the contract's page, row for row")
             val call = fake.requests.single()
             assertEquals("$CONFORMANCE_BASE/rules/$key/records", call.path)
             assertEquals(query, call.query)
@@ -249,6 +265,122 @@ class AdrConformanceRoutesTest {
             assertEquals("Zespół Płatności", java.net.URLDecoder.decode(sent, "UTF-8"))
             // Not cached: every read is a call.
             assertEquals(3, fake.requests.size)
+        }
+    }
+
+    @Test
+    fun `without TOADIE_BROWSER_URL nothing links into Toadie, and without TOADIE_EVIDENCE_HOSTS no evidence is a link, only its host`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.scoped()
+                val summary = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance").jsonBody()
+                assertEquals(JsonNull, summary.getValue("ruleUrl"))
+                val rows = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance/records").jsonBody().getValue("items").jsonArray
+                val row = rows.single().jsonObject
+                assertEquals(JsonNull, row.getValue("entityUrl"))
+                // The fixture's evidence (https://ci.example.com/runs/991) is acceptable, so its host is sent; unlisted: no link.
+                val latest = row.getValue("latest").jsonObject
+                assertEquals(JsonNull, latest.getValue("evidenceUrl"))
+                assertEquals(JsonPrimitive("ci.example.com"), latest.getValue("evidenceHost"))
+            }
+        }
+
+    @Test
+    fun `evidence is a link only for a host the operator listed, exact or by wildcard, and its host is always sent`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, EVIDENCE_HOSTS to "Ci.Example.com, *.runs.example.org")
+            val adr = adrCast().scoped()
+            fun row(evidence: String) =
+                """{"entity":{"id":1,"blueprint":"service","identifier":"a","title":null,"team":null},""" +
+                    """"status":"COMPLIANT","mode":"AUTOMATED","enteredAt":5,""" +
+                    """"latest":{"verdict":"PASS","checkedAt":6,"evidenceUrl":"$evidence"},""" +
+                    """"freshUntil":null,"dueOn":null,"waiver":null}"""
+            val evidence = listOf(
+                "https://ci.example.com/1", "HTTPS://CI.EXAMPLE.COM/2", "https://a.b.runs.example.org/3", "https://runs.example.org/4",
+                "https://evilrunsexample.org/5", "https://ci.example.com.evil.net/6", "https://other.example.net/7",
+                "https://192.0.2.7/8", "javascript:alert(1)",
+            )
+            fake.rawBody = """{"items":[${evidence.joinToString(",") { row(it) }}],"page":1,"pageSize":20,"total":${evidence.size}}"""
+            val items = adrActor("ev").client.get("$CF_ADRS/${adr.id}/conformance/records").jsonBody().getValue("items").jsonArray
+            val latest = items.map { it.jsonObject.getValue("latest").jsonObject }
+            fun text(value: String?): JsonElement = if (value == null) JsonNull else JsonPrimitive(value)
+            assertEquals(
+                (listOf<String?>("https://ci.example.com/1", "HTTPS://CI.EXAMPLE.COM/2", "https://a.b.runs.example.org/3") +
+                    List(6) { null }).map(::text),
+                latest.map { it.getValue("evidenceUrl") },
+                "a link only for the listed host or a subdomain of a wildcard, never the apex, a lookalike or an IP literal",
+            )
+            assertEquals(
+                listOf(
+                    "ci.example.com", "ci.example.com", "a.b.runs.example.org", "runs.example.org", "evilrunsexample.org",
+                    "ci.example.com.evil.net", "other.example.net", null, null,
+                ).map(::text),
+                latest.map { it.getValue("evidenceHost") },
+                "the host of every acceptable address, listed or not",
+            )
+        }
+    }
+
+    @Test
+    fun `the browser origin is never called, resolved or audited as outbound - only Toadie's own base URL is`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, BROWSER_URL to "https://browser-origin-marker.invalid")
+            val cast = adrCast()
+            val adr = cast.scoped()
+            withAuditCapture { audit ->
+                val summary = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance").jsonBody()
+                assertEquals(
+                    JsonPrimitive("https://browser-origin-marker.invalid/ontology/conformance/${adrKey(adr.number)}"),
+                    summary.getValue("ruleUrl"),
+                )
+                val records = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance/records")
+                assertEquals(HttpStatusCode.OK, records.status)
+                assertTrue(audit.events.none { it.message == "outbound.blocked" }, "no outbound call was refused, so none was tried")
+            }
+            // What reached the fake is only our own calls to Toadie's base URL; the audit capture above is the pin that nothing tried the
+            // browser origin through the guarded client (it has no other way out: the gateway holds the origin as a String).
+            assertTrue(fake.requests.all { it.path.startsWith(CONFORMANCE_BASE) }, fake.requests.map { it.path }.toString())
+        }
+    }
+
+    @Test
+    fun `with TOADIE_BROWSER_URL the summary links the rule by OUR key and every row links its entity by id`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, BROWSER_URL to "https://Toadie.Example.com:8443/", EVIDENCE_HOSTS to "*.example.com")
+            val cast = adrCast()
+            val adr = cast.scoped()
+            val key = adrKey(adr.number)
+            val summary = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance").jsonBody()
+            assertEquals(JsonPrimitive("https://Toadie.Example.com:8443/ontology/conformance/$key"), summary.getValue("ruleUrl"))
+            val page = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance/records").jsonBody()
+            val row = page.getValue("items").jsonArray.single().jsonObject
+            assertEquals(JsonPrimitive("https://Toadie.Example.com:8443/entities/311/edit"), row.getValue("entityUrl"))
+            val expected = JsonObject(conformanceFixture("records-page.json") + mapOf("pageSize" to JsonPrimitive(20)))
+            assertEquals(expected, page.withoutOurFields(), "the rest of the page is Toadie's, untouched (and OUR page size)")
+        }
+    }
+
+    @Test
+    fun `a rule Toadie has never been given has no link, and a row whose entity id is not positive has none`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, BROWSER_URL to "https://toadie.example.com")
+            val cast = adrCast()
+            val adr = cast.scoped()
+            fake.status = 404
+            val unpushed = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance").jsonBody()
+            assertEquals(JsonNull, unpushed.getValue("ruleUrl"))
+            fake.status = null
+            val first = conformanceFixture("records-page.json").getValue("items").jsonArray.single().jsonObject
+            val entity = first.getValue("entity").jsonObject
+            fun row(id: Int) = JsonObject(first + ("entity" to JsonObject(entity + ("id" to JsonPrimitive(id)))))
+            fake.rawBody = """{"items":[${listOf(0, -7, 12).joinToString(",") { row(it).toString() }}],"page":1,"pageSize":20,"total":3}"""
+            val items = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance/records").jsonBody().getValue("items").jsonArray
+            assertEquals(
+                listOf(JsonNull, JsonNull, JsonPrimitive("https://toadie.example.com/entities/12/edit")),
+                items.map { it.jsonObject.getValue("entityUrl") },
+            )
         }
     }
 
@@ -267,7 +399,7 @@ class AdrConformanceRoutesTest {
     @Test
     fun `a record's waiver is carried opaque and its evidence link only when it is a web address`() = testApplication {
         FakeToadie().use { fake ->
-            useToadie(fake)
+            useToadie(fake, EVIDENCE_HOSTS to "ci.example.com")
             val adr = adrCast().scoped()
             fun row(waiver: String, evidence: String) =
                 """{"entity":{"id":1,"blueprint":"service","identifier":"a","title":null,"team":null},""" +

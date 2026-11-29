@@ -1512,8 +1512,10 @@ paths:
         `status` or `mode` that is not one of ours or a negative `total` is `503`, names cut at 300 characters. Cached 10 seconds per
         ADR, page, page size, status and team (dropped with the summary).
 
-        The `waiver` of a row is opaque here: an object Toadie owns, or null. `evidenceUrl` is only ever an http(s) address with a host, no
-        userinfo, at most 2048 characters (anything else is null). The limits are those of `GET .../conformance`: the per-user
+        The `waiver` of a row is opaque here: an object Toadie owns, or null. Its latest result carries the evidence
+        as `evidenceHost` (the host of an address that is https - http in development -, ASCII, at most 2000 characters, without credentials,
+        with a DNS host name; anything else is null) and as `evidenceUrl` only when that host is listed in the deployment's
+        `TOADIE_EVIDENCE_HOSTS` (unset: never). The limits are those of `GET .../conformance`: the per-user
         `conformance` bucket (one bucket for both reads) and the `toadie-read` budget (every page that misses the cache), the
         typed `429` `urn:hammurabi:problem:toadie-busy` for anything Toadie's shared limit causes, the typed `503`
         `urn:hammurabi:problem:toadie-unavailable` for no answer at all.
@@ -3562,7 +3564,7 @@ components:
 
     AdrConformance:
       type: object
-      required: [key, pushed, summary]
+      required: [key, pushed, summary, ruleUrl]
       properties:
         key: { type: string, description: "The ADR's key, the rule's name in Toadie (`ADR-0042`)." }
         pushed: { type: boolean, description: "Toadie holds this ADR's rule. False while it has never been pushed (never `ACTIVE` with a scope)." }
@@ -3571,6 +3573,10 @@ components:
             - $ref: '#/components/schemas/ConformanceSummary'
           nullable: true
           description: Null exactly when `pushed` is false.
+        ruleUrl:
+          type: string
+          nullable: true
+          description: "The rule's page in Toadie's web app, built by this server from its own `TOADIE_BROWSER_URL` and this ADR's key. Null when the deployment sets no such address, or when `pushed` is false. Never taken from Toadie."
 
     ConformanceLatest:
       type: object
@@ -3579,12 +3585,21 @@ components:
       properties:
         verdict: { type: string, description: "The runner's verdict token (for example `PASS`, `FAIL`)." }
         checkedAt: { type: integer, format: int64 }
-        evidenceUrl: { type: string, nullable: true, description: "An http(s) address of the evidence; null when there is none or Toadie sent any other scheme." }
+        evidenceUrl:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: "The evidence address, kept ONLY when its host is one this deployment lists in `TOADIE_EVIDENCE_HOSTS` (any Toadie user or runner can plant an address, so a link is an operator's opt-in) and the address is https (http in development), ASCII, at most 2000 characters, without credentials, with a DNS host name (no IP literal, no single-label name). Null otherwise: read `evidenceHost` then."
+        evidenceHost:
+          type: string
+          nullable: true
+          maxLength: 253
+          description: "The lower-cased host of the evidence address, whenever that address passes the bounds of `evidenceUrl` and whether or not its host is listed: where the evidence lives, to be shown as plain text (never a link). Null when there is no acceptable address. `evidenceUrl` is never set without it."
         reporter: { type: string, nullable: true, description: "The runner's client name, or the attesting person's display name." }
 
     ConformanceRecord:
       type: object
-      required: [entity, status, mode, enteredAt, latest, freshUntil, dueOn, waiver]
+      required: [entity, status, mode, enteredAt, latest, freshUntil, dueOn, waiver, entityUrl]
       properties:
         entity: { $ref: '#/components/schemas/ConformanceEntity' }
         status: { $ref: '#/components/schemas/ConformanceStatus' }
@@ -3602,6 +3617,10 @@ components:
           nullable: true
           additionalProperties: true
           description: "Opaque here: Toadie's waiver, carried and never interpreted. Null = none."
+        entityUrl:
+          type: string
+          nullable: true
+          description: "The asset's page in Toadie's web app, built by this server from its own `TOADIE_BROWSER_URL` and `entity.id`. Null when the deployment sets no such address or the id is not positive. Never taken from Toadie."
 
     ConformanceRecordPage:
       type: object

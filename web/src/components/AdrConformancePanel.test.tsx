@@ -45,6 +45,24 @@ describe("AdrConformancePanel", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
+  test("the rule's page in Toadie is one link, only when the server sent an address that passes the gate", async () => {
+    stubConformance(() => answer(SUMMARY, true, "https://toadie.example.com/ontology/conformance/ADR-0001"));
+    const { unmount } = renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    const link = await screen.findByRole("link", { name: /Open this rule in Toadie/ });
+    expect(link).toHaveAttribute("href", "https://toadie.example.com/ontology/conformance/ADR-0001");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    unmount();
+    for (const ruleUrl of [null, "", "javascript:alert(1)", "https://u@toadie.example.com/x", "https:foo"]) {
+      stubConformance(() => answer(SUMMARY, true, ruleUrl));
+      const view = renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+      await screen.findByRole("table", { name: "Assets by conformance status" });
+      expect(screen.queryByRole("link"), String(ruleUrl)).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   test("a rule not sent yet says so", async () => {
     stubConformance(() => answer(null, false));
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope />);

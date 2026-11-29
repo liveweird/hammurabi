@@ -30,6 +30,8 @@ class ToadieBootTest {
         "toadie.baseUrl" to "https://toadie.example.com",
         "toadie.apiKey" to KEY,
         "toadie.allowedCidrs" to "",
+        "toadie.browserUrl" to "",
+        "toadie.evidenceHosts" to "",
         "toadie.resyncIntervalSeconds" to "21600",
         "toadie.outbox.enabled" to "true",
         "toadie.outbox.intervalSeconds" to "15",
@@ -165,6 +167,138 @@ class ToadieBootTest {
         val fine = listOf("http://127.0.0.1:1", "http://10.0.0.5", "http://[::1]:1", "http://192.168.65.2:18081", "http://[fd12:3456::1]")
         for (ok in fine) {
             assertNotNull(read("toadie.baseUrl" to ok, development = true).connection, ok)
+        }
+    }
+
+    // --- the browser URL (link-only, 6.12) ---
+
+    @Test
+    fun `an unset browser URL means no links, enabled or not`() {
+        assertNull(read().browserUrl)
+        assertNull(read("toadie.browserUrl" to "   ").browserUrl)
+        assertNull(read("toadie.enabled" to "false", "toadie.baseUrl" to "").browserUrl)
+    }
+
+    @Test
+    fun `a valid browser URL is kept as an origin - scheme lower-cased, no trailing slash - independent of the base URL`() {
+        val config = read("toadie.baseUrl" to "https://toadie-internal.svc:8443", "toadie.browserUrl" to "HTTPS://Toadie.Example.com/")
+        assertEquals("https://Toadie.Example.com", config.browserUrl)
+        assertEquals("https://toadie.example.com:8443", read("toadie.browserUrl" to "https://toadie.example.com:8443").browserUrl)
+        // Read and kept even by a disabled integration (the numbers and the origins are validated on every boot).
+        val off = read("toadie.enabled" to "false", "toadie.browserUrl" to "https://toadie.example.com")
+        assertEquals("https://toadie.example.com", off.browserUrl)
+        assertEquals("http://localhost:5173", read("toadie.browserUrl" to "http://localhost:5173", development = true).browserUrl)
+    }
+
+    @Test
+    fun `a malformed browser URL refuses startup in any mode, naming the key and not the value`() {
+        val shapes = listOf(
+            "https://toadie.example.com/entities", "https://u:p@toadie.example.com", "https://t.example.com?x=1", "https://t.example.com#f",
+            "ftp://t", "javascript:alert(1)", "toadie.example.com", "https://", "https://t.example.com:0", "https://t.example.com:",
+        )
+        for (bad in shapes) {
+            for (enabled in listOf("true", "false")) {
+                val message = refusal("toadie.browserUrl" to bad, "toadie.enabled" to enabled)
+                assertTrue("toadie.browserUrl" in message && "u:p" !in message && "alert" !in message, "$bad: $message")
+            }
+        }
+    }
+
+    @Test
+    fun `production refuses an http browser URL, development takes it`() {
+        val message = refusal("toadie.browserUrl" to "http://toadie.example.com")
+        assertTrue("toadie.browserUrl" in message && "toadie.example.com" !in message, message)
+        assertTrue("toadie.browserUrl" in refusal("toadie.enabled" to "false", "toadie.browserUrl" to "http://toadie.example.com"))
+        val dev = read("toadie.browserUrl" to "http://toadie.example.com", development = true)
+        assertEquals("http://toadie.example.com", dev.browserUrl)
+    }
+
+    @Test
+    fun `a production boot with an http browser URL fails closed`() = testApplication {
+        configureApp(
+            "jwt.secret" to strongJwtSecret(),
+            "security.encryption.key" to strongEncryptionKey(),
+            "mail.transport" to "disabled",
+            "toadie.browserUrl" to "http://toadie.example.com",
+        )
+        serverConfig { developmentMode = false }
+        assertStartupFails("toadie.browserUrl") { startApplication() }
+    }
+
+    @Test
+    fun `a booted module publishes the browser origin, and a disabled integration still validates it`() = testApplication {
+        configureApp("toadie.browserUrl" to "https://toadie.example.com/")
+        startApplication()
+        assertEquals("https://toadie.example.com", application.attributes[ToadieConfigKey].browserUrl)
+        assertFalse(application.attributes[ToadieConfigKey].enabled)
+    }
+
+    // --- the evidence hosts (the only evidence addresses drawn as links, 6.9) ---
+
+    @Test
+    fun `unset evidence hosts mean no evidence link, enabled or not`() {
+        assertEquals(emptyList(), read().evidenceHosts.entries)
+        assertEquals(emptyList(), read("toadie.evidenceHosts" to "   ").evidenceHosts.entries)
+        assertEquals(emptyList(), read("toadie.enabled" to "false", "toadie.baseUrl" to "").evidenceHosts.entries)
+        assertFalse(read().evidenceHosts.matches("ci.example.com"))
+    }
+
+    @Test
+    fun `evidence hosts are exact DNS names or wildcard subdomains, lower-cased, collapsed and matched case-insensitively`() {
+        val hosts = read("toadie.evidenceHosts" to " CI.Example.com, *.Runs.Example.org ,ci.example.com").evidenceHosts
+        assertEquals(listOf("ci.example.com", "*.runs.example.org"), hosts.entries)
+        assertTrue(hosts.matches("ci.example.com") && hosts.matches("CI.EXAMPLE.COM"))
+        assertTrue(hosts.matches("a.runs.example.org") && hosts.matches("A.B.Runs.Example.Org"))
+        val refused = listOf(
+            "example.com", "runs.example.org", "evilruns.example.org", "ci.example.com.evil.net", "xci.example.com",
+            "sub.ci.example.com", "",
+        )
+        for (host in refused) assertFalse(hosts.matches(host), "not listed: '$host'")
+        // Kept by a disabled integration too.
+        val off = read("toadie.enabled" to "false", "toadie.evidenceHosts" to "ci.example.com")
+        assertEquals(listOf("ci.example.com"), off.evidenceHosts.entries)
+    }
+
+    @Test
+    fun `a malformed evidence host list refuses startup in any mode, naming the key and the entry's position, never its value`() {
+        val shapes = listOf(
+            "ci", "*.com", "*.", "*", "**.example.com", "*.*.example.com", "https://leak-marker.example.com",
+            "leak-marker.example.com:8443",
+            "leak-marker.example.com/x", "leak-marker.example.com.", "192.0.2.7", "*.192.0.2.7", "[::1]", "leak marker.example.com",
+            "-leak-marker.example.com", "leak_marker.example.com", "m\u00fcnchen-leak-marker.example", "\u212Aleak-marker.example.com",
+            "user@leak-marker.example.com", "leak-marker.example.com,,ci.example.com", "leak-marker.example.com,",
+            ",leak-marker.example.com",
+            "${"a".repeat(64)}.example.com",
+        )
+        for (bad in shapes) {
+            for (enabled in listOf("true", "false")) {
+                val message = refusal("toadie.evidenceHosts" to bad, "toadie.enabled" to enabled)
+                assertTrue("toadie.evidenceHosts" in message, "$bad: $message")
+                assertFalse("leak-marker" in message || "marker" in message || "@" in message, "$bad echoed in: $message")
+            }
+        }
+        assertTrue("entry 2" in refusal("toadie.evidenceHosts" to "ci.example.com, leak-marker"), "the position names the entry")
+    }
+
+    @Test
+    fun `at most 50 evidence hosts`() {
+        fun list(n: Int) = (1..n).joinToString(",") { "h$it.example.com" }
+        assertEquals(50, read("toadie.evidenceHosts" to list(50)).evidenceHosts.entries.size)
+        val message = refusal("toadie.evidenceHosts" to list(51))
+        assertTrue("toadie.evidenceHosts" in message && "50" in message, message)
+        assertTrue("h1.example.com" !in message)
+    }
+
+    @Test
+    fun `a booted module publishes the evidence hosts, and a malformed list fails the boot closed`() {
+        testApplication {
+            configureApp("toadie.evidenceHosts" to "ci.example.com,*.example.org")
+            startApplication()
+            assertEquals(listOf("ci.example.com", "*.example.org"), application.attributes[ToadieConfigKey].evidenceHosts.entries)
+        }
+        testApplication {
+            configureApp("toadie.evidenceHosts" to "https://ci.example.com")
+            assertStartupFails("toadie.evidenceHosts") { startApplication() }
         }
     }
 

@@ -47,7 +47,7 @@ data class ConformanceBlueprintCount(val blueprint: String, val count: Int)
 @Serializable
 data class ConformanceTeamCount(val team: String?, val count: Int)
 
-/** An asset as Toadie names it. Display text only: this deployment never links to it. */
+/** An asset as Toadie names it. Display text only: a link to it is [ConformanceRecordRow.entityUrl], which this server builds. */
 @Serializable
 data class ConformanceEntity(val id: Long, val blueprint: String, val identifier: String, val title: String?, val team: String?)
 
@@ -78,15 +78,33 @@ data class ConformanceSummary(
     val undetermined: Int,
 )
 
-/** `GET /adrs/{id}/conformance`: [pushed] false (and [summary] null) while Toadie has never been given this ADR's rule. */
+/**
+ * `GET /adrs/{id}/conformance`: [pushed] false (and [summary] null) while Toadie has never been given this ADR's rule. [ruleUrl] is the
+ * rule's page in Toadie's web app, built here from this deployment's own `TOADIE_BROWSER_URL` and the ADR's key (null: no such address
+ * configured, or not [pushed]); Toadie never supplies it.
+ */
 @Serializable
-data class AdrConformanceResponse(val key: String, val pushed: Boolean, val summary: ConformanceSummary?)
+data class AdrConformanceResponse(val key: String, val pushed: Boolean, val summary: ConformanceSummary?, val ruleUrl: String? = null)
 
-/** The newest result of a record; [evidenceUrl] is an http(s) address or absent. */
+/**
+ * The newest result of a record. Any Toadie user or runner can plant its evidence address, so [evidenceUrl] is a link only when its host
+ * is one this deployment lists (`TOADIE_EVIDENCE_HOSTS`); [evidenceHost] is the host of any acceptable address (https, ASCII, no
+ * credentials, a DNS name), listed or not, so a reader sees where the evidence lives without a click-through. Each is null when there is
+ * no acceptable address; [evidenceUrl] is never set without [evidenceHost].
+ */
 @Serializable
-data class ConformanceLatest(val verdict: String, val checkedAt: Long, val evidenceUrl: String? = null, val reporter: String? = null)
+data class ConformanceLatest(
+    val verdict: String,
+    val checkedAt: Long,
+    val evidenceUrl: String? = null,
+    val reporter: String? = null,
+    val evidenceHost: String? = null,
+)
 
-/** One row of the records page (6.7). The [waiver] is opaque (a later phase reads it): any object, carried and never interpreted. */
+/**
+ * One row of the records page (6.7). The [waiver] is opaque (a later phase reads it): any object, carried and never interpreted.
+ * [entityUrl] is the asset's page in Toadie's web app, built here from `TOADIE_BROWSER_URL` and `entity.id` (null: none configured).
+ */
 @Serializable
 data class ConformanceRecordRow(
     val entity: ConformanceEntity,
@@ -97,6 +115,7 @@ data class ConformanceRecordRow(
     val freshUntil: Long?,
     val dueOn: String?,
     val waiver: JsonObject?,
+    val entityUrl: String? = null,
 )
 
 typealias ConformanceRecordsPage = PageResponse<ConformanceRecordRow>

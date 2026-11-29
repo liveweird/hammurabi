@@ -17,6 +17,7 @@ import ch.nokillswit.infra.maskedSecret
 import ch.nokillswit.infra.outbound.Origin
 import ch.nokillswit.infra.outbound.SelfManagedHosts
 import ch.nokillswit.plugins.JwtConfig
+import ch.nokillswit.toadie.EvidenceHosts
 import ch.nokillswit.toadie.ToadieConfig
 import ch.nokillswit.toadie.ToadieConnection
 import kotlin.test.Test
@@ -99,5 +100,12 @@ class SecretToStringTest {
         val config = ToadieConfig(connection, 21_600, outboxEnabled = true, outboxIntervalSeconds = 15)
         assertMasked(config.toString(), "resyncIntervalSeconds=21600")
         assertEquals("null", ToadieConfig(null, 21_600, true, 15).toString().substringAfter("connection=").substringBefore(","))
+        // The link settings are not secrets: they stay visible while the key stays masked.
+        val linking = ToadieConfig(
+            connection, 21_600, outboxEnabled = true, outboxIntervalSeconds = 15, browserUrl = "https://browser.example.com",
+            evidenceHosts = EvidenceHosts.parse("ci.example.com,*.example.org", "toadie.evidenceHosts"),
+        )
+        assertMasked(linking.toString(), "browserUrl=https://browser.example.com")
+        assertTrue("evidenceHosts=EvidenceHosts([ci.example.com, *.example.org])" in linking.toString(), linking.toString())
     }
 }

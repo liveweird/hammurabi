@@ -167,9 +167,15 @@
       "review": "Przegląd"
     }
   },
+  "link": {
+    "newTab": " (otwiera się w nowej karcie)",
+    "rule": "Otwórz tę regułę w Toadie"
+  },
   "review": {
     "never": "Jeszcze nie przeglądano",
     "by": "przez",
+    "evidence": "Dowód",
+    "evidenceHost": "Dowód:",
     "separator": ", ",
     "verdict": {
       "PASS": "Zaliczono",

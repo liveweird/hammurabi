@@ -190,3 +190,56 @@ export function invalidateConformanceSummary(queryClient: QueryClient, id?: numb
     predicate: ({ queryKey }) => queryKey[0] === "conformance" && queryKey.length === 2 && (id === undefined || queryKey[1] === id),
   });
 }
+
+/** The longest address any link may have (the origin check allows 2048; the server's evidence bound, 2000, is tighter): longer is not a link. */
+const MAX_WEB_LINK = 2048;
+/** A DNS name is at most 253 characters of labels of at most 63 (the server's `isDnsName`, which the evidence host passed). */
+const MAX_HOST_LENGTH = 253;
+const MAX_HOST_LABEL = 63;
+/** The tail of a host a label keeps: the registrable part and the TLD sit at the END, where a lookalike prefix cannot hide them. */
+const HOST_LABEL_TAIL = 60;
+// Exactly two slashes, then the host: browsers repair `https:///host` and `https:/host`, so what is checked would not be what is opened.
+const WEB_LINK_START = /^https?:\/\/[^/?#]/i;
+// Whitespace, controls and backslashes anywhere: the browser would repair or reinterpret them, so what is checked is not what is opened.
+const WEB_LINK_FORBIDDEN = /[\s\p{Cc}\\]/u;
+// Anything outside ASCII: an IDN host would be punycoded by `URL` into something the reader never saw, and the server refuses it too.
+const NON_ASCII = /\P{ASCII}/u;
+
+declare const webLinkBrand: unique symbol;
+
+/** What [webLink] returns: the only thing `ConformanceLink` accepts, so an unchecked address can never become an `href`. */
+export type WebLink = { readonly href: string; readonly host: string; readonly [webLinkBrand]: true };
+
+/**
+ * The ONE gate every address that came from Toadie, or from a URL it made us build, passes before it becomes an `href`: it is returned
+ * (normalised, with its host for the label) only when the RAW text is ASCII and starts with `http://` or `https://` (no leading space, no
+ * `javascript:`, `data:`, `https:foo` or scheme-relative form), holds no whitespace, control character or backslash, has a host of at most
+ * 253 characters whose labels are at most 63, and has no credentials (`user@`, even an empty one). Anything else is null: the caller draws
+ * the text and no link.
+ */
+export function webLink(raw: unknown): WebLink | null {
+  if (typeof raw !== "string" || raw.length > MAX_WEB_LINK || !WEB_LINK_START.test(raw) || WEB_LINK_FORBIDDEN.test(raw) || NON_ASCII.test(raw)) {
+    return null;
+  }
+  const authority = raw.slice(raw.indexOf("//") + 2).split(/[/?#]/, 1)[0] ?? "";
+  if (authority.includes("@")) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const hostFits = url.hostname.length <= MAX_HOST_LENGTH && url.hostname.split(".").every((label) => label.length <= MAX_HOST_LABEL);
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.host === "" || url.username !== "" || url.password !== "" || !hostFits) return null;
+  return { href: url.href, host: url.host } as WebLink;
+}
+
+/**
+ * A host as a label: whole when it fits, else "…" and its LAST characters (never the head, which `clampText` would keep: a long
+ * attacker-chosen prefix must not push the real registrable name out of sight). The text is plain, for a cell that wraps.
+ */
+export function hostLabel(host: unknown): string {
+  if (typeof host !== "string") return "";
+  const chars = Array.from(host);
+  return chars.length > HOST_LABEL_TAIL ? `…${chars.slice(-HOST_LABEL_TAIL).join("")}` : host;
+}

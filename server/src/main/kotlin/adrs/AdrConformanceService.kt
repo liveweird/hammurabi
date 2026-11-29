@@ -151,7 +151,7 @@ class AdrConformanceService(private val adrs: AdrService, clock: () -> Long = Sy
 
     private fun answered(key: String, answer: ConformanceAnswer<ConformanceSummary?>): AdrConformanceResponse {
         val summary = answer.valueOrThrow()
-        return AdrConformanceResponse(key, pushed = summary != null, summary = summary)
+        return AdrConformanceResponse(key, pushed = summary != null, summary = summary, ruleUrl = summary?.let { gateway.ruleUrl(key) })
     }
 
     private fun requireEnabled() {

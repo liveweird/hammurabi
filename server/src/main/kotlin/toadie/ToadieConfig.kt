@@ -52,18 +52,32 @@ class ToadieConfig(
     val resyncIntervalSeconds: Long,
     val outboxEnabled: Boolean,
     val outboxIntervalSeconds: Int,
+    /**
+     * `TOADIE_BROWSER_URL`: the origin of Toadie's web app AS A USER'S BROWSER REACHES IT (often not [ToadieConnection.baseUrl], which
+     * may be an internal name), validated like `mail.appUrl` and without a trailing slash; null = no links into Toadie. It is only ever
+     * written into links for the browser (6.12): the server never connects to it, and it is never taken from an answer of Toadie.
+     */
+    val browserUrl: String? = null,
+    /**
+     * `TOADIE_EVIDENCE_HOSTS`: the hosts whose evidence addresses are drawn as links; none (the default) = no evidence link, the host only
+     * as text. Any Toadie user or runner can plant an evidence address, so a link is an operator's opt-in.
+     */
+    val evidenceHosts: EvidenceHosts = EvidenceHosts.NONE,
 ) {
     val enabled: Boolean get() = connection != null
 
     override fun toString(): String =
         "ToadieConfig(connection=$connection, resyncIntervalSeconds=$resyncIntervalSeconds, " +
-            "outboxEnabled=$outboxEnabled, outboxIntervalSeconds=$outboxIntervalSeconds)"
+            "outboxEnabled=$outboxEnabled, outboxIntervalSeconds=$outboxIntervalSeconds, browserUrl=$browserUrl, " +
+            "evidenceHosts=$evidenceHosts)"
 }
 
 /**
  * Reads and validates `toadie.*`. The numeric keys are validated on EVERY boot, enabled or not (the `adrs.expiry.*` idiom); a
  * non-blank `toadie.baseUrl` must be a valid origin in every mode (`https`; `http` only in development, the `mail.appUrl` rule and
- * code). When [enabled] the configuration must also be complete, or startup is refused with a message that never echoes the key:
+ * code), and so must a non-blank `toadie.browserUrl` (the origin the browser reaches Toadie's web app at, for links only) and a
+ * well-formed `toadie.evidenceHosts` (at most 50 hosts or `*.` hosts: the only evidence addresses drawn as links).
+ * When [enabled] the configuration must also be complete, or startup is refused with a message that never echoes the key:
  * a missing URL or key, a blank [mailAppUrl] (the rule's `url` is built from it) and, in production, a host that is not a DNS name.
  * The host is exactly the base URL's host; `toadie.allowedCidrs` is parsed with it (the private ranges that host may resolve to).
  */
@@ -77,10 +91,15 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     val baseUrl = validatedAppUrlOrigin(
         config.property("toadie.baseUrl").getString().trim(), developmentMode, key = "toadie.baseUrl", owner = "Toadie's",
     )
+    // Link-only (6.12): validated on every boot, enabled or not, by the very rule of the base URL (https; http in development only).
+    val browserUrl = validatedAppUrlOrigin(
+        config.property("toadie.browserUrl").getString().trim(), developmentMode, key = "toadie.browserUrl", owner = "Toadie's web app's",
+    )
+    val evidenceHosts = EvidenceHosts.parse(config.property("toadie.evidenceHosts").getString(), "toadie.evidenceHosts")
     val cidrs = config.property("toadie.allowedCidrs").getString()
     val apiKey = config.property("toadie.apiKey").getString().trim().ifEmpty { null }
     val hosts = hostsFor(baseUrl?.let(::originOf), cidrs, developmentMode)
-    if (!enabled) return ToadieConfig(null, resync, outboxEnabled, outboxInterval)
+    if (!enabled) return ToadieConfig(null, resync, outboxEnabled, outboxInterval, browserUrl, evidenceHosts)
     checkNotNull(baseUrl) { "toadie.enabled requires TOADIE_BASE_URL (toadie.baseUrl)" }
     checkNotNull(apiKey) { "toadie.enabled requires TOADIE_API_KEY (toadie.apiKey)" }
     check(apiKey.length <= MAX_API_KEY_LENGTH && API_KEY_SHAPE.matches(apiKey)) {
@@ -92,7 +111,8 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     check(mailAppUrl.length + RULE_LINK_TAIL_LENGTH <= MAX_RULE_URL_LENGTH) {
         "mail.appUrl is too long for the rule's link back to the ADR (Toadie accepts a url of at most $MAX_RULE_URL_LENGTH characters)"
     }
-    return ToadieConfig(ToadieConnection(baseUrl, originOf(baseUrl), apiKey, hosts), resync, outboxEnabled, outboxInterval)
+    val connection = ToadieConnection(baseUrl, originOf(baseUrl), apiKey, hosts)
+    return ToadieConfig(connection, resync, outboxEnabled, outboxInterval, browserUrl, evidenceHosts)
 }
 
 /** The scheme, lower-cased host (brackets of an IPv6 literal dropped, as OkHttp reports it) and port of a validated origin. */

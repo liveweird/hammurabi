@@ -257,6 +257,15 @@ toadie:
   # address check for that one host. The host is exactly `baseUrl`'s. `apiKey` is a secret (never logged).
   enabled: "$TOADIE_ENABLED:false"
   baseUrl: "$TOADIE_BASE_URL:"
+  # OPTIONAL, link-only (`ADR-CONFORMANCE-DESIGN.md` 6.12): the origin a user's BROWSER reaches Toadie's web app at (`baseUrl` may be an
+  # internal name). The server never connects to it; with it the records and the rule panel link into Toadie. No links into Toadie
+  # unless it is set. Same shape as `baseUrl`: an https origin (http in development), no path, query, fragment or credentials; checked on
+  # every boot.
+  browserUrl: "$TOADIE_BROWSER_URL:"
+  # OPTIONAL: comma-separated hosts whose evidence addresses (6.9) are drawn as LINKS: an exact DNS name (`ci.example.com`) or `*.` and a
+  # DNS name (`*.example.com`: any subdomain, never the apex), at most 50, checked on every boot. Any Toadie user or runner can plant an
+  # evidence address, so no evidence link is drawn unless its host is listed here; the host of any acceptable address is shown as text.
+  evidenceHosts: "$TOADIE_EVIDENCE_HOSTS:"
   apiKey: "$TOADIE_API_KEY:"
   # Comma-separated private ranges (`10.20.0.0/16`) Toadie's host may resolve to. Production only needs it for a private address;
   # loopback, link-local (cloud metadata), any-local, multicast and tunnelling ranges are refused whatever it says. At most /8 (IPv4).

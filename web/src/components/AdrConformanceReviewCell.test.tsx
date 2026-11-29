@@ -11,14 +11,62 @@ describe("AdrConformanceReviewCell", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 29, 12, 0) }));
   afterEach(() => vi.useRealTimers());
 
-  test("a result reads as its verdict, who reported it and when; the evidence address is not drawn as a link", () => {
+  test("a result reads as its verdict, who reported it and when, with its evidence as a link labelled by host", () => {
     renderWithProviders(<AdrConformanceReviewCell latest={LATEST} dueOn="2026-12-02" status="COMPLIANT" />);
     expect(screen.getByText("Passed")).toBeInTheDocument();
     expect(screen.getByText("Ann Reviewer")).toBeInTheDocument();
     expect(screen.getByText("Ann Reviewer").parentElement).toHaveTextContent("by Ann Reviewer, 2026-11-20 09:15");
     expect(screen.getByText("Review due in 3 days")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Evidence \(evidence\.example\)/ });
+    expect(link).toHaveAttribute("href", "https://evidence.example/run/1");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveTextContent("Evidence (evidence.example) (opens in a new tab)");
+  });
+
+  test("an evidence address that is not a plain http(s) link is not drawn at all, nor is a missing one", () => {
+    const refused = ["javascript:alert(1)", "data:text/html,x", "https:evil", "https://user:pw@evidence.example/1", " https://evidence.example/1", "//evidence.example/1", ""];
+    for (const evidenceUrl of refused) {
+      const { unmount } = renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl }} dueOn={null} status="COMPLIANT" />);
+      expect(screen.getByText("Passed")).toBeInTheDocument();
+      expect(screen.queryByRole("link"), evidenceUrl).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent("evidence.example");
+      unmount();
+    }
+    renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: null }} dueOn={null} status="COMPLIANT" />);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent("evidence.example");
+  });
+
+  test("the host is the one the browser will open: a lookalike in the path or userinfo never reaches the label", () => {
+    renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: "https://evil.example/https://ci.example.com/run" }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.getByRole("link")).toHaveTextContent("Evidence (evil.example)");
+  });
+
+  test("with no evidence link but a host the evidence is plain text: no anchor, and a long host is drawn from its end", () => {
+    const { unmount } = renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: null, evidenceHost: "ci.example.com" }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.getByText("Evidence:")).toBeInTheDocument();
+    expect(screen.getByText("Evidence:").textContent).toBe("Evidence: ci.example.com");
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    unmount();
+    const long = `${"prefix.".repeat(20)}registrable.example.com`;
+    renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: null, evidenceHost: long }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.getByText(`…${long.slice(-60)}`)).toBeInTheDocument();
+    expect(screen.queryByText(long)).not.toBeInTheDocument();
+  });
+
+  test("an evidence address the gate refuses falls back to the host text; neither means nothing is drawn", () => {
+    const { unmount } = renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: "javascript:alert(1)", evidenceHost: "ci.example.com" }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByText("Evidence:").textContent).toBe("Evidence: ci.example.com");
+    unmount();
+    renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: null, evidenceHost: null }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.queryByText(/Evidence/)).not.toBeInTheDocument();
+  });
+
+  test("a long host in a link label is cut from its start, never its end", () => {
+    const long = `${"prefix.".repeat(20)}registrable.example.com`;
+    renderWithProviders(<AdrConformanceReviewCell latest={{ ...LATEST, evidenceUrl: `https://${long}/run` }} dueOn={null} status="COMPLIANT" />);
+    expect(screen.getByRole("link")).toHaveTextContent(`Evidence (…${long.slice(-60)})`);
   });
 
   test("a failed result is its own verdict", () => {

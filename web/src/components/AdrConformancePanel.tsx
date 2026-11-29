@@ -4,10 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { AdrEnforcementMode, AdrStatus } from "../api/adrs";
 import { getAdrConformance } from "../api/conformance";
 import type { components } from "../api/schema";
-import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, teamStatusParts } from "../utils/conformance";
+import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, teamStatusParts, webLink } from "../utils/conformance";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
 import AdrConformanceRecords from "./AdrConformanceRecords";
+import ConformanceLink from "./ConformanceLink";
 import ConformanceLoadAlert from "./ConformanceLoadAlert";
 import ConformanceStatusBadge from "./ConformanceStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
@@ -113,12 +114,31 @@ function SummaryTables({ summary }: { summary: Summary }) {
   );
 }
 
-function SummaryView({ adrId, summary, mode, summaryBusy }: { adrId: number; summary: Summary; mode: AdrEnforcementMode | null; summaryBusy: boolean }) {
+function SummaryView({
+  adrId,
+  summary,
+  ruleUrl,
+  mode,
+  summaryBusy,
+}: {
+  adrId: number;
+  summary: Summary;
+  ruleUrl: string | null | undefined;
+  mode: AdrEnforcementMode | null;
+  summaryBusy: boolean;
+}) {
   const { t } = useTranslation();
+  // The server's link to the rule's page in Toadie (null when it has no TOADIE_BROWSER_URL), drawn only through the one gate.
+  const ruleLink = webLink(ruleUrl);
   const reconciledAt = safeToadieTime(summary.lastReconciledAt);
   const reconciled = reconciledAt === null ? null : formatDateTime(reconciledAt, browserTimeZone());
   return (
     <Stack gap="sm">
+      {ruleLink !== null && (
+        <Group>
+          <ConformanceLink link={ruleLink}>{t("conformance.link.rule")}</ConformanceLink>
+        </Group>
+      )}
       {summary.scopeHealth !== null && summary.scopeHealth !== "" && <ScopeHealth token={summary.scopeHealth} />}
       <Group gap="lg">
         <Text size="sm">
@@ -188,15 +208,15 @@ function PanelBody({ adrId, status, mode }: { adrId: number; status: AdrStatus; 
         </FormErrorAlert>
       }
     >
-      <SummaryView adrId={adrId} summary={summary.data.summary} mode={mode} summaryBusy={summary.isFetching} />
+      <SummaryView adrId={adrId} summary={summary.data.summary} ruleUrl={summary.data.ruleUrl} mode={mode} summaryBusy={summary.isFetching} />
     </ErrorBoundary>
   );
 }
 
 /**
  * How far the assets an ADR governs comply, from Toadie's summary (a counts table) and, under it, the records with their review (no
- * overrides editor, no links). Fetches nothing unless the ADR has a scope. Its own error boundary: Toadie's data is another trust domain, so a surprise in it
- * must never take the ADR page down.
+ * overrides editor); links into Toadie only when the server sent them. Fetches nothing unless the ADR has a scope. Its own error boundary:
+ * Toadie's data is another trust domain, so a surprise in it must never take the ADR page down.
  */
 export default function AdrConformancePanel({
   adrId,

@@ -32,6 +32,12 @@ interface ConformanceGateway {
     /** The summary proxy (6.6) of the rule [key]: `Ok(null)` is Toadie's 404, a rule never pushed. */
     suspend fun summary(key: String): ConformanceAnswer<ConformanceSummary?>
 
+    /**
+     * The rule [key]'s page in Toadie's web app (6.12), or null: no `TOADIE_BROWSER_URL`, or a [key] that is not one of our own ADR keys.
+     * Pure string work, never a call; the origin is this deployment's configuration, never an answer of Toadie.
+     */
+    fun ruleUrl(key: String): String?
+
     /** The records proxy (6.7) of the rule [key], one page; `Ok(null)` is Toadie's 404, a rule never pushed. */
     suspend fun records(key: String, status: String?, team: String?, page: Int, pageSize: Int): ConformanceAnswer<ConformanceRecordsPage?>
 }

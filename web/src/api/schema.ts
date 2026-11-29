@@ -1055,8 +1055,10 @@ export interface paths {
          *     `status` or `mode` that is not one of ours or a negative `total` is `503`, names cut at 300 characters. Cached 10 seconds per
          *     ADR, page, page size, status and team (dropped with the summary).
          *
-         *     The `waiver` of a row is opaque here: an object Toadie owns, or null. `evidenceUrl` is only ever an http(s) address with a host, no
-         *     userinfo, at most 2048 characters (anything else is null). The limits are those of `GET .../conformance`: the per-user
+         *     The `waiver` of a row is opaque here: an object Toadie owns, or null. Its latest result carries the evidence
+         *     as `evidenceHost` (the host of an address that is https - http in development -, ASCII, at most 2000 characters, without credentials,
+         *     with a DNS host name; anything else is null) and as `evidenceUrl` only when that host is listed in the deployment's
+         *     `TOADIE_EVIDENCE_HOSTS` (unset: never). The limits are those of `GET .../conformance`: the per-user
          *     `conformance` bucket (one bucket for both reads) and the `toadie-read` budget (every page that misses the cache), the
          *     typed `429` `urn:hammurabi:problem:toadie-busy` for anything Toadie's shared limit causes, the typed `503`
          *     `urn:hammurabi:problem:toadie-unavailable` for no answer at all.
@@ -2405,6 +2407,8 @@ export interface components {
             pushed: boolean;
             /** @description Null exactly when `pushed` is false. */
             summary: components["schemas"]["ConformanceSummary"] | null;
+            /** @description The rule's page in Toadie's web app, built by this server from its own `TOADIE_BROWSER_URL` and this ADR's key. Null when the deployment sets no such address, or when `pushed` is false. Never taken from Toadie. */
+            ruleUrl: string | null;
         };
         /** @description The newest result reported for a record. */
         ConformanceLatest: {
@@ -2412,8 +2416,10 @@ export interface components {
             verdict: string;
             /** Format: int64 */
             checkedAt: number;
-            /** @description An http(s) address of the evidence; null when there is none or Toadie sent any other scheme. */
+            /** @description The evidence address, kept ONLY when its host is one this deployment lists in `TOADIE_EVIDENCE_HOSTS` (any Toadie user or runner can plant an address, so a link is an operator's opt-in) and the address is https (http in development), ASCII, at most 2000 characters, without credentials, with a DNS host name (no IP literal, no single-label name). Null otherwise: read `evidenceHost` then. */
             evidenceUrl?: string | null;
+            /** @description The lower-cased host of the evidence address, whenever that address passes the bounds of `evidenceUrl` and whether or not its host is listed: where the evidence lives, to be shown as plain text (never a link). Null when there is no acceptable address. `evidenceUrl` is never set without it. */
+            evidenceHost?: string | null;
             /** @description The runner's client name, or the attesting person's display name. */
             reporter?: string | null;
         };
@@ -2440,6 +2446,8 @@ export interface components {
             waiver: {
                 [key: string]: unknown;
             } | null;
+            /** @description The asset's page in Toadie's web app, built by this server from its own `TOADIE_BROWSER_URL` and `entity.id`. Null when the deployment sets no such address or the id is not positive. Never taken from Toadie. */
+            entityUrl: string | null;
         };
         ConformanceRecordPage: {
             items: components["schemas"]["ConformanceRecord"][];

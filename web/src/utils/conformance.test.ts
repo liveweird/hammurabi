@@ -18,6 +18,8 @@ import {
   teamStatusParts,
   verdictView,
   wholeCount,
+  webLink,
+  hostLabel,
 } from "./conformance";
 
 describe("Toadie's open strings", () => {
@@ -166,6 +168,65 @@ describe("a record's review", () => {
     expect(reviewDue("EXEMPT", "2026-11-01", t, NOW)).toBeNull();
     expect(reviewDue("STALE", "yesterday", t, NOW)).toBeNull();
     expect(reviewDue("COMPLIANT", 5, t, NOW)).toBeNull();
+  });
+
+  test("webLink accepts only a plain http(s) address whose raw text starts with the scheme, and returns it normalised with its host", () => {
+    expect(webLink("https://ci.example.com/runs/991")).toEqual({ href: "https://ci.example.com/runs/991", host: "ci.example.com" });
+    expect(webLink("http://ci.example.com:8080/a?b=c#d")).toEqual({ href: "http://ci.example.com:8080/a?b=c#d", host: "ci.example.com:8080" });
+    expect(webLink("HTTPS://CI.Example.com/Run")).toEqual({ href: "https://ci.example.com/Run", host: "ci.example.com" });
+    expect(webLink("https://[2001:db8::1]/run")?.host).toBe("[2001:db8::1]");
+  });
+
+  test("webLink agrees with the server on the host: ASCII only, at most 253 characters, no label over 63", () => {
+    const label = (n: number) => "a".repeat(n);
+    expect(webLink(`https://${label(63)}.example.com/x`)?.host).toBe(`${label(63)}.example.com`);
+    const longest = [label(63), label(63), label(63), label(61)].join(".");
+    expect(longest).toHaveLength(253);
+    expect(webLink(`https://${longest}/x`)?.host).toBe(longest);
+    const refused = [
+      `https://${label(64)}.example.com/x`,
+      `https://${longest}a/x`,
+      `https://${[label(63), label(63), label(63), label(62)].join(".")}/x`,
+      "https://münchen.example/x",
+      "https://xn--mnchen-3ya.example/\u00e9",
+      "https://ci.example.com/caf\u00e9",
+      "https://ci\u2024example.com/x",
+    ];
+    for (const raw of refused) {
+      expect(webLink(raw), raw).toBeNull();
+    }
+  });
+
+  test("hostLabel keeps a short host whole and a long one from its END, with a leading ellipsis", () => {
+    expect(hostLabel("ci.example.com")).toBe("ci.example.com");
+    const sixty = "a".repeat(56) + ".com";
+    expect(hostLabel(sixty)).toBe(sixty);
+    const long = `${"prefix.".repeat(20)}registrable.example.com`;
+    const label = hostLabel(long);
+    expect(label.startsWith("…")).toBe(true);
+    expect(label.endsWith("registrable.example.com")).toBe(true);
+    expect(Array.from(label)).toHaveLength(61);
+    expect(label).toBe(`…${long.slice(-60)}`);
+    for (const notAString of [null, undefined, 4, {}]) {
+      expect(hostLabel(notAString)).toBe("");
+    }
+  });
+
+  test("webLink refuses every other scheme or shape: script, data, opaque and relative forms, credentials, whitespace, controls, a long address", () => {
+    const refused: unknown[] = [
+      null, undefined, 42, {}, [], "", " ", "javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,<b>x</b>", "vbscript:msgbox(1)", "file:///etc/passwd",
+      "ftp://ci.example.com/1", "mailto:a@b.c", "https:foo", "https:/foo", "http:example.com", "https:", "https://", "https:///nohost", "//ci.example.com/1",
+      "/runs/1", "runs/1", "ci.example.com", " https://ci.example.com/1", "https://ci.example.com/1 ", "\thttps://ci.example.com/1",
+      "https://ci.example.com/a b", "https://ci.example.com/\n", "https://ci.example.com/\u0007", "https://ci.example.com/\u2028",
+      "https://user@ci.example.com/", "https://user:pw@ci.example.com/", "https://@ci.example.com/", "https://:@ci.example.com/",
+      "https://ci.example.com@evil.example/", "https:\\\\ci.example.com", "https://ci.example.com\\@evil.example/",
+      "java\nscript:alert(1)", `https://ci.example.com/${"p".repeat(2100)}`,
+    ];
+    for (const raw of refused) {
+      expect(webLink(raw), String(raw)).toBeNull();
+    }
+    // An @ in the path is not userinfo.
+    expect(webLink("https://ci.example.com/x@y")).toEqual({ href: "https://ci.example.com/x@y", host: "ci.example.com" });
   });
 
   test("the team filter offers each team once, only a name of 1 to 200 characters on one line", () => {

@@ -16,7 +16,8 @@ export const SUMMARY: Summary = {
 };
 
 /** `GET /adrs/{id}/conformance`: the answer for a pushed rule (or, with `pushed` false, for one Toadie does not hold yet). */
-export const summaryAnswer = (summary: unknown = SUMMARY, pushed = true) => jsonResponse(200, { key: "ADR-0001", pushed, summary: pushed ? summary : null });
+export const summaryAnswer = (summary: unknown = SUMMARY, pushed = true, ruleUrl: string | null = null) =>
+  jsonResponse(200, { key: "ADR-0001", pushed, summary: pushed ? summary : null, ruleUrl });
 
 /** One record of a manual rule, as the proxy serves it (`overrides` laid over it). */
 export function recordFixture(overrides: Partial<ConformanceRecord> = {}): ConformanceRecord {
@@ -29,6 +30,7 @@ export function recordFixture(overrides: Partial<ConformanceRecord> = {}): Confo
     freshUntil: null,
     dueOn: null,
     waiver: null,
+    entityUrl: null,
     ...overrides,
   };
 }

@@ -4,10 +4,11 @@ import { Button, Group, Select, Stack, Table, Text, Title, VisuallyHidden } from
 import { IconShieldCheck } from "@tabler/icons-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAdrConformanceRecords } from "../api/conformance";
-import { clampText, CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, teamFilterOptions, wholeCount, type ConformanceStatus } from "../utils/conformance";
+import { clampText, CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, teamFilterOptions, webLink, wholeCount, type ConformanceStatus } from "../utils/conformance";
 import classes from "../theme.module.css";
 import AdrConformanceReviewCell from "./AdrConformanceReviewCell";
 import CompactPagination from "./CompactPagination";
+import ConformanceLink from "./ConformanceLink";
 import ConformanceLoadAlert from "./ConformanceLoadAlert";
 import ConformanceStatusBadge from "./ConformanceStatusBadge";
 import EmptyState from "./EmptyState";
@@ -121,38 +122,48 @@ function RecordsList({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: re
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {items.map((record, index) => (
-                  <Table.Tr key={`${index}-${record.entity.id}`} className={classes.topAligned}>
-                    <Table.Td className={classes.breakAnywhere}>
-                      <Text size="sm" ff="monospace">
-                        {clampText(record.entity.identifier, 200)}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {clampText(record.entity.blueprint, 100)}
-                      </Text>
-                      {record.entity.title !== null && record.entity.title !== "" && (
+                {items.map((record, index) => {
+                  // The link is the server's (built from its own TOADIE_BROWSER_URL), and still only drawn when it passes the one gate.
+                  const entityLink = webLink(record.entityUrl);
+                  return (
+                    <Table.Tr key={`${index}-${record.entity.id}`} className={classes.topAligned}>
+                      <Table.Td className={classes.breakAnywhere}>
+                        {entityLink === null ? (
+                          <Text size="sm" ff="monospace">
+                            {clampText(record.entity.identifier, 200)}
+                          </Text>
+                        ) : (
+                          <ConformanceLink link={entityLink} monospace>
+                            {clampText(record.entity.identifier, 200)}
+                          </ConformanceLink>
+                        )}
                         <Text size="xs" c="dimmed">
-                          {clampText(record.entity.title, 300)}
+                          {clampText(record.entity.blueprint, 100)}
                         </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td className={classes.breakWord}>
-                      {record.entity.team === null || record.entity.team === undefined ? (
-                        <Text size="sm" c="dimmed">
-                          —
-                        </Text>
-                      ) : (
-                        <Text size="sm">{clampText(record.entity.team, 100)}</Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <ConformanceStatusBadge token={record.status} />
-                    </Table.Td>
-                    <Table.Td>
-                      <AdrConformanceReviewCell latest={record.latest} dueOn={record.dueOn} status={record.status} />
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
+                        {record.entity.title !== null && record.entity.title !== "" && (
+                          <Text size="xs" c="dimmed">
+                            {clampText(record.entity.title, 300)}
+                          </Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td className={classes.breakWord}>
+                        {record.entity.team === null || record.entity.team === undefined ? (
+                          <Text size="sm" c="dimmed">
+                            —
+                          </Text>
+                        ) : (
+                          <Text size="sm">{clampText(record.entity.team, 100)}</Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td>
+                        <ConformanceStatusBadge token={record.status} />
+                      </Table.Td>
+                      <Table.Td>
+                        <AdrConformanceReviewCell latest={record.latest} dueOn={record.dueOn} status={record.status} />
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
               </Table.Tbody>
             </WorkspaceTable>
           )}

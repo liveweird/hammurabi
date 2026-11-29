@@ -85,6 +85,10 @@ services:
       # file, never in this one.
       TOADIE_ENABLED: "${TOADIE_ENABLED:-false}"
       TOADIE_BASE_URL: "${TOADIE_BASE_URL:-}"
+      # Optional, link-only: the origin a BROWSER reaches Toadie's web app at (never called by the server); no links into Toadie unless set.
+      TOADIE_BROWSER_URL: "${TOADIE_BROWSER_URL:-}"
+      # Optional: comma-separated hosts (`ci.example.com`, `*.example.com`) whose evidence addresses are drawn as links; no evidence link unless listed.
+      TOADIE_EVIDENCE_HOSTS: "${TOADIE_EVIDENCE_HOSTS:-}"
       TOADIE_API_KEY: "${TOADIE_API_KEY:-}"
       TOADIE_ALLOWED_CIDRS: "${TOADIE_ALLOWED_CIDRS:-}"
       TOADIE_RESYNC_INTERVAL_SECONDS: "${TOADIE_RESYNC_INTERVAL_SECONDS:-21600}"

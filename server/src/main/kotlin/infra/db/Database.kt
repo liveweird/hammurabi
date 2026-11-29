@@ -307,7 +307,10 @@ suspend fun Application.configureDatabase() {
     val adrTags = AdrTagService(adrEvents)
     val adrSuccessors = AdrSuccessorService(adrEvents)
     // The conformance service as `adrs/` sees it (the client `configureToadie` published: DISABLED answers when the integration is off).
-    val conformance = ToadieConformanceGateway(attributes[ToadieClientKey], attributes[ToadieConfigKey].enabled)
+    val toadieConfig = attributes[ToadieConfigKey]
+    val conformance = ToadieConformanceGateway(
+        attributes[ToadieClientKey], toadieConfig.enabled, toadieConfig.browserUrl, toadieConfig.evidenceHosts, developmentMode,
+    )
     val adrService = AdrService(database, adrParticipants, adrEvents, adrDiscussion, adrTags, adrSuccessors, conformance)
     attributes.put(AdrServiceKey, adrService)
     // The proxies of Toadie's summary, records and preview (1.4.0): they hold the 60 s summary cache the push's delivery invalidates.

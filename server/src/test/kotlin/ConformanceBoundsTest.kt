@@ -7,6 +7,7 @@ import ch.nokillswit.infra.db.webAddress
 import ch.nokillswit.toadie.BlueprintCount
 import ch.nokillswit.toadie.ConformanceRecord
 import ch.nokillswit.toadie.EntitySample
+import ch.nokillswit.toadie.EvidenceHosts
 import ch.nokillswit.toadie.LatestResult
 import ch.nokillswit.toadie.PreviewResponse
 import ch.nokillswit.toadie.QueryDiagnostic
@@ -39,7 +40,7 @@ class ConformanceBoundsTest {
     private var summary: ToadieResult<SummaryResponse> = ToadieResult.Ok(summaryOf())
     private var records: ToadieResult<RecordsPage> = ToadieResult.Ok(pageOf(emptyList()))
 
-    private val gateway = ToadieConformanceGateway(
+    private val gatewayClient =
         object : ToadieClient {
             override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = preview
             override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> = error("not used")
@@ -52,9 +53,12 @@ class ConformanceBoundsTest {
                 pageSize: Int,
                 priority: ToadiePriority,
             ) = records
-        },
-        enabled = true,
-    )
+        }
+
+    private val gateway = ToadieConformanceGateway(gatewayClient, enabled = true)
+
+    /** The same adapter holding a `TOADIE_BROWSER_URL` (validated and slash-trimmed at boot, as `readToadieConfig` leaves it). */
+    private fun linking(origin: String?) = ToadieConformanceGateway(gatewayClient, enabled = true, browserUrl = origin)
 
     private fun entity(n: Int = 1, identifier: String = "svc-$n") = EntitySample(n.toLong(), "service", identifier, "Title $n", "team-$n")
 
@@ -241,35 +245,109 @@ class ConformanceBoundsTest {
     }
 
     @Test
-    fun `evidence is a link only when it is a plain http(s) address - the whole matrix`() {
+    fun `an evidence address is kept only when it is a plain https address with a DNS host - the whole matrix`() {
         val kept = listOf(
-            "https://ci.example.com/runs/991", "http://ci.example.com/1", "HTTPS://CI.EXAMPLE.COM/x", "https://ci.example.com:8443/a?b=c#d",
-            "https://192.0.2.7/run", "https://[2001:db8::1]/run", "https://" + "h".repeat(20) + ".example.com/" + "p".repeat(2000),
+            "https://ci.example.com/runs/991", "HTTPS://CI.EXAMPLE.COM/x", "https://ci.example.com:8443/a?b=c#d",
+            "https://a-b.c-d.example.co.uk/x@y",
         )
-        for (url in kept) assertEquals(url, webAddress(url), url)
+        for (url in kept) assertEquals(url, webAddress(url)?.url, url)
+        assertEquals("ci.example.com", webAddress("HTTPS://CI.Example.COM:8443/x")?.host, "the host is lower-cased, without the port")
         val dropped = listOf(
             null, "", " ", " https://ci.example.com/1", "https://ci.example.com/1 ", "https://ci.example.com/\u0007",
             "https://ci.example.com/\n", "javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:msgbox(1)", "data:text/html,x",
-            "file:///etc/passwd", "ftp://ci.example.com/1",
+            "file:///etc/passwd", "ftp://ci.example.com/1", "http://ci.example.com/1",
             "//ci.example.com/1", "/runs/1", "runs/1", "https:///nohost", "https:opaque", "https://user@ci.example.com/1",
-            "https://user:pw@ci.example.com/1", "https://", "mailto:a@b.c", "https://ci.example.com/" + "p".repeat(2100),
+            "https://user:pw@ci.example.com/1", "https://@ci.example.com/1", "https://", "mailto:a@b.c",
+            "https://192.0.2.7/run", "https://[2001:db8::1]/run", "https://[::1]/run", "https://2130706433/run", "https://0x7f.0.0.1/run",
+            "https://localhost/run", "https://ci/run", "https://ci.example.com./run", "https://ci_x.example.com/run",
+            "https://-a.example.com/run",
+            "https://" + "a".repeat(64) + ".example.com/run", "https://" + "a.".repeat(130) + "com/run",
+            "https://ci.example.com/caf\u00e9", "https://m\u00fcnchen.example/run", "https://xn--mnchen-3ya.example/\u212A",
+            "https://ci.example.com/" + "p".repeat(1990), "https://ci.example.com\\@evil.example/",
         )
         for (url in dropped) assertNull(webAddress(url), "$url")
+        val head = "https://ci.example.com/"
+        val atLimit = head + "p".repeat(2000 - head.length)
+        assertEquals(2000, atLimit.length)
+        assertEquals(atLimit, webAddress(atLimit)?.url, "2000 characters")
+        assertNull(webAddress(atLimit + "p"), "2001 characters")
     }
 
     @Test
-    fun `evidence is bounded inside a record too - the row keeps everything else`() = runBlocking {
+    fun `http is an evidence address in development only`() {
+        assertNull(webAddress("http://ci.example.com/1"))
+        assertEquals("http://ci.example.com/1", webAddress("http://ci.example.com/1", developmentMode = true)?.url)
+        assertEquals("https://ci.example.com/1", webAddress("https://ci.example.com/1", developmentMode = true)?.url)
+        assertNull(webAddress("http://192.0.2.7/1", developmentMode = true), "development takes http, never an IP literal")
+        assertNull(webAddress("http://localhost/1", developmentMode = true), "nor a single-label name")
+    }
+
+    @Test
+    fun `evidence is bounded inside a record too - the row keeps everything else, and only a listed host is a link`() = runBlocking {
         records = ToadieResult.Ok(
             pageOf(
                 listOf(
                     row(latest = LatestResult("PASS", 7, "javascript:alert(1)", "ci")),
                     row(n = 2, latest = LatestResult("PASS", 7, "https://ci.example.com/1", null)),
+                    row(n = 3, latest = LatestResult("PASS", 7, "https://runs.example.org/2", null)),
+                    row(n = 4, latest = LatestResult("PASS", 7, "http://ci.example.com/3", null)),
                 ),
             ),
         )
-        val items = gateway.records("ADR-0042", null, null, 1, 20).value()!!.items
-        assertEquals(listOf(null, "https://ci.example.com/1"), items.map { it.latest?.evidenceUrl })
-        assertEquals(listOf("ci", null), items.map { it.latest?.reporter })
+        suspend fun items(gateway: ToadieConformanceGateway) = gateway.records("ADR-0042", null, null, 1, 20).value()!!.items
+        val listed = ToadieConformanceGateway(
+            gatewayClient, enabled = true, evidenceHosts = EvidenceHosts.parse("ci.example.com,*.example.org", "k"),
+        )
+        val found = items(listed)
+        assertEquals(listOf(null, "https://ci.example.com/1", "https://runs.example.org/2", null), found.map { it.latest?.evidenceUrl })
+        assertEquals(listOf(null, "ci.example.com", "runs.example.org", null), found.map { it.latest?.evidenceHost })
+        assertEquals(listOf("ci", null, null, null), found.map { it.latest?.reporter })
+        // Unset (the default) is no link at all, but the host of an acceptable address still shows.
+        val unset = items(gateway)
+        assertEquals(listOf(null, null, null, null), unset.map { it.latest?.evidenceUrl })
+        assertEquals(listOf(null, "ci.example.com", "runs.example.org", null), unset.map { it.latest?.evidenceHost })
+        // Development accepts http, and a listed http host is then a link.
+        val devHosts = EvidenceHosts.parse("ci.example.com", "k")
+        val dev = items(ToadieConformanceGateway(gatewayClient, true, null, devHosts, developmentMode = true))
+        assertEquals(listOf(null, "https://ci.example.com/1", null, "http://ci.example.com/3"), dev.map { it.latest?.evidenceUrl })
+    }
+
+    @Test
+    fun `a rule link needs an origin and one of OUR ADR keys, and the key is never Toadie's echo`() {
+        val linked = linking("https://toadie.example.com:8443")
+        assertEquals("https://toadie.example.com:8443/ontology/conformance/ADR-0042", linked.ruleUrl("ADR-0042"))
+        assertEquals("https://toadie.example.com:8443/ontology/conformance/ADR-12345", linked.ruleUrl("ADR-12345"))
+        assertNull(gateway.ruleUrl("ADR-0042"), "no origin, no link")
+        assertNull(linking(null).ruleUrl("ADR-0042"))
+        val notOurs = listOf(
+            "", "ADR-1", "ADR-042", "adr-0042", "ADR-0042/../x", "ADR-0042?x=1", "ADR-0042#f", "ADR-0042 ", " ADR-0042", "ADR-0042\n",
+            "ADR-00a2", "ADR-\u0664\u0662\u0660\u0660", "/ADR-0042", "../ADR-0042", "ADR-0042%2F", "https://evil.example.com/ADR-0042",
+            "ADR-",
+        )
+        for (key in notOurs) assertNull(linked.ruleUrl(key), "not an ADR key: '$key'")
+    }
+
+    @Test
+    fun `an entity link is the origin, the numeric id and edit - none for a non-positive id, nor without an origin`() = runBlocking {
+        val linked = linking("https://toadie.example.com")
+        records = ToadieResult.Ok(pageOf(listOf(-5, 0, 1, 311, Int.MAX_VALUE).map { row(n = it) }))
+        val urls = linked.records("ADR-0042", null, null, 1, 20).value()!!.items.map { it.entityUrl }
+        val base = "https://toadie.example.com/entities"
+        assertEquals(listOf(null, null, "$base/1/edit", "$base/311/edit", "$base/2147483647/edit"), urls)
+        assertEquals(List(5) { null }, gateway.records("ADR-0042", null, null, 1, 20).value()!!.items.map { it.entityUrl })
+        val huge = row().copy(entity = EntitySample(Long.MAX_VALUE, "service", "x", null, null))
+        records = ToadieResult.Ok(pageOf(listOf(huge)))
+        val last = linked.records("ADR-0042", null, null, 1, 20).value()!!.items.single()
+        assertEquals("https://toadie.example.com/entities/9223372036854775807/edit", last.entityUrl)
+    }
+
+    @Test
+    fun `a link is built from the configured origin only - nothing in Toadie's answer reaches it`() = runBlocking {
+        val hostile = row(latest = LatestResult("PASS", 7, "https://evil.example.com/steal", "https://evil.example.com"))
+        records = ToadieResult.Ok(pageOf(listOf(hostile.copy(entity = EntitySample(9, "https://evil.example.com", "//evil", "x", "y")))))
+        val item = linking("https://toadie.example.com").records("ADR-0042", null, null, 1, 20).value()!!.items.single()
+        assertEquals("https://toadie.example.com/entities/9/edit", item.entityUrl)
+        assertEquals(null, item.latest?.evidenceUrl, "and Toadie's evidence address is not a link either, without a listed host")
     }
 
     @Test

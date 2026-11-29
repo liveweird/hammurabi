@@ -158,6 +158,16 @@ data class AdrResponse(
     val openIssueCount: Int,
     /** The OPEN questions (deleted entries excluded). */
     val unansweredQuestionCount: Int,
+    /** "Applies to" (1.4.0): the Toadie query naming the assets this decision governs; null = an ordinary ADR. Document read only. */
+    val scopeQuery: String?,
+    /** How the scope is enforced: null or complete. */
+    val enforcement: AdrEnforcement?,
+    /** Per-asset changes of the enforcement mode (at most 200); empty for none. */
+    val overrides: List<AdrOverride>,
+    /** This caller may write the scope, enforcement and overrides now (`canEditEnforcement`). */
+    val canEditEnforcement: Boolean,
+    /** The conformance integration is on (`TOADIE_ENABLED`): the SPA shows nothing of "Applies to" otherwise. */
+    val conformanceEnabled: Boolean,
 )
 
 /** One row of the list: the headline fields plus the Driver and the Approver (the two a list is read by). */
@@ -206,6 +216,12 @@ data class AdrRecord(
     val supersedesId: UInt? = null,
     /** The predecessor the link was accepted for (`supersedes_accepted_id`, V19): the link is accepted when it equals [supersedesId]. */
     val supersedesAcceptedId: UInt? = null,
+    /** `scope_query` (V23): Toadie query text, or null. */
+    val scopeQuery: String? = null,
+    /** `enforcement` (V23): null or a complete document. */
+    val enforcement: AdrEnforcement? = null,
+    /** `overrides` (V23): empty by default. */
+    val overrides: List<AdrOverride> = emptyList(),
 ) {
     /** The link to [supersedesId] was accepted by that predecessor's Approver (or ADMIN): an acceptance belongs to ONE link. */
     val supersedesAccepted: Boolean get() = supersedesId != null && supersedesAcceptedId == supersedesId
@@ -228,7 +244,7 @@ data class AdrView(
  * The response as [standing]'s caller sees it; its verdicts (`allowedTransitions`, `canEditContent`, ...) come from `AdrAccess.kt`,
  * the counts from the discussion.
  */
-fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts): AdrResponse = AdrResponse(
+fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts, conformanceEnabled: Boolean): AdrResponse = AdrResponse(
     id = record.id,
     number = record.number,
     key = adrKey(record.number),
@@ -264,6 +280,11 @@ fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts): AdrResp
     canRaiseIssue = DiscussionKind.ISSUE.acceptedIn(record.status),
     openIssueCount = counts.openIssues,
     unansweredQuestionCount = counts.unansweredQuestions,
+    scopeQuery = record.scopeQuery,
+    enforcement = record.enforcement,
+    overrides = record.overrides,
+    canEditEnforcement = canEditEnforcement(standing, record.status),
+    conformanceEnabled = conformanceEnabled,
 )
 
 data class AdrListResult(val items: List<AdrListItem>, val total: Long)

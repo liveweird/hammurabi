@@ -34,7 +34,7 @@ class PackageBoundaryTest {
      * a listed package the file no longer uses fails the test (a stale exception is dead permission).
      */
     private val infraCompositionRoot: Map<String, Set<String>> = mapOf(
-        "infra/db/Database.kt" to setOf("adrs", "auth", "lenses", "notifications", "tags", "teams", "users"),
+        "infra/db/Database.kt" to setOf("adrs", "auth", "lenses", "notifications", "tags", "teams", "toadie", "users"),
         "infra/db/Bootstrap.kt" to setOf("users"),
     )
 

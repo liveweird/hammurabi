@@ -75,12 +75,16 @@ export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): s
   if (conflict) return t(CONFLICT_KEY[conflict]);
   return saveErrorMessage(err, t, {
     // The per-user `adr-write` bucket (120/min): say what to do, not just the status.
-    tooManyRequests: "common.error.tooManyRequests",
+    // A move to review is where Toadie may be asked (`scope-check` bucket, or Toadie's own 429): say whose wait it is. The enforcement PUT's own kind
+    // arrives with its form.
+    tooManyRequests: kind === "transition" ? "adrs.error.conformanceBusy" : "common.error.tooManyRequests",
     forbidden: kind === "participants" ? "adrs.error.participantsForbidden" : "adrs.error.forbidden",
     notFound: NOT_FOUND[kind],
     // The untyped 409s: a name clash (create, save), a successor link that closes a cycle / meets a rival successor, or an accept on an
     // ADR that is not in force yet.
     conflict: UNTYPED_CONFLICT[kind] ?? "adrs.error.nameTaken",
+    // The typed 503 of a write that needs Toadie's verdict (`urn:hammurabi:problem:toadie-unavailable`): the move to review of an ADR with a scope.
+    unavailable: "adrs.error.conformanceUnavailable",
     invalid: kind === "detach" || kind === "accept" ? undefined : INVALID[kind],
     failedStatus: "common.error.saveFailedStatus",
     failed: "common.error.saveFailedNetwork",

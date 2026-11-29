@@ -13,11 +13,15 @@ import ch.nokillswit.adrs.AdrMyWorkServiceKey
 import ch.nokillswit.adrs.AdrOverviewService
 import ch.nokillswit.adrs.AdrOverviewServiceKey
 import ch.nokillswit.adrs.AdrParticipantService
-import ch.nokillswit.adrs.OVERVIEW_EXPIRING_DAYS_MAX
 import ch.nokillswit.adrs.AdrService
 import ch.nokillswit.adrs.AdrServiceKey
 import ch.nokillswit.adrs.AdrSuccessorService
 import ch.nokillswit.adrs.AdrTagService
+import ch.nokillswit.adrs.ConformanceFailure
+import ch.nokillswit.adrs.ConformanceGateway
+import ch.nokillswit.adrs.OVERVIEW_EXPIRING_DAYS_MAX
+import ch.nokillswit.adrs.ScopeCheck
+import ch.nokillswit.adrs.ScopeDiagnostic
 import ch.nokillswit.auth.PasswordResetService
 import ch.nokillswit.auth.PasswordResetServiceKey
 import ch.nokillswit.auth.TokenBlocklistService
@@ -35,6 +39,10 @@ import ch.nokillswit.tags.TagCategoryService
 import ch.nokillswit.tags.TagCategoryServiceKey
 import ch.nokillswit.teams.TeamService
 import ch.nokillswit.teams.TeamServiceKey
+import ch.nokillswit.toadie.ToadieClient
+import ch.nokillswit.toadie.ToadieClientKey
+import ch.nokillswit.toadie.ToadieConfigKey
+import ch.nokillswit.toadie.ToadieResult
 import ch.nokillswit.users.UserService
 import ch.nokillswit.users.UserServiceKey
 import io.ktor.server.application.*
@@ -262,6 +270,22 @@ internal fun requireSearchersUnderPool(searchMaxConcurrent: Int, poolMaxSize: In
 }
 
 /**
+ * The composition root's adapter between two sides that may not name each other (`PackageBoundaryTest`): `adrs/` owns the
+ * [ConformanceGateway] interface, `toadie/` the [ToadieClient], and this file may name both. [enabled] is `TOADIE_ENABLED`; a disabled
+ * deployment holds the client that answers every call with DISABLED, so nothing here special-cases it.
+ */
+private class ToadieConformanceGateway(private val client: ToadieClient, override val enabled: Boolean) : ConformanceGateway {
+    /** A scope check asks for NO sample (`sampleSize` 0): only the diagnostics matter, and Toadie evaluates less. */
+    override suspend fun checkScope(query: String): ScopeCheck = when (val result = client.preview(query, sampleSize = 0)) {
+        is ToadieResult.Ok -> result.value.diagnostics.let { found ->
+            if (found.isEmpty()) ScopeCheck.Clean else ScopeCheck.Diagnostics(found.map { ScopeDiagnostic(it.code, it.line, it.column) })
+        }
+        // One code, one-for-one by name (pinned by a test): the failure's own text never existed here.
+        is ToadieResult.Failed -> ScopeCheck.Unavailable(ConformanceFailure.valueOf(result.failure.name), result.retryAfterSeconds)
+    }
+}
+
+/**
  * The DI composition root: connects the one R2DBC database (through the bounded pool above) and
  * publishes every service into [Application.attributes]. Feature modules read their services back
  * via the AttributeKey — application.yaml runs this module before any route module, so the keys
@@ -299,7 +323,9 @@ suspend fun Application.configureDatabase() {
     attributes.put(TagCategoryServiceKey, TagCategoryService(database))
     val adrTags = AdrTagService(adrEvents)
     val adrSuccessors = AdrSuccessorService(adrEvents)
-    attributes.put(AdrServiceKey, AdrService(database, adrParticipants, adrEvents, adrDiscussion, adrTags, adrSuccessors))
+    // The conformance service as `adrs/` sees it (the client `configureToadie` published: DISABLED answers when the integration is off).
+    val conformance = ToadieConformanceGateway(attributes[ToadieClientKey], attributes[ToadieConfigKey].enabled)
+    attributes.put(AdrServiceKey, AdrService(database, adrParticipants, adrEvents, adrDiscussion, adrTags, adrSuccessors, conformance))
     // The list and the full-text search (V15) under their own deadline and concurrency cap; the saved filters (V16, `lenses/`).
     val searchTimeoutSeconds = requireConfigInt(environment.config, "search.timeoutSeconds", min = 1, max = 30)
     attributes.put(

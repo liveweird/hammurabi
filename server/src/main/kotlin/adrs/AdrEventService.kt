@@ -100,6 +100,16 @@ enum class AdrEventType {
      * stays (the successor's Driver removes it); `adr-model.md` "Successors".
      */
     PREDECESSOR_ENDED,
+
+    /**
+     * `{changed: "scopeQuery,mode,...", <field>.from?, <field>.to?}` (1.4.0): the "Applies to" document changed. The scope text and the
+     * manual instructions are named only; the short fields (mode, checkId, freshnessDays, cadenceDays, complyBy) carry their sides and the
+     * overrides their count. Makes no notice and is not personal activity (`adr-model.md` "Applies to and enforcement").
+     */
+    ENFORCEMENT_CHANGED,
+
+    /** `{reason}` (1.4.0): written beside [ENFORCEMENT_CHANGED] when the ADR was `ACTIVE` (an amendment, free text up to 500). */
+    SCOPE_AMENDED,
 }
 
 /** One event to append: the [type] and its string-map [params]. Built by the pure `adr*Event` functions below. */
@@ -181,6 +191,11 @@ fun adrSuccessorActivatedEvent(predecessor: AdrRef) = successorEvent(AdrEventTyp
 
 /** The event on the superseded ADR: [successor] is the one that just became `ACTIVE`. */
 fun adrSupersededEvent(successor: AdrRef) = successorEvent(AdrEventType.SUPERSEDED, successor, otherIsSuccessor = true)
+
+/** An empty [changes] is no event: the enforcement PUT records nothing for a no-op save. */
+fun adrEnforcementChangedEvent(changes: List<FieldChange>) = AdrEventDescriptor(AdrEventType.ENFORCEMENT_CHANGED, encodeChanges(changes))
+
+fun adrScopeAmendedEvent(reason: String) = AdrEventDescriptor(AdrEventType.SCOPE_AMENDED, mapOf("reason" to reason))
 
 fun adrExpiredEvent(expiresOn: String) = AdrEventDescriptor(AdrEventType.EXPIRED, mapOf("expiresOn" to expiresOn))
 

@@ -31,14 +31,18 @@ private const val ACTIVITY_DAYS = 7L
 internal val MY_WORK_ACTIVITY_EVENT_TYPES: Set<AdrEventType> = setOf(
     AdrEventType.CREATED, AdrEventType.UPDATED, AdrEventType.TRANSITIONED, AdrEventType.EXPIRED, AdrEventType.SUPERSEDED,
     AdrEventType.SUCCESSOR_LINKED, AdrEventType.SUCCESSOR_UNLINKED, AdrEventType.SUCCESSOR_ACTIVATED, AdrEventType.SUCCESSOR_ACCEPTED,
-    AdrEventType.PREDECESSOR_ENDED,
+    AdrEventType.PREDECESSOR_ENDED, AdrEventType.SCOPE_AMENDED,
     AdrEventType.COMMENTED, AdrEventType.QUESTION_ASKED, AdrEventType.QUESTION_ANSWERED, AdrEventType.QUESTION_REOPENED,
     AdrEventType.ISSUE_RAISED, AdrEventType.ESCALATED, AdrEventType.ISSUE_RESOLVED, AdrEventType.ISSUE_REOPENED,
 )
 
-/** Deliberately NOT personal activity: roster and tag housekeeping, which stays in the full History (`adr-model.md` "My work"). */
+/**
+ * Deliberately NOT personal activity: roster, tag and enforcement housekeeping, which stays in the full History (`adr-model.md` "My
+ * work"). The amendment of a decision in force (`SCOPE_AMENDED`, the Approver's) is activity.
+ */
 internal val MY_WORK_EXCLUDED_EVENT_TYPES: Set<AdrEventType> = setOf(
     AdrEventType.PARTICIPANT_ADDED, AdrEventType.PARTICIPANT_REMOVED, AdrEventType.PARTICIPANT_CHANGED, AdrEventType.TAGS_CHANGED,
+    AdrEventType.ENFORCEMENT_CHANGED,
 )
 
 /** Enum names only (never user text), so the quoted list is safe to inline in the statements. */

@@ -9,11 +9,11 @@ reviewed and decided; while the decision is in force people report how it works;
 `PROBLEM_RAISED` → `SOLUTION_DRAFT` → `IN_REVIEW` → `ACTIVE`, with `CANCELLED`, `WITHDRAWN`, `EXPIRED` and `SUPERSEDED` as the other endings.
 Responsibility follows **DACI**: one Driver, one Approver, any number of Contributors and Informed. Every change is an event in the ADR's history;
 ADRs are tagged, searchable by several criteria, discussed before they are active (comments/questions) and challenged after (issues/escalations).
-My work (`/my-work`) is the signed-in user's personal ADR workspace.
+My work (`/my-work`) is the user's personal ADR workspace.
 
 **Roadmap:** 0.1.0 = the foundation (Flow's generic core: auth + MFA, users, flags, teams, EN/PL, themes, telemetry panel, brand). 0.2.0 = the ADR core
-(ids, lifecycle, DACI, history, expiry), 0.3.0 = discussion, 0.4.0 = tags and successors, 0.5.0 = find, 0.6.0 = notify, 0.7.0 = send back and withdraw, 0.8.0 = Markdown export, 0.9.0 = Decision log, 1.0.0 = checkup, 1.1.0 = visual editor and Lifecycle tab, 1.2.x = safety net. **1.3.x (current release) = My work**, with a personal ADR queue, activity and DACI role filtering.
-Per-version scope, the user's decisions and the assumptions: `.claude/docs/product.md`; the domain model: `.claude/docs/adr-model.md`. Open items: `BACKLOG.md`.
+(ids, lifecycle, DACI, history, expiry), 0.3.0 = discussion, 0.4.0 = tags and successors, 0.5.0 = find, 0.6.0 = notify, 0.7.0 = send back and withdraw, 0.8.0 = Markdown export, 0.9.0 = Decision log, 1.0.0 = checkup, 1.1.0 = visual editor and Lifecycle tab, 1.2.x = safety net. **1.3.x (current release) = My work** (a personal ADR queue, activity, DACI role filter).
+Per-version scope, decisions, assumptions: `.claude/docs/product.md`; the domain model: `.claude/docs/adr-model.md`. Open items: `BACKLOG.md`.
 
 Brand: lapis lazuli indigo (the `hammurabi` colour tuple in `web/src/theme.ts`, `primaryShade: { light: 7, dark: 8 }`, dark accent ink shade 3); the logo
 "Stele" depicts the relief on the Code of Hammurabi. See [the logo](.claude/docs/web-internals.md#the-logo) for the assets and their uses.
@@ -26,16 +26,16 @@ when Hammurabi needs a capability a sibling already has, port its implementation
 
 ## Commands
 
-Gradle wrapper is at `./gradlew` (use `gradlew.bat` on Windows). JDK 21 toolchain is required
-(auto-provisioned via foojay-resolver; the local dev JDK is pinned in `mise.toml` —
-`temurin-21.0.13+9.0.LTS`, Node 24.22.1). Run `mise install` once, then `mise exec -- <command>`
-or activate mise in your shell. If `./gradlew` resolves the wrong JDK, point it explicitly: `JAVA_HOME=$(mise where java) ./gradlew build`.
+Gradle wrapper: `./gradlew` (`gradlew.bat` on Windows). JDK 21 toolchain required
+(auto-provisioned via foojay-resolver; the dev JDK is pinned in `mise.toml` —
+`temurin-21.0.13+9.0.LTS`, Node 24.22.1). Run `mise install`, then `mise exec -- <command>`
+or activate mise. If `./gradlew` resolves the wrong JDK, point it explicitly: `JAVA_HOME=$(mise where java) ./gradlew build`.
 
 - All local gates, timed like CI: `scripts/gates.sh [server|web|e2e|all]` (stops at the first failure; `.claude/docs/build-times.md`)
 - Build everything: `./gradlew build`; run the server (Ktor + Netty, port 8090): `./gradlew :server:run`; all tests: `./gradlew test`
 - Run server tests only: `./gradlew :server:test` (Docker for Testcontainers; OrbStack: testing.md)
 - Run a single test: `./gradlew :server:test --tests "ch.nokillswit.ServerTest.security headers are set on responses"`
-- Static analysis (detekt, both Kotlin modules): `./gradlew detekt` — rides `check`, zero findings, no baseline file; rule
+- Static analysis (detekt, both Kotlin modules): `./gradlew detekt` — rides `check`, zero findings, no baseline; rule
   tuning lives in `config/detekt/detekt.yml` ONLY; never add an uncommented `@Suppress`.
 - Dependency alignment: `./gradlew :server:checkDependencyAlignment` — one version per aligned family
   (Netty, OpenTelemetry, kotlin stdlib/reflect, Jackson 2, Reactor) on the runtime classpath; rides `check`.
@@ -58,10 +58,9 @@ or activate mise in your shell. If `./gradlew` resolves the wrong JDK, point it 
 
 ## Running the full stack
 
-`docker compose up --build` serves everything at `http://localhost:8090` (sign in as `admin@hammurabi.local`; the README
-has the initial password). Local dev: `docker compose up postgres mailpit` (Postgres on host port
+`docker compose up --build` serves everything at `http://localhost:8090` (sign in as `admin@hammurabi.local`; the README has the initial password). Local dev: `docker compose up postgres mailpit` (Postgres on host port
 **5440**, Mailpit UI **8031**) + `./gradlew :server:run` (API on **8090**) + `cd web && npm run dev` (Vite on **5181**,
-proxying `/api`), each in its own terminal; the ports avoid the sibling repos' and bind to 127.0.0.1 only. The sibling port table, Mailpit and the
+proxying `/api`), each in its own terminal; the ports avoid the siblings' and bind to 127.0.0.1 only. The sibling port table, Mailpit and the
 Kubernetes (OrbStack) `hammurabi` namespace: `.claude/docs/ci.md` "Running the full stack".
 
 ## Architecture
@@ -81,14 +80,14 @@ plus two standalone npm workspaces (Gradle never touches them):
 - **`web/`** — Vite + React + TypeScript SPA that consumes the server's HTTP API.
 - **`e2e/`** — Playwright blackbox suite against a named stack.
 
-Group is `ch.nokillswit`, version `1.0.0-SNAPSHOT` (inherited from the donor scaffold; renaming is out of scope). Dependency
-versions are centralized in `gradle/libs.versions.toml` (every pin carries its rationale; Ktor comes from the separate `ktorLibs`
+Group `ch.nokillswit`, version `1.0.0-SNAPSHOT` (donor scaffold; renaming is out of scope). Dependency
+versions are centralized in `gradle/libs.versions.toml` (every pin carries its rationale; Ktor is in the separate `ktorLibs`
 catalog). Resolved Gradle dependencies use strict locking and SHA-256 verification; intentional updates follow
 `.claude/docs/dependency-reproducibility.md`.
 
 ### Server bootstrap model
 
-`server/src/main/kotlin/main.kt` just delegates to `io.ktor.server.netty.EngineMain`. The
+`server/src/main/kotlin/main.kt` delegates to `io.ktor.server.netty.EngineMain`. The
 application is wired declaratively in `server/src/main/resources/application.yaml` under
 `ktor.application.modules` — each entry is a fully-qualified extension function on `Application`
 (e.g. `ch.nokillswit.plugins.HttpKt.configureHttp`). **Module order is load-bearing**: base plugins
@@ -105,7 +104,7 @@ Source files sit flat under `server/src/main/kotlin/<area>/` but declare `packag
 override). One line per package; `ls` gives the files. **Layering is one-way (`PackageBoundaryTest`):** `infra/` imports no feature package
 except the composition root (`infra/db/Database.kt`, `Bootstrap.kt`); `telemetry/` is imported by nothing.
 
-- `plugins/` — cross-cutting Ktor wiring (`configureXxx` that only `install` plugins; Security = JWT, ErrorHandling = RFC 7807). `Routing` (the SPA catch-all) is registered strictly last; `Health` (`/api/v1/health`, `/api/v1/ready`) after Database; `RateLimits` holds every per-IP bucket (and the per-user `telemetry`, `directory`, `my-work`, `read-state`, `export`, `password-change` and `adr-write` ones), keyed by `infra/ClientAddress.kt`'s `clientAddressKey()`.
+- `plugins/` — cross-cutting Ktor wiring (`configureXxx` that only `install` plugins; Security = JWT, ErrorHandling = RFC 7807). `Routing` (the SPA catch-all) is registered strictly last; `Health` (`/api/v1/health`, `/api/v1/ready`) after Database; `RateLimits` holds every per-IP bucket (and the per-user `telemetry`, `directory`, `my-work`, `read-state`, `export`, `password-change`, `adr-write` and `scope-check` ones), keyed by `infra/ClientAddress.kt`'s `clientAddressKey()`.
 - `infra/mail/` — outbound email (Lettuce's, ported): `MAIL_TRANSPORT` log/smtp/disabled; the `log` transport is refused in production (fail-closed); a null mailer = email features answer 503.
 - `infra/crypto/` — `PasswordHashing.kt` (bcrypt) and encryption at rest (Lettuce's, ported): `FieldCipher` (AES-256-GCM `enc:v1:` envelopes, current + rotation key), `configureCrypto` (`DATA_ENCRYPTION_KEY`; a burned key fails startup closed). No cipher consumer yet; Flow's `EncryptedAtRest` registry and `Reencrypt` come back with the first encrypted column.
 - `infra/db/` — Flyway bootstrap, the R2DBC composition root, the seed bootstrap (admin rotation, prod fail-closed), `EventLog.kt` + `EventChanges.kt` (the append-only per-record history, Adder's, with a nullable system actor; the field-diff vocabulary), `SoftDelete.kt` (`SoftDeletable`: ONE `active()` predicate, `nowMillis()`, `lockActiveForWrite`), `Sql.kt` (`containsNormalized` — the only substring filter), `MultiRowInsert.kt` (`insertRowsIgnoringConflicts`), `DatabasePassword.kt` (production refuses the default database password), `StatementTimeoutCache.kt` (only `queryTimeout` may set `STATEMENT_TIMEOUT`), `Fts.kt` + `SearchBudget.kt` (the full-text kernel and the one search deadline, Adder's), `LeakedSocketGuard.kt`, `DetachingConnectionFactory.kt` (pool hygiene, `persistence.md`).
@@ -127,7 +126,7 @@ except the composition root (`infra/db/Database.kt`, `Bootstrap.kt`); `telemetry
 - `lenses/` — saved ADR-list filters (0.5.0, V16, REST `/api/v1/lenses`; `adr-model.md` "Lenses"): Toadie's lenses, the payload is the list's own filter document.
 - `notifications/` — the bell, per-user switches, email digest, expiry reminders and retention (0.6.0, V17–V18, V21, REST `/api/v1/notifications`; `adr-model.md` "Notifications"): Adder's, every notice derives from an `adr_events` row in its own transaction (`AdrNotices`).
 - `teams/` — flat teams (V6) with an optional manager: GET any authenticated, POST/PUT/DELETE ADMIN only. **The feature template** (below).
-- `adrs/` — the ADR core (0.2.0, REST `/api/v1/adrs`; `adr-model.md`): the record + DACI participants (V10) and history (V11), the lifecycle map (`AdrLifecycle`, typed 409s), the role verdicts (`AdrAccess`), numbering under an advisory lock, the `X-Expected-Revision` document PUT, the participants diff, the events read, and the expiry sweep (`AdrExpirySweep`, `adrs.expiry.*`). 0.3.0 adds the discussion (V12 `adr_discussion`, `AdrDiscussionService`/`Routes`/`Access`, `openIssueCount` on the ADR rows); 0.4.0 adds `adr_tags` (V13, `AdrTagService`) and the successor link (V14, `SuccessorGraph`, `AdrSuccessorService`); 0.5.0 the search vector (V15, `AdrListService`, `AdrListFilter`); 0.8.0 the Markdown export (`AdrMarkdown`, `AdrExportService`, `AdrExportRoutes`: one file, or a ZIP over the list's filters); 0.9.0 the decision log (`AdrOverviewService`, `GET /adrs/overview`); 1.3.0 My work (`AdrMyWorkService`, `GET /adrs/my-work`).
+- `adrs/` — the ADR core (0.2.0, REST `/api/v1/adrs`; `adr-model.md`): the record + DACI participants (V10) and history (V11), the lifecycle map (`AdrLifecycle`, typed 409s), the role verdicts (`AdrAccess`), numbering under an advisory lock, the `X-Expected-Revision` document PUT, the participants diff, the events read, and the expiry sweep (`AdrExpirySweep`, `adrs.expiry.*`). 0.3.0 adds the discussion (V12 `adr_discussion`, `AdrDiscussionService`/`Routes`/`Access`, `openIssueCount` on the ADR rows); 0.4.0 adds `adr_tags` (V13, `AdrTagService`) and the successor link (V14, `SuccessorGraph`, `AdrSuccessorService`); 0.5.0 the search vector (V15, `AdrListService`, `AdrListFilter`); 0.8.0 the Markdown export (`AdrMarkdown`, `AdrExportService`, `AdrExportRoutes`: one file, or a ZIP over the list's filters); 0.9.0 the decision log (`AdrOverviewService`, `GET /adrs/overview`); 1.3.0 My work (`AdrMyWorkService`, `GET /adrs/my-work`); 1.4.0 Applies to (V23, `AdrEnforcement*`, the review gate; `ConformanceGateway` is adapted in `infra/db`).
 - `toadie/` — the conformance client (1.4.0): `TOADIE_*` config, `conformance/v1` DTOs, a never-throwing client; imports `infra/`, never `adrs/`.
 - `telemetry/` — per-process JVM/cgroup/request/storage samples in `ops.*` (V9), 90 days, hourly, ADMIN read API (`observability.md`).
 
@@ -157,7 +156,7 @@ disagree, the doc wins. The always-loaded set (this file plus the two imports) s
 | Doc | Read before you touch |
 |---|---|
 | `.claude/docs/conventions.md` | adding a feature, route, service, migration or page: the `teams/` feature template (DTO + validator, routes, service, migration + checksum pin, spec paths, `gen:api`, lazy page + nav entry, e2e spec + scenario) |
-| `.claude/docs/persistence.md` | any migration (`db/migration/V*.sql`, V1–V22 today — applied bytes are immutable, `MigrationChecksumTest`), an Exposed table/`*Service.kt`, soft delete, a cross-feature table read/write (the list there IS the permission), the connection pool, the `ops` schema |
+| `.claude/docs/persistence.md` | any migration (`db/migration/V*.sql`, V1–V23 today — applied bytes are immutable, `MigrationChecksumTest`), an Exposed table/`*Service.kt`, soft delete, a cross-feature table read/write (the list there IS the permission), the connection pool, the `ops` schema |
 | `.claude/docs/security.md` | auth/JWT/MFA/password reset, rate limits, headers/CSP, secrets/encryption at rest, production fail-closed startup checks, payload validation |
 | `.claude/docs/authorization.md` | any route: its guard (ADMIN vs any authenticated), 403-before-400/404 ordering, existence disclosure, the error/`ProblemDetail` mapping |
 | `.claude/docs/observability.md` | any mutation or denial path (it needs an `audit(...)` event, listed there), logging, OpenTelemetry, health probes, the telemetry panel's server side |

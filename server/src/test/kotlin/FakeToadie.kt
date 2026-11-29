@@ -19,6 +19,7 @@ import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.runBlocking
@@ -53,7 +54,8 @@ data class SeenRequest(
  * body that is not JSON, [oversizeBytes] answers `200` with that many bytes of padding, [statusBodyBytes] gives the [status] answer a
  * body of that many bytes (a large failing answer: the client must release the connection without reading it), [stallBody] answers
  * `200` with a declared length it never delivers (a few bytes, then silence), [rawBody] answers `200` with exactly that text.
- * [maxInFlight] is the most calls the fake ever
+ * [hold] is a latch: while it is set and incomplete every call is recorded and then WAITS for it (a test releases it, so no sleep
+ * guesses how long a "slow Toadie" lasts). [maxInFlight] is the most calls the fake ever
  * served at the same moment (the client's concurrency cap).
  */
 class FakeToadie : AutoCloseable {
@@ -66,6 +68,8 @@ class FakeToadie : AutoCloseable {
     @Volatile var retryAfter: String? = null
 
     @Volatile var delayMillis: Long = 0
+
+    @Volatile var hold: CompletableDeferred<Unit>? = null
 
     @Volatile var malformed: Boolean = false
 
@@ -111,6 +115,7 @@ class FakeToadie : AutoCloseable {
                 httpVersion = call.request.local.version,
             )
             if (delayMillis > 0) delay(delayMillis)
+            hold?.await()
             retryAfter?.let { call.response.header(HttpHeaders.RetryAfter, it) }
             location?.let { call.response.header(HttpHeaders.Location, it) }
             val forced = status

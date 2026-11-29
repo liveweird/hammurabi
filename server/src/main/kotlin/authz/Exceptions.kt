@@ -42,3 +42,13 @@ class TooManyRequestsException(
     val problemType: String = "about:blank",
     val retryAfterSeconds: Int? = null,
 ) : RuntimeException(message)
+
+/**
+ * A dependency the request needs is not available (the conformance service, `urn:hammurabi:problem:toadie-unavailable`) → 503 with the
+ * given detail, which is always a FIXED sentence of ours: a downstream's own text never reaches the body. [problemType] names the typed
+ * problem a client tells apart by URI.
+ */
+class ServiceUnavailableException(
+    message: String = "Service unavailable",
+    val problemType: String = "about:blank",
+) : RuntimeException(message)

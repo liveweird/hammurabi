@@ -60,6 +60,7 @@ fun Application.configureAdrRoutes() {
                 adrLifecycle(adrService)
                 adrParticipants(adrService)
                 adrOrganise(adrService)
+                adrEnforcement(adrService)
                 adrAcceptSuccessor(adrService)
             }
             adrHistory(adrService, eventService)

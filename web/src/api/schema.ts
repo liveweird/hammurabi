@@ -819,8 +819,15 @@ export interface paths {
          *     `POST /adrs/{id}/successor/accept` on that predecessor), then the `reason` (`400`: control characters, over 1000 code points) and the target's
          *     requirements (`400` naming the missing fields): entering `IN_REVIEW` or
          *     `ACTIVE` needs `context`, `decision`, `consequences` and an Approver, and entering `ACTIVE` an expiry date not in the past and - when the
-         *     ADR replaces another one (`supersedes`) - that predecessor being `ACTIVE` (else `400` naming it: unlink it first). Bumps the revision and
-         *     records a `TRANSITIONED` event. Activating a successor ALSO moves the `ACTIVE` ADR it replaces to `SUPERSEDED` in the same
+         *     ADR replaces another one (`supersedes`) - that predecessor being `ACTIVE` (else `400` naming it: unlink it first). An ADR with a
+         *     `scopeQuery` also needs its `enforcement` on both moves (`400` naming `enforcement`). **The review gate (1.4.0):** entering `IN_REVIEW`
+         *     with a `scopeQuery` also needs Toadie to accept the query: it is asked AFTER every refusal above would have passed and OUTSIDE any lock
+         *     (a refused caller, a stale revision or a move the map forbids makes no call), a query with diagnostics is `400` naming their codes and
+         *     positions only (never Toadie's text), a busy or rate-limited Toadie is `429` with `Retry-After`, and no verdict at all (Toadie
+         *     unreachable, failing, refusing this deployment's key or disabled here) is the typed `503` `urn:hammurabi:problem:toadie-unavailable`:
+         *     an unchecked scope is never approved. If the ADR changed while Toadie was being asked, the move is `409` `revision-conflict` (retry).
+         *     Entering `ACTIVE` re-checks completeness only, with no call. An ADR without a scope is judged as before and Toadie is never asked.
+         *     Bumps the revision and records a `TRANSITIONED` event. Activating a successor ALSO moves the `ACTIVE` ADR it replaces to `SUPERSEDED` in the same
          *     transaction (both rows locked in id order): the predecessor's revision bumps and it gets a `SUPERSEDED` event, the successor a
          *     `SUCCESSOR_ACTIVATED` one, both with the activating user as the actor. Answers the ADR as the caller now sees it.
          */
@@ -886,6 +893,55 @@ export interface paths {
          *     records one `TAGS_CHANGED` event; a set that changes nothing is `204`, bumps nothing and records nothing.
          */
         put: operations["replaceAdrTags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adrs/{id}/enforcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace an ADR's scope, enforcement and overrides ("Applies to")
+         * @description The whole "Applies to" document of an ADR (1.4.0, `adr-model.md` "Applies to and enforcement"), a full replace: an omitted
+         *     `scopeQuery` or `enforcement` is cleared, omitted `overrides` is none. An ADR without a scope is an ordinary ADR. The bounds are
+         *     Toadie's: `scopeQuery` null or 1 to 2000 characters of query text (multi-line); `enforcement` null or complete (`mode` `AUTOMATED`
+         *     needs `automated` {`checkId` `^[a-z0-9][a-z0-9._-]{0,63}$`, `freshnessDays` 1 to 365} and no `manual`; `MANUAL` needs `manual`
+         *     {`cadenceDays` 7 to 730, `instructions` 1 to 4000 characters, not blank} and no `automated`; `complyBy` an optional `YYYY-MM-DD`);
+         *     at most 200 `overrides`, each `{entity: {blueprint, identifier}, mode, automated | manual}` with the same per-mode rules, an entity
+         *     once (case-insensitively), blueprint and identifier single lines of 1 to 200 characters, the instructions of all overrides together
+         *     at most 20,000 characters. A blank `scopeQuery` is `400` (send null to clear it).
+         *
+         *     Who: the same coarse guard as the document PUT (Driver, Contributor, Approver or `ADMIN`, else `403` before the header and the body
+         *     are read). While the ADR is pre-active the Driver, a Contributor or `ADMIN` write it (`canEditEnforcement`); once `ACTIVE` only the
+         *     Approver or `ADMIN`, with a REQUIRED `reason` (1 to 500 characters, a single line; `400` when missing); a terminal ADR is `409`
+         *     `urn:hammurabi:problem:adr-frozen`. Guarded by `X-Expected-Revision` (REQUIRED; a stale one is `409`
+         *     `urn:hammurabi:problem:revision-conflict`). Under the lock, in order: the coarse guard again (`403`), a terminal ADR (`409`), the stale
+         *     revision (`409`), the per-status verdict (`403`), the `reason` of an `ACTIVE` ADR (`400`), then the other `400`s - the scope of an `ACTIVE`
+         *     ADR cannot be cleared ("withdraw or supersede the ADR instead"), and a scope with no `enforcement` is `400` once the ADR is
+         *     `IN_REVIEW` or `ACTIVE` - and last the `503`s.
+         *
+         *     **Toadie.** A deployment without the integration (`conformanceEnabled` false on the ADR) never holds a rule: ANY PUT with a non-null
+         *     `scopeQuery` is the typed `503` `urn:hammurabi:problem:toadie-unavailable`. A scope that is NEW to an ADR in `IN_REVIEW` or `ACTIVE`
+         *     is checked by Toadie before it is stored (a pre-active ADR is checked once, entering review): the call is made after every refusal
+         *     above would have passed and OUTSIDE any lock, a query with diagnostics is `400` naming their codes and positions only, a busy or
+         *     rate-limited Toadie `429` with `Retry-After`, no verdict the typed `503`, and an ADR that changed while Toadie was being asked
+         *     `409` `revision-conflict`.
+         *
+         *     A real change bumps the revision and records `ENFORCEMENT_CHANGED` (the scope text and the instructions by name only) and, while the
+         *     ADR is `ACTIVE`, `SCOPE_AMENDED` with the reason; it makes no notice. A save that changes nothing is `204`, bumps nothing and records
+         *     nothing.
+         */
+        put: operations["replaceAdrEnforcement"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1670,6 +1726,65 @@ export interface components {
              */
             supersedesId?: number | null;
         };
+        /**
+         * @description `AUTOMATED`: a runner reports under a check id. `MANUAL`: a person checks on a cadence, following instructions.
+         * @enum {string}
+         */
+        AdrEnforcementMode: "AUTOMATED" | "MANUAL";
+        AdrAutomated: {
+            /** @description The name runners report their results under. */
+            checkId: string;
+            /**
+             * Format: int32
+             * @description A result older than this many days is stale.
+             */
+            freshnessDays: number;
+        };
+        AdrManual: {
+            /**
+             * Format: int32
+             * @description How often a person checks.
+             */
+            cadenceDays: number;
+            /** @description Markdown: what the reviewer checks. Not blank. */
+            instructions: string;
+        };
+        /** @description One complete enforcement document - the field of its `mode` is set and the other is null. */
+        AdrEnforcement: {
+            mode: components["schemas"]["AdrEnforcementMode"];
+            /** @description Set exactly when `mode` is `AUTOMATED`. */
+            automated?: components["schemas"]["AdrAutomated"] | null;
+            /** @description Set exactly when `mode` is `MANUAL`. */
+            manual?: components["schemas"]["AdrManual"] | null;
+            /**
+             * Format: date
+             * @description `YYYY-MM-DD`: until it passes a record that does not comply reads as adopting; null = none.
+             */
+            complyBy?: string | null;
+        };
+        AdrEntityRef: {
+            blueprint: string;
+            identifier: string;
+        };
+        /** @description A per-asset change of the enforcement mode (a legacy service reviewed by hand under an otherwise automated rule). */
+        AdrOverride: {
+            entity: components["schemas"]["AdrEntityRef"];
+            mode: components["schemas"]["AdrEnforcementMode"];
+            /** @description Set exactly when `mode` is `AUTOMATED`. */
+            automated?: components["schemas"]["AdrAutomated"] | null;
+            /** @description Set exactly when `mode` is `MANUAL`. */
+            manual?: components["schemas"]["AdrManual"] | null;
+        };
+        /** @description The whole "Applies to" document, a full replace - an omitted field is cleared. */
+        AdrEnforcementRequest: {
+            /** @description Toadie query text, multi-line allowed; null = no scope (an ordinary ADR). A blank string is `400`. */
+            scopeQuery?: string | null;
+            enforcement?: components["schemas"]["AdrEnforcement"] | null;
+            /** @description At most 200, each entity once (case-insensitively); the instructions of all of them together at most 20,000 characters. */
+            overrides?: components["schemas"]["AdrOverride"][];
+            /** @description Why - REQUIRED (`400` when missing) once the ADR is `ACTIVE`, a single line of at most 500 characters; ignored before. Kept in the `SCOPE_AMENDED` event, never in an audit line. */
+            reason?: string | null;
+        };
         AdrSuccessorAcceptRequest: {
             /**
              * Format: int32
@@ -1780,6 +1895,16 @@ export interface components {
             openIssueCount: number;
             /** @description The OPEN questions (deleted entries excluded). */
             unansweredQuestionCount: number;
+            /** @description "Applies to" (1.4.0): the Toadie query naming the assets this decision governs; null = an ordinary ADR. On the document read only, never on a list row. */
+            scopeQuery: string | null;
+            /** @description How the scope is enforced; null or complete. */
+            enforcement: components["schemas"]["AdrEnforcement"] | null;
+            /** @description Per-asset changes of the enforcement mode; empty for none. */
+            overrides: components["schemas"]["AdrOverride"][];
+            /** @description This caller may write the scope, enforcement and overrides now: the Driver, a Contributor or ADMIN while the ADR is pre-active; the Approver or ADMIN once it is `ACTIVE` (with a reason); nobody once it is terminal. */
+            canEditEnforcement: boolean;
+            /** @description The conformance integration is on in this deployment (`TOADIE_ENABLED`). False: the SPA shows nothing of "Applies to", and a PUT with a scope is `503`. */
+            conformanceEnabled: boolean;
         };
         AdrListItem: {
             /** Format: int32 */
@@ -2017,10 +2142,10 @@ export interface components {
             adrs: components["schemas"]["AdrMyWorkAdrSection"];
         };
         /**
-         * @description The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names, `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and `PARTICIPANT_REMOVED` {userId, name, role}; `PARTICIPANT_CHANGED` {userId, name, from, to}; `EXPIRED` {expiresOn}, a system event; `SUPERSEDED` {successorId, key, name}, on the predecessor, when its successor became `ACTIVE` (the actor is the user who activated it); `SUCCESSOR_ACTIVATED` {predecessorId, key, name}, on the successor, in the same transaction; `TAGS_CHANGED` {added, removed}, comma-joined tag names, each key only when non-empty; `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` {predecessorId, key, name}, on the successor (a `SUCCESSOR_UNLINKED` is also written on the predecessor when its owner detaches the pending successor, then {successorId, key, name}); `SUCCESSOR_ACCEPTED` {predecessorId, key, name} on the successor and {successorId, key, name} on the predecessor when the predecessor's Approver (or an administrator) accepted the pending successor; `PREDECESSOR_ENDED` {predecessorId, key, name, status}, on the pending successor, when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one; the actor is who ended it, none for the expiry sweep). The discussion events (`COMMENTED`, `QUESTION_ASKED`, `QUESTION_ANSWERED`, `QUESTION_REOPENED`, `ISSUE_RAISED`, `ESCALATED`, `ISSUE_RESOLVED`, `ISSUE_REOPENED`) carry {entryId, kind} - never the text; an edit or a delete of an entry is not an event.
+         * @description The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names, `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and `PARTICIPANT_REMOVED` {userId, name, role}; `PARTICIPANT_CHANGED` {userId, name, from, to}; `EXPIRED` {expiresOn}, a system event; `SUPERSEDED` {successorId, key, name}, on the predecessor, when its successor became `ACTIVE` (the actor is the user who activated it); `SUCCESSOR_ACTIVATED` {predecessorId, key, name}, on the successor, in the same transaction; `TAGS_CHANGED` {added, removed}, comma-joined tag names, each key only when non-empty; `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` {predecessorId, key, name}, on the successor (a `SUCCESSOR_UNLINKED` is also written on the predecessor when its owner detaches the pending successor, then {successorId, key, name}); `SUCCESSOR_ACCEPTED` {predecessorId, key, name} on the successor and {successorId, key, name} on the predecessor when the predecessor's Approver (or an administrator) accepted the pending successor; `PREDECESSOR_ENDED` {predecessorId, key, name, status}, on the pending successor, when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one; the actor is who ended it, none for the expiry sweep); `ENFORCEMENT_CHANGED` {changed: comma-joined field names of `scopeQuery`, `mode`, `checkId`, `freshnessDays`, `cadenceDays`, `instructions`, `complyBy`, `overrides`; `<field>.from`/`<field>.to` for the short ones - mode, checkId, freshnessDays, cadenceDays, complyBy and the overrides' count - the scope text and the instructions by name only} when the "Applies to" document changed; `SCOPE_AMENDED` {reason} beside it while the ADR is `ACTIVE`. The discussion events (`COMMENTED`, `QUESTION_ASKED`, `QUESTION_ANSWERED`, `QUESTION_REOPENED`, `ISSUE_RAISED`, `ESCALATED`, `ISSUE_RESOLVED`, `ISSUE_REOPENED`) carry {entryId, kind} - never the text; an edit or a delete of an entry is not an event.
          * @enum {string}
          */
-        AdrEventType: "CREATED" | "UPDATED" | "TRANSITIONED" | "PARTICIPANT_ADDED" | "PARTICIPANT_REMOVED" | "PARTICIPANT_CHANGED" | "EXPIRED" | "SUPERSEDED" | "TAGS_CHANGED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "SUCCESSOR_ACTIVATED" | "SUCCESSOR_ACCEPTED" | "COMMENTED" | "QUESTION_ASKED" | "QUESTION_ANSWERED" | "QUESTION_REOPENED" | "ISSUE_RAISED" | "ESCALATED" | "ISSUE_RESOLVED" | "ISSUE_REOPENED" | "PREDECESSOR_ENDED";
+        AdrEventType: "CREATED" | "UPDATED" | "TRANSITIONED" | "PARTICIPANT_ADDED" | "PARTICIPANT_REMOVED" | "PARTICIPANT_CHANGED" | "EXPIRED" | "SUPERSEDED" | "TAGS_CHANGED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "SUCCESSOR_ACTIVATED" | "SUCCESSOR_ACCEPTED" | "COMMENTED" | "QUESTION_ASKED" | "QUESTION_ANSWERED" | "QUESTION_REOPENED" | "ISSUE_RAISED" | "ESCALATED" | "ISSUE_RESOLVED" | "ISSUE_REOPENED" | "PREDECESSOR_ENDED" | "ENFORCEMENT_CHANGED" | "SCOPE_AMENDED";
         AdrEventResponse: {
             /** Format: int32 */
             id: number;
@@ -2293,6 +2418,7 @@ export interface components {
              *     - `urn:hammurabi:problem:search-timeout` (429, `Retry-After`): a full-text search outran its deadline - narrow it.
              *     - `urn:hammurabi:problem:search-busy` (429, `Retry-After`): the server already runs its maximum of searches - retry shortly.
              *     - `urn:hammurabi:problem:export-busy` (429, `Retry-After`): the server already streams its maximum of bulk ADR exports - retry shortly.
+             *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a write needs - the move to `IN_REVIEW` of an ADR with a scope, or an enforcement PUT with one; the integration is off, or Toadie is unreachable, slow, failing or refusing this deployment.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
              * @default about:blank
              */
@@ -2605,8 +2731,17 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 13 ADR and discussion writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`). All carry a ProblemDetail body. */
+        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 14 ADR and discussion writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or - on the move to `IN_REVIEW` and the enforcement PUT - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the conformance service (Toadie) is busy or rate-limiting (a plain `429` with `Retry-After`, at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
         TooManyRequests: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetail"];
+            };
+        };
+        /** @description The conformance service (Toadie) gave no answer a write needs - the typed problem `urn:hammurabi:problem:toadie-unavailable`: this deployment has the integration off (`conformanceEnabled` false), or Toadie is unreachable, slow, failing, ran out of time checking the query (the `DEADLINE_EXCEEDED` diagnostic: a retry, not a refusal of the query), refusing this deployment's key or blocked by the outbound policy. The detail is one fixed sentence of ours (never Toadie's text). A BUSY or rate-limited Toadie is a `429` with `Retry-After`, not this. */
+        ConformanceUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3904,6 +4039,7 @@ export interface operations {
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ConformanceUnavailable"];
         };
     };
     replaceAdrParticipants: {
@@ -3982,6 +4118,46 @@ export interface operations {
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    replaceAdrEnforcement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The revision of the document the caller read (`revision`). Missing, repeated or malformed is a `400`; a stale one is a `409`
+                 *     of type `urn:hammurabi:problem:revision-conflict`. Every successful PUT bumps the revision.
+                 */
+                "X-Expected-Revision": components["parameters"]["ExpectedRevision"];
+            };
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdrEnforcementRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced (or already so) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ConformanceUnavailable"];
         };
     };
     setAdrSupersedes: {

@@ -3,12 +3,14 @@ package ch.nokillswit.adrs
 import ch.nokillswit.authz.CallerPrincipal
 import ch.nokillswit.authz.ForbiddenException
 import ch.nokillswit.authz.NotFoundException
+import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.infra.db.SoftDeletable
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.lockActiveForWrite
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.db.scalarChange
 import ch.nokillswit.infra.revision.requireRevision
+import ch.nokillswit.plugins.RateLimits
 import ch.nokillswit.users.UserService
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.util.AttributeKey
@@ -58,6 +60,10 @@ class AdrService(
     private val discussion: AdrDiscussionService,
     private val tags: AdrTagService,
     internal val successors: AdrSuccessorService,
+    /** The conformance service as `adrs/` sees it (a disabled deployment's answers every call with DISABLED). */
+    internal val conformance: ConformanceGateway,
+    /** The per-user `scope-check` budget ([RateLimits.SCOPE_CHECK]): charged where a call to Toadie is about to be made. */
+    internal val scopeChecks: RollingWindowLimiter<UInt> = RollingWindowLimiter(RateLimits.scopeCheckLimit()),
     private val clock: Clock = Clock.systemUTC(),
 ) {
     object Adrs : UIntIdTable("adrs"), SoftDeletable {
@@ -87,6 +93,15 @@ class AdrService(
          * [supersedesId] (`ck_adrs_supersedes_accepted`). Written only by `AdrLinkWrites.kt`, which nulls it with every link change.
          */
         val supersedesAcceptedId = optReference("supersedes_accepted_id", this)
+
+        /** "Applies to" (V23): Toadie query text; null = an ordinary ADR. */
+        val scopeQuery = text("scope_query").nullable()
+
+        /** JSON TEXT of an `AdrEnforcement` (V23): null or a complete document. */
+        val enforcement = text("enforcement").nullable()
+
+        /** JSON TEXT of a list of `AdrOverride` (V23): `[]` by default. */
+        val overrides = text("overrides").default("[]")
         override val markedAsDeleted = bool("marked_as_deleted").default(false)
     }
 
@@ -110,6 +125,9 @@ class AdrService(
         statusChangedAt = this[Adrs.statusChangedAt],
         supersedesId = this[Adrs.supersedesId]?.value,
         supersedesAcceptedId = this[Adrs.supersedesAcceptedId]?.value,
+        scopeQuery = this[Adrs.scopeQuery],
+        enforcement = decodeEnforcement(this[Adrs.enforcement]),
+        overrides = decodeOverrides(this[Adrs.overrides]),
     )
 
     private suspend fun activeRow(id: UInt): ResultRow? =
@@ -160,7 +178,9 @@ class AdrService(
             successors.refOf(record.supersedesId), successor?.ref, successor?.accepted == true, everInReview(id, record.status),
         )
         val counts = discussion.countsOf(listOf(id))[id] ?: DiscussionCounts()
-        view.toResponse(AdrStanding(caller, view.participants.firstOrNull { it.userId == caller.userId }?.role), counts)
+        view.toResponse(
+            AdrStanding(caller, view.participants.firstOrNull { it.userId == caller.userId }?.role), counts, conformance.enabled,
+        )
     }
 
     /** `MAX("number") + 1` over EVERY row (a soft-deleted ADR keeps its number), under [ADR_NUMBER_LOCK_KEY], held until the commit. */

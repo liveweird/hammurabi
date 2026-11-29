@@ -26,12 +26,12 @@ private const val ABSENT_ENTRY = 2_000_000_000
 private const val ADRS = "/api/v1/adrs"
 
 /**
- * The `adr-write` bucket (checkup C-SEC-4, `security.md`): the 13 writes under `/api/v1/adrs` share ONE per-user bucket of 120 a
+ * The `adr-write` bucket (checkup C-SEC-4, `security.md`): the 14 writes under `/api/v1/adrs` share ONE per-user bucket of 120 a
  * minute, mounted before every guard, so a refused or invalid write spends a token too and 120 of them in any order change nothing the
  * next one needs. The reads on the SAME paths (the ADR, its list, its discussion, its history) stay outside it.
  */
 class AdrWriteLimitsTest {
-    /** A request that has not been sent yet (so the list below is data, not 13 immediate calls). */
+    /** A request that has not been sent yet (so the list below is data, not 14 immediate calls). */
     private fun HttpClient.raw(method: HttpMethod, path: String, body: String? = null): suspend () -> HttpResponse = {
         request(path) {
             this.method = method
@@ -39,7 +39,7 @@ class AdrWriteLimitsTest {
         }
     }
 
-    /** The 13 writes, each a request that is refused or changes nothing: the Driver sends them, so a missing revision header is a 400. */
+    /** The 14 writes, each a request that is refused or changes nothing: the Driver sends them, so a missing revision header is a 400. */
     private fun writes(client: HttpClient, adr: UInt): List<suspend () -> HttpResponse> = listOf(
         client.raw(HttpMethod.Post, ADRS, "{}"), // 400: no problem
         client.raw(HttpMethod.Put, "$ADRS/$adr", "{}"), // 400: no revision header
@@ -48,6 +48,7 @@ class AdrWriteLimitsTest {
         client.raw(HttpMethod.Put, "$ADRS/$adr/participants", "{}"), // 400: no revision header
         client.raw(HttpMethod.Put, "$ADRS/$adr/tags", "{}"), // 400: no revision header
         client.raw(HttpMethod.Put, "$ADRS/$adr/supersedes", "{}"), // 400: no revision header
+        client.raw(HttpMethod.Put, "$ADRS/$adr/enforcement", "{}"), // 400: no revision header
         client.raw(HttpMethod.Delete, "$ADRS/$adr/successor"), // 404: nothing pending
         client.raw(HttpMethod.Post, "$ADRS/$adr/successor/accept", "{}"), // 403: the Driver is not the Approver
         client.raw(HttpMethod.Post, "$ADRS/$adr/discussion", "{}"), // 400: no kind and no body
@@ -57,14 +58,14 @@ class AdrWriteLimitsTest {
     )
 
     @Test
-    fun `the 13 ADR writes share one bucket of 120 a minute per user, then 429 on each, and the reads and other users are untouched`() =
+    fun `the 14 ADR writes share one bucket of 120 a minute per user, then 429 on each, and the reads and other users are untouched`() =
         testApplication {
             usePostgresTestcontainer()
             val driver = adrActor("aw-drv")
             val approver = adrActor("aw-apr")
             val adr = driver.client.createAdr(participants = listOf(AdrParticipantRequest(approver.id, AdrRole.APPROVER)))
             val requests = writes(driver.client, adr.id)
-            assertEquals(13, requests.size)
+            assertEquals(14, requests.size)
 
             withAuditCapture { capture ->
                 // The creation above spent one token.
@@ -75,7 +76,7 @@ class AdrWriteLimitsTest {
                 val rejected = requests.map { it() }
                 assertTrue(
                     rejected.all { it.status == HttpStatusCode.TooManyRequests },
-                    "every one of the 13 spends the same bucket: ${rejected.map { it.status }}",
+                    "every one of the 14 spends the same bucket: ${rejected.map { it.status }}",
                 )
                 assertEquals(429, rejected.first().body<ProblemDetail>().status)
                 assertNotNull(rejected.first().headers["Retry-After"], "the bucket 429 says when to retry")

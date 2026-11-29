@@ -81,7 +81,9 @@ fun AdrStatus.requireLinkable() {
  * What stops [record] from entering [target]: the fields it must hold first, named for the `400`. Entering `IN_REVIEW` needs the
  * context, the decision, the consequences and an Approver (the name and the problem exist from creation); entering `ACTIVE` re-checks
  * the same (the content and the participants stay editable in review), that a date already set is not in the past (the sweep would
- * expire the ADR at once) and that the ADR it replaces, if any, is `ACTIVE` (else there is nothing to supersede). Empty = it may proceed.
+ * expire the ADR at once) and that the ADR it replaces, if any, is `ACTIVE` (else there is nothing to supersede). An ADR with a scope also
+ * needs its enforcement on both moves (completeness only: Toadie's check of the scope runs on `IN_REVIEW` alone, outside this pure
+ * function, `AdrTransitions.kt`). Empty = it may proceed.
  */
 fun missingForTransition(
     target: AdrStatus,
@@ -96,6 +98,8 @@ fun missingForTransition(
     if (record.decision.isBlank()) missing += "decision"
     if (record.consequences.isBlank()) missing += "consequences"
     if (!hasApprover) missing += "approver"
+    // A scope with no enforcement is half a rule (1.4.0): "enforcement" is named like any other missing field, on both moves.
+    if (record.scopeQuery != null && record.enforcement == null) missing += "enforcement"
     if (target == AdrStatus.ACTIVE && record.expiresOn?.let { parseExpiresOn(it).isBefore(today) } == true) {
         missing += "expiresOn (must not be in the past)"
     }

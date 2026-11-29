@@ -40,6 +40,11 @@ class AdrsRoute {
         @Resource("supersedes")
         class Supersedes(val parent: Id)
 
+        /** `PUT /adrs/{id}/enforcement` (1.4.0): the scope, its enforcement and the overrides. */
+        @Serializable
+        @Resource("enforcement")
+        class Enforcement(val parent: Id)
+
         @Serializable
         @Resource("successor")
         class Successor(val parent: Id) {

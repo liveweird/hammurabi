@@ -66,6 +66,14 @@ private val SMALL_BODY_PATHS = setOf(
 private val ADR_DOCUMENT_PATH = Regex("^/api/v1/adrs(/[0-9]+)?$")
 
 /**
+ * `PUT /api/v1/adrs/{id}/enforcement` (1.4.0): a scope of at most 2,000 UTF-16 units, a reason of 500, an enforcement of at most 4,000
+ * units of instructions and up to 200 overrides (two entity parts of 200 units each, about 1.3 KB of JSON apiece at 3 bytes a unit, so
+ * 261 KB), whose instructions add at most 20,000 units (60 KB): about 345 KB in all, inside [MAX_ADR_REQUEST_BODY_BYTES]. A raw
+ * non-ASCII BMP unit is at most 3 bytes in UTF-8; a client that `\u`-escapes every unit is not covered, as for the document PUT.
+ */
+private val ADR_ENFORCEMENT_PATH = Regex("^/api/v1/adrs/[0-9]+/enforcement$")
+
+/**
  * The ADR transition `{to}`, the participants PUT (at most 100 `{userId, role}` entries, about 4.5 KB) and the successor acceptance
  * `{successorId}`: small bodies.
  */
@@ -98,7 +106,8 @@ internal fun routedPath(rawPath: String): String = try {
 
 /**
  * The body ceiling of this call: [MAX_SMALL_REQUEST_BODY_BYTES] for the anonymous auth POSTs, the ADR transition and participants
- * writes and a discussion state PUT, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create or document PUT, [MAX_DISCUSSION_REQUEST_BODY_BYTES]
+ * writes and a discussion state PUT, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or enforcement PUT,
+ * [MAX_DISCUSSION_REQUEST_BODY_BYTES]
  * for a discussion entry post or edit, else [MAX_REQUEST_BODY_BYTES]. Matched against the
  * [routedPath], so an encoded spelling of the same route gets the same ceiling.
  */
@@ -111,6 +120,7 @@ internal fun requestBodyLimit(call: ApplicationCall): Long {
         method == HttpMethod.Put && ADR_SMALL_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
         method == HttpMethod.Post && path == "/api/v1/adrs" -> MAX_ADR_REQUEST_BODY_BYTES
         method == HttpMethod.Put && ADR_DOCUMENT_PATH.matches(path) -> MAX_ADR_REQUEST_BODY_BYTES
+        method == HttpMethod.Put && ADR_ENFORCEMENT_PATH.matches(path) -> MAX_ADR_REQUEST_BODY_BYTES
         else -> discussionBodyLimit(method, path) ?: MAX_REQUEST_BODY_BYTES
     }
 }

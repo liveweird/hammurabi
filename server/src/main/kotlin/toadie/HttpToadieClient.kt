@@ -1,5 +1,6 @@
 package ch.nokillswit.toadie
 
+import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.json.defaultMaxResponseNodes
 import ch.nokillswit.infra.json.jsonCeilingBreach
@@ -32,6 +33,13 @@ internal const val TOADIE_MAX_IN_FLIGHT = 2
 /** How long a call waits for one of the two in-flight slots before it is [ToadieFailure.BUSY] (nothing sent). */
 internal const val TOADIE_PERMIT_WAIT_MILLIS = 2_000L
 
+/**
+ * The most calls this process sends in any rolling minute (110 of Toadie's 120 a minute per integration key, which ALL our traffic
+ * shares: the gate and PUT previews, the proxies, the outbox, the resync). Over it a call is [ToadieFailure.RATE_LIMITED] with the seconds
+ * until a slot frees and NOTHING sent.
+ */
+internal const val TOADIE_MAX_CALLS_PER_MINUTE = 110
+
 /** The longest `Retry-After` the client reports: Toadie's header is untrusted input to whatever sleeps on it. */
 internal const val MAX_RETRY_AFTER_SECONDS = 3_600L
 
@@ -62,6 +70,7 @@ class HttpToadieClient internal constructor(
     private val apiKey: String,
     private val maxResponseBytes: Long,
     private val permitWaitMillis: Long,
+    private val callBudget: RollingWindowLimiter<Unit> = RollingWindowLimiter(TOADIE_MAX_CALLS_PER_MINUTE),
 ) : ToadieClient {
     constructor(http: HttpClient, baseUrl: String, apiKey: String) :
         this(http, baseUrl, apiKey, TOADIE_MAX_RESPONSE_BYTES, TOADIE_PERMIT_WAIT_MILLIS)
@@ -104,6 +113,8 @@ class HttpToadieClient internal constructor(
         query: List<Pair<String, String>> = emptyList(),
         body: String? = null,
     ): ToadieResult<T> = withBoundedPermit {
+        // Charged only for a call that is about to be sent (a busy or invalid one spends nothing).
+        callBudget.tryAcquire(Unit)?.let { return@withBoundedPermit ToadieResult.Failed(ToadieFailure.RATE_LIMITED, it) }
         catchingFailures(
             block = {
                 http.prepareRequest(apiBase + path) {

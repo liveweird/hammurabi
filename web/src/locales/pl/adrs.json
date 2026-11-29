@@ -220,7 +220,9 @@
       "SUCCESSOR_ACTIVATED": "Aktywowano i zastąpiono {{key}}",
       "SUCCESSOR_ACCEPTED": "Zaakceptowano jako zastępujący {{key}}",
       "SUCCESSOR_ACCEPTED_FOR": "Zaakceptowano następcę {{key}}",
-      "PREDECESSOR_ENDED": "{{key}}, który ten ADR miał zastąpić, ma teraz status „{{status}}”"
+      "PREDECESSOR_ENDED": "{{key}}, który ten ADR miał zastąpić, ma teraz status „{{status}}”",
+      "ENFORCEMENT_CHANGED": "Zmieniono zakres stosowania i egzekwowanie",
+      "SCOPE_AMENDED": "Poprawiono zakres obowiązującej decyzji"
     },
     "line": {
       "created": "{{key}} „{{name}}”",
@@ -263,7 +265,9 @@
     "detachGone": "Ten ADR nie ma już oczekującego następcy. Odśwież, aby zobaczyć aktualny stan.",
     "successorNotAccepted": "Tego ADR-a nie można jeszcze aktywować: osoba zatwierdzająca zastępowaną decyzję musi go najpierw zaakceptować. Poproś ją o otwarcie tamtego ADR-a i akceptację.",
     "acceptGone": "Ten następca już nie oczekuje. Odśwież, aby zobaczyć aktualny stan tego ADR-a.",
-    "acceptConflict": "Ten ADR jeszcze nie obowiązuje, więc nie można zaakceptować jego następcy. Odśwież, aby zobaczyć aktualny stan."
+    "acceptConflict": "Ten ADR jeszcze nie obowiązuje, więc nie można zaakceptować jego następcy. Odśwież, aby zobaczyć aktualny stan.",
+    "conformanceUnavailable": "Toadie jest teraz niedostępny, niczego nie zmieniono.",
+    "conformanceBusy": "Toadie jest zajęty, spróbuj ponownie za minutę."
   },
   "toast": {
     "created": "ADR zgłoszony",

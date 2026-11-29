@@ -4,6 +4,7 @@ import ch.nokillswit.audit.audit
 import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.ForbiddenException
 import ch.nokillswit.authz.NotFoundException
+import ch.nokillswit.authz.ServiceUnavailableException
 import ch.nokillswit.authz.TooManyRequestsException
 import ch.nokillswit.authz.UnauthorizedException
 import ch.nokillswit.infra.revision.REVISION_CONFLICT_PROBLEM_TYPE
@@ -262,6 +263,9 @@ fun Application.configureErrorHandling() {
         }
         exception<NotFoundException> { call, cause ->
             call.respondProblem(HttpStatusCode.NotFound, cause.message ?: "Resource not found")
+        }
+        exception<ServiceUnavailableException> { call, cause ->
+            call.respondProblem(HttpStatusCode.ServiceUnavailable, cause.message ?: "Service unavailable", type = cause.problemType)
         }
         exception<ConflictException> { call, cause ->
             call.respondProblem(HttpStatusCode.Conflict, cause.message ?: "Conflict", instance = cause.instance, type = cause.problemType)

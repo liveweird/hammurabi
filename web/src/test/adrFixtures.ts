@@ -39,6 +39,11 @@ export function adrFixture(overrides: Partial<AdrResponse> = {}): AdrResponse {
     canRaiseIssue: false,
     openIssueCount: 0,
     unansweredQuestionCount: 0,
+    scopeQuery: null,
+    enforcement: null,
+    overrides: [],
+    canEditEnforcement: true,
+    conformanceEnabled: false,
     ...overrides,
   };
 }

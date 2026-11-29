@@ -54,6 +54,10 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
     case "PREDECESSOR_ENDED":
       // Written on the successor when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one).
       return t("adrs.history.event.PREDECESSOR_ENDED", { key: p.key ?? DASH, status: statusName(p.status, t) });
+    case "ENFORCEMENT_CHANGED":
+    case "SCOPE_AMENDED":
+      // "Applies to" (1.4.0): the form that edits it arrives with the Applies to tab; until then the history names the fact only.
+      return t(`adrs.history.event.${event.type}`);
     case "COMMENTED":
     case "QUESTION_ASKED":
     case "QUESTION_ANSWERED":
@@ -112,6 +116,7 @@ export function adrEventLines(event: AdrEventResponse, t: TFunction): string[] {
     case "TAGS_CHANGED":
       return tagLines(p, t);
     case "TRANSITIONED":
+    case "SCOPE_AMENDED":
       return p.reason ? [t("adrs.history.line.reason", { reason: p.reason })] : [];
     default:
       return [];

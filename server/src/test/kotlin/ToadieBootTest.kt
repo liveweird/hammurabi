@@ -175,7 +175,8 @@ class ToadieBootTest {
         for ((key, bad) in listOf(
             "toadie.resyncIntervalSeconds" to "299", "toadie.resyncIntervalSeconds" to "604801",
             "toadie.resyncIntervalSeconds" to "six hours",
-            "toadie.outbox.intervalSeconds" to "0", "toadie.outbox.intervalSeconds" to "3601", "toadie.outbox.intervalSeconds" to "",
+            "toadie.outbox.intervalSeconds" to "0", "toadie.outbox.intervalSeconds" to "1", "toadie.outbox.intervalSeconds" to "14",
+            "toadie.outbox.intervalSeconds" to "3601", "toadie.outbox.intervalSeconds" to "",
             "toadie.enabled" to "yes", "toadie.outbox.enabled" to "1",
         )) {
             assertTrue(key in refusal(key to bad), "$key = '$bad' must be refused")
@@ -187,7 +188,8 @@ class ToadieBootTest {
         assertEquals(3600, edge.outboxIntervalSeconds)
         assertFalse(edge.outboxEnabled)
         assertEquals(604_800, read("toadie.resyncIntervalSeconds" to "604800").resyncIntervalSeconds)
-        assertEquals(1, read("toadie.outbox.intervalSeconds" to "1").outboxIntervalSeconds)
+        val floor = read("toadie.outbox.intervalSeconds" to "15").outboxIntervalSeconds
+        assertEquals(15, floor, "15 s is the floor: 20 rows must fit 80 calls a minute")
     }
 
     // --- the module, booted ---

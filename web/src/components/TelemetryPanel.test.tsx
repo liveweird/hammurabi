@@ -70,6 +70,37 @@ describe("TelemetryPanel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("lists the Outbound section only while the server reports a target, and prints its figures", async () => {
+    stubApi();
+    const first = renderPanel();
+    expect(await screen.findByRole("button", { name: "JVM" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Outbound" })).not.toBeInTheDocument();
+    first.unmount();
+
+    stubApi(currentFixture({ outbound: [{ target: "toadie", delivered: 4, failed: 1, rejected: 2, diverged: 3, registryFull: true, pending: 7 }] }));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole("button", { name: "Outbound" }));
+    const table = await screen.findByRole("table", { name: "Pushes to Toadie" });
+    const rowOf = (label: string) => within(table).getByText(label).closest("tr");
+    expect(rowOf("Waiting to be sent to Toadie")).toHaveTextContent("7");
+    expect(rowOf("Delivered")).toHaveTextContent("4");
+    expect(rowOf("Failed, will retry")).toHaveTextContent("1");
+    expect(rowOf("Refused for good")).toHaveTextContent("2");
+    expect(rowOf("Held by Toadie at another revision (needs an administrator)")).toHaveTextContent("3");
+    expect(screen.getByText("Toadie cannot take more rules")).toBeInTheDocument();
+  });
+
+  test("an outbound target with no count yet shows a dash for what is waiting", async () => {
+    stubApi(currentFixture({ outbound: [{ target: "toadie", delivered: 0, failed: 0, rejected: 0, diverged: 0, registryFull: false, pending: null }] }));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole("button", { name: "Outbound" }));
+    const table = await screen.findByRole("table", { name: "Pushes to Toadie" });
+    expect(within(table).getByText("Waiting to be sent to Toadie").closest("tr")).toHaveTextContent("—");
+    expect(screen.queryByText("Toadie cannot take more rules")).not.toBeInTheDocument();
+  });
+
   test("Memory prints each process's figures with the share of its limit, and TEXT badges from 80 % (High) and 90 % (Critical)", async () => {
     stubApi();
     renderPanel();

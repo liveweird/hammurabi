@@ -216,6 +216,6 @@ When a feature needs one of these, port the sibling's `web/` implementation and 
 ## Storage keys, Web Locks and telemetry (reference)
 
 - **localStorage:** `hammurabi.auth.*` (session), `hammurabi.viewSettings.*` (`useStoredState`), `hammurabi.lang`, `hammurabi.changelog`, `hammurabi.chunkReloadedAt` (the one-shot reload after a failed lazy chunk, `main.tsx`). **Web Lock:** `hammurabi.auth.refresh`. **CSS variables:** `--hammurabi-*`.
-- **Telemetry panel** (`components/Telemetry*.tsx`, `hooks/useTelemetryPanel.ts`, `utils/telemetry*.ts`): the memory, storage, requests and jvm groups only (`GET /api/v1/telemetry/history?group=`), and one process role, `app` (`utils/telemetryRole.ts`). Flow's sync and derive sections are gone.
+- **Telemetry panel** (`components/Telemetry*.tsx`, `hooks/useTelemetryPanel.ts`, `utils/telemetry*.ts`): the memory, storage, requests and jvm groups only (`GET /api/v1/telemetry/history?group=`), and one process role, `app` (`utils/telemetryRole.ts`). Flow's sync and derive sections are gone. A fifth accordion item, **Outbound** (`TelemetryOutboundSection.tsx`, figures only, no history group), is listed only while `current.outbound` is non-empty, i.e. while the Toadie integration is on: pending, delivered, failed and refused pushes of the latest interval.
 - **`components/TableDisclosure.tsx`** (Flow's `DailyTableDisclosure`) is the collapsible accessible-table twin of a chart; use it for every chart that carries data a screen-reader user needs.
 - The Polish user-facing noun for Users is "Użytkownicy/czki" (EN "Users").

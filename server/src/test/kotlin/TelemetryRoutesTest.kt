@@ -88,6 +88,7 @@ class TelemetryRoutesTest {
         assertEquals(0L, current.requests.total.count)
         assertNull(current.requests.total.p50Ms)
         assertTrue(current.requests.routes.isEmpty())
+        assertTrue(current.outbound.isEmpty(), "no integration, no outbound section")
 
         val buckets = mapOf("24h" to TELE_RAW_SECONDS, "7d" to 3600, "90d" to 21600)
         for (group in HistoryGroup.entries) {
@@ -251,6 +252,36 @@ class TelemetryRoutesTest {
         assertEquals(1L, top.serverErrors)
         assertEquals(0L, top.rateLimited, "an absent 429 row is zero")
         assertNull(requests.routes.last().p50Ms, "no p50 row, no p50")
+    }
+
+    @Test
+    fun `current lists the outbound targets - deltas of the live processes add up, the pending gauge is the largest`() = testApplication {
+        boot()
+        val first = store.seedProcess("web", lastSeen = now - 10_000)
+        val second = store.seedProcess("web", lastSeen = now - 10_000)
+        val gone = store.seedProcess("web", lastSeen = now - 2 * TELE_HOUR, startedAt = now - 3 * TELE_HOUR)
+        val m = TelemetryMetrics
+        store.put(
+            rawRow(first, latest, m.HEAP_USED, 1.0), rawRow(second, latest, m.HEAP_USED, 1.0),
+            rawRow(first, latest, m.OUTBOUND_DELIVERED, 4.0, "toadie"), rawRow(first, latest, m.OUTBOUND_FAILED, 1.0, "toadie"),
+            rawRow(first, latest, m.OUTBOUND_REJECTED, 0.0, "toadie"), rawRow(first, latest, m.OUTBOUND_PENDING, 7.0, "toadie"),
+            rawRow(first, latest, m.OUTBOUND_DIVERGED, 1.0, "toadie"), rawRow(first, latest, m.OUTBOUND_REGISTRY_FULL, 0.0, "toadie"),
+            rawRow(second, latest, m.OUTBOUND_DELIVERED, 2.0, "toadie"), rawRow(second, latest, m.OUTBOUND_FAILED, 0.0, "toadie"),
+            rawRow(second, latest, m.OUTBOUND_REJECTED, 3.0, "toadie"), rawRow(second, latest, m.OUTBOUND_PENDING, 9.0, "toadie"),
+            rawRow(second, latest, m.OUTBOUND_DIVERGED, 2.0, "toadie"), rawRow(second, latest, m.OUTBOUND_REGISTRY_FULL, 1.0, "toadie"),
+            // An older bucket of one process is not "now": only the newest bucket counts (as in `requests`).
+            rawRow(first, latest - 5 * TELE_MINUTE, m.OUTBOUND_DELIVERED, 500.0, "toadie"),
+            // A target that has not counted its rows yet, and a process that stopped (its figures are not "now").
+            rawRow(first, latest, m.OUTBOUND_DELIVERED, 0.0, "later"),
+            rawRow(gone, latest - 3 * TELE_HOUR, m.OUTBOUND_DELIVERED, 50.0, "toadie"),
+        )
+        val outbound = seededClient("telemetry-outbound", UserRole.ADMIN).current().outbound
+        assertEquals(listOf("later", "toadie"), outbound.map { it.target })
+        val toadie = outbound.single { it.target == "toadie" }
+        assertEquals(listOf(6L, 1L, 3L, 3L, 9L), listOf(toadie.delivered, toadie.failed, toadie.rejected, toadie.diverged, toadie.pending))
+        assertTrue(toadie.registryFull, "any live process saying the registry is full")
+        assertFalse(outbound.single { it.target == "later" }.registryFull)
+        assertNull(outbound.single { it.target == "later" }.pending)
     }
 
     @Test

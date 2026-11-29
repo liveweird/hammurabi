@@ -104,6 +104,7 @@ class AdrExpirySweep(
                 it[updatedAt] = stamp
             }
             events.record(id, null, adrExpiredEvent(expiresOn), stamp)
+            AdrRuleOutbox.announce(id, row[adrs.ruleActivatedAt], nowActiveWithScope = false, stamp = stamp)
             successors.recordPredecessorEnded(AdrRef(id, adrKey(row[adrs.number]), row[adrs.name], AdrStatus.EXPIRED), null, stamp)
             row[adrs.number] to expiresOn
         } ?: return false

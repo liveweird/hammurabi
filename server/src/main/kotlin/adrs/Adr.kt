@@ -222,6 +222,8 @@ data class AdrRecord(
     val enforcement: AdrEnforcement? = null,
     /** `overrides` (V23): empty by default. */
     val overrides: List<AdrOverride> = emptyList(),
+    /** `rule_activated_at` (V24): when the ADR was first ACTIVE with a scope (the rule is Toadie's from then on); null = never. */
+    val ruleActivatedAt: Long? = null,
 ) {
     /** The link to [supersedesId] was accepted by that predecessor's Approver (or ADMIN): an acceptance belongs to ONE link. */
     val supersedesAccepted: Boolean get() = supersedesId != null && supersedesAcceptedId == supersedesId

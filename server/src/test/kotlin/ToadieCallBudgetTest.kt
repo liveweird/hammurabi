@@ -52,7 +52,7 @@ class ToadieCallBudgetTest {
     }
 
     @Test
-    fun `over 110 calls in a minute the client answers RATE_LIMITED with the wait and sends nothing`() = runBlocking {
+    fun `over 110 calls in a minute the client answers LOCAL_LIMIT with the wait and sends nothing`() = runBlocking {
         FakeToadie().use { fake ->
             val http = buildGuardedToadieHttpClient(Origin("http", "127.0.0.1", fake.port), SelfManagedHosts.NONE, developmentMode = true)
             http.use {
@@ -62,8 +62,8 @@ class ToadieCallBudgetTest {
                 val client = HttpToadieClient(http, fake.baseUrl, "test-key", TOADIE_MAX_RESPONSE_BYTES, TOADIE_PERMIT_WAIT_MILLIS, budget)
                 repeat(3) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042")) }
                 now += 20_000
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 40), client.preview("MATCH (s) RETURN s", 0))
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 40), client.getRecords("ADR-0042", null, null, 1, 20))
+                assertEquals(ToadieResult.Failed(ToadieFailure.LOCAL_LIMIT, 40), client.preview("MATCH (s) RETURN s", 0))
+                assertEquals(ToadieResult.Failed(ToadieFailure.LOCAL_LIMIT, 40), client.getRecords("ADR-0042", null, null, 1, 20))
                 assertEquals(3, fake.requests.size, "the refused calls were never sent")
                 now += 40_000
                 assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042"))

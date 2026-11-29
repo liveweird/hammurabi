@@ -11,10 +11,11 @@ import ErrorAlert from "./ErrorAlert";
 import LoadingBlock from "./LoadingBlock";
 import TelemetryJvmSection from "./TelemetryJvmSection";
 import TelemetryMemorySection from "./TelemetryMemorySection";
+import TelemetryOutboundSection from "./TelemetryOutboundSection";
 import TelemetryRequestsSection from "./TelemetryRequestsSection";
 import TelemetryStorageSection from "./TelemetryStorageSection";
 
-const SECTION_IDS = ["memory", "storage", "requests", "jvm"] as const;
+const SECTION_IDS = ["memory", "storage", "requests", "jvm", "outbound"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 const RANGES = ["24h", "7d", "90d"] as const;
 
@@ -26,6 +27,7 @@ const VIEWS: Record<SectionId, ComponentType<{ current: TelemetryCurrent; range:
   storage: TelemetryStorageSection,
   requests: TelemetryRequestsSection,
   jvm: TelemetryJvmSection,
+  outbound: TelemetryOutboundSection,
 };
 
 const isRange = isOneOf(RANGES);
@@ -34,7 +36,8 @@ const isSectionList = (value: unknown): value is SectionId[] =>
 
 /**
  * The telemetry panel (ADMIN only, the shell's right-hand aside): the latest sample of Hammurabi's own process in
- * four accordion sections - memory, storage, requests, JVM - each with its 24 h / 7 d / 90 d trend. The range and the
+ * four accordion sections - memory, storage, requests, JVM - each with its 24 h / 7 d / 90 d trend, and a fifth, outbound pushes,
+ * only while an integration is on (figures only). The range and the
  * expanded sections are remembered on this device. The component is mounted only while the panel is open, so the one-minute
  * refresh of `current` stops with it, and a section's history is only requested while it is expanded.
  */
@@ -106,7 +109,7 @@ export default function TelemetryPanel({ onClose }: { onClose: () => void }) {
                 setOpened((previous) => new Set([...previous, ...(value as SectionId[])]));
               }}
             >
-              {SECTION_IDS.map((id) => {
+              {SECTION_IDS.filter((id) => id !== "outbound" || data.outbound.length > 0).map((id) => {
                 const View = VIEWS[id];
                 return (
                   <Accordion.Item key={id} value={id}>

@@ -141,7 +141,7 @@ object RateLimits {
      * `GET /api/v1/adrs/{id}/conformance` and `.../conformance/records` (1.4.0): the reads that proxy Toadie's summary and records, ONE
      * bucket per SIGNED-IN USER, 60/min in every mode. The panel reads a summary (cached 60 s per ADR) and pages the records a few times
      * a minute; the bound is for a runaway client, since a call that misses the cache spends the integration key's 120 a minute shared
-     * by every user (the process cap of 110, of which 80 interactive, is `toadie/HttpToadieClient.kt`'s; [TOADIE_READ] bounds the misses).
+     * by every user (the process cap of 110, each priority at most 80, is `toadie/HttpToadieClient.kt`'s; [TOADIE_READ] bounds the misses).
      * It rides INSIDE `authenticate {}`
      * and before the id is looked up. Exhausted it is a plain `429` (Toadie's own limits are the typed `toadie-busy`).
      */

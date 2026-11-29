@@ -45,9 +45,17 @@ sealed interface ConformanceAnswer<out T> {
 
 /** Why the conformance service gave no answer: the codes of the client's `ToadieFailure`, one for one (the adapter maps by name). */
 enum class ConformanceFailure {
-    DISABLED, UNREACHABLE, TIMEOUT, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, RATE_LIMITED, SERVER_ERROR, BLOCKED,
-    MALFORMED_RESPONSE, BUSY,
+    DISABLED, UNREACHABLE, TIMEOUT, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, RATE_LIMITED, LOCAL_LIMIT, REGISTRY_FULL,
+    SERVER_ERROR, BLOCKED, MALFORMED_RESPONSE, BUSY,
+
+    /** Ours alone (no `ToadieFailure` twin): Toadie answered `404` for a rule this deployment DELIVERED, so it no longer holds it. */
+    RULE_LOST,
 }
+
+/** The call left the process (a busy slot, our own cap, a disabled integration and the guard's refusal did not). */
+internal val ConformanceFailure.sent: Boolean
+    get() = this != ConformanceFailure.BUSY && this != ConformanceFailure.LOCAL_LIMIT && this != ConformanceFailure.DISABLED &&
+        this != ConformanceFailure.BLOCKED
 
 /** One finding of Toadie's query check, reduced to a code and a position: its message text is never kept. */
 data class ScopeDiagnostic(val code: String, val line: Int?, val column: Int?)
@@ -89,7 +97,9 @@ private fun ConformanceFailure.unavailableDetail(): String = when (this) {
     ConformanceFailure.SERVER_ERROR -> "The conformance service is failing"
     ConformanceFailure.BLOCKED -> "The outbound policy of this deployment refused the call to the conformance service"
     ConformanceFailure.MALFORMED_RESPONSE -> "The conformance service answered with something unexpected"
-    ConformanceFailure.RATE_LIMITED, ConformanceFailure.BUSY -> "The conformance service is busy"
+    ConformanceFailure.RATE_LIMITED, ConformanceFailure.LOCAL_LIMIT, ConformanceFailure.BUSY -> "The conformance service is busy"
+    ConformanceFailure.REGISTRY_FULL -> "The conformance service cannot take more rules; an administrator has to make room there"
+    ConformanceFailure.RULE_LOST -> "The conformance service no longer holds this rule; it will be sent again"
 }
 
 /** The typed 503 of a failure that left no verdict (also what a disabled deployment answers). */
@@ -122,7 +132,7 @@ internal fun ScopeCheck.requireClean() {
  * ([ProblemTypes.TOADIE_BUSY]) with `Retry-After` (Toadie's value, else 60 s / 5 s; at most 120 s), every other failure the typed `503`.
  */
 internal fun unavailableRefusal(failure: ConformanceFailure, retryAfterSeconds: Long?): RuntimeException = when (failure) {
-    ConformanceFailure.RATE_LIMITED -> busy(retryAfterSeconds ?: DEFAULT_RATE_LIMIT_RETRY_SECONDS)
+    ConformanceFailure.RATE_LIMITED, ConformanceFailure.LOCAL_LIMIT -> busy(retryAfterSeconds ?: DEFAULT_RATE_LIMIT_RETRY_SECONDS)
     ConformanceFailure.BUSY -> busy(retryAfterSeconds ?: DEFAULT_BUSY_RETRY_SECONDS)
     else -> conformanceUnavailable(failure)
 }

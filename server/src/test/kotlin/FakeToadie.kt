@@ -81,6 +81,12 @@ class FakeToadie : AutoCloseable {
 
     @Volatile var rawBody: String? = null
 
+    /** The fixture the records endpoint answers with (`records-page-manual.json` for a MANUAL row). */
+    @Volatile var recordsFixture: String = "records-page.json"
+
+    /** The JSON body (`application/problem+json`) of a forced [status] answer, instead of the padding of [statusBodyBytes]. */
+    @Volatile var statusJson: String? = null
+
     private val inFlight = AtomicInteger()
     private val highWater = AtomicInteger()
     val maxInFlight: Int get() = highWater.get()
@@ -91,7 +97,7 @@ class FakeToadie : AutoCloseable {
                 post("/integration/conformance/v1/scope/preview") { handle(call, "preview-response.json") }
                 put("/integration/conformance/v1/rules/{key}") { handle(call, "rule-response.json") }
                 get("/integration/conformance/v1/rules/{key}/summary") { handle(call, "summary.json") }
-                get("/integration/conformance/v1/rules/{key}/records") { handle(call, "records-page.json") }
+                get("/integration/conformance/v1/rules/{key}/records") { handle(call, recordsFixture) }
             }
         }.also { it.start(wait = false) }
 
@@ -120,6 +126,9 @@ class FakeToadie : AutoCloseable {
             location?.let { call.response.header(HttpHeaders.Location, it) }
             val forced = status
             when {
+                forced != null && statusJson != null -> call.respondText(
+                    statusJson.orEmpty(), ContentType.parse("application/problem+json"), HttpStatusCode.fromValue(forced),
+                )
                 forced != null -> call.respondText("x".repeat(statusBodyBytes), status = HttpStatusCode.fromValue(forced))
                 stallBody -> call.respondBytesWriter(
                     ContentType.Application.Json, HttpStatusCode.OK, contentLength = STALL_DECLARED_BYTES,

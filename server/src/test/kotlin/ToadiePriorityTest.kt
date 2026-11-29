@@ -4,6 +4,7 @@ import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.infra.outbound.Origin
 import ch.nokillswit.infra.outbound.SelfManagedHosts
 import ch.nokillswit.toadie.HttpToadieClient
+import ch.nokillswit.toadie.TOADIE_CALLS_PER_PRIORITY_PER_MINUTE
 import ch.nokillswit.toadie.TOADIE_MAX_CALLS_PER_MINUTE
 import ch.nokillswit.toadie.TOADIE_MAX_RESPONSE_BYTES
 import ch.nokillswit.toadie.ToadieFailure
@@ -21,17 +22,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * The client's reserve for background work (`ToadiePriority`): a person's call may use at most 80 of the 110 calls a minute and ONE of the
- * two slots; the outbox and the resync may use all of them. A burst of people can never starve the push of a rule.
+ * The client's reserve for each priority (`ToadiePriority`), in both directions: of the 110 calls a minute each priority may use at most
+ * 80 of its own kind, so each keeps 30 whatever the other does; a person holds one of the two slots at a time, the outbox may use both.
  */
 class ToadiePriorityTest {
     private fun client(fake: FakeToadie, permitWaitMillis: Long = 150): Pair<HttpToadieClient, AutoCloseable> {
         val now = { 1_000_000L }
         val http = buildGuardedToadieHttpClient(Origin("http", "127.0.0.1", fake.port), SelfManagedHosts.NONE, developmentMode = true)
         val budget = RollingWindowLimiter<Unit>(TOADIE_MAX_CALLS_PER_MINUTE, 60_000, now)
-        val client = HttpToadieClient(http, fake.baseUrl, "test-key", TOADIE_MAX_RESPONSE_BYTES, permitWaitMillis, budget)
+        val perPriority = RollingWindowLimiter<ToadiePriority>(TOADIE_CALLS_PER_PRIORITY_PER_MINUTE, 60_000, now)
+        val client = HttpToadieClient(http, fake.baseUrl, "test-key", TOADIE_MAX_RESPONSE_BYTES, permitWaitMillis, budget, perPriority)
         return client to AutoCloseable { http.close() }
     }
+
+    private val capped = ToadieResult.Failed(ToadieFailure.LOCAL_LIMIT, 60)
 
     @Test
     fun `a person's calls stop at 80 of the 110 a minute and the other 30 stay for the outbox`() = runBlocking<Unit> {
@@ -39,29 +43,47 @@ class ToadiePriorityTest {
             val (client, closer) = client(fake)
             closer.use {
                 repeat(80) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042"), "interactive call ${it + 1}") }
-                val refused = client.getSummary("ADR-0042")
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 60), refused, "the 81st interactive call, with the wait")
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 60), client.preview("q", 0))
+                assertEquals(capped, client.getSummary("ADR-0042"), "the 81st interactive call, with the wait")
+                assertEquals(capped, client.preview("q", 0))
                 assertEquals(80, fake.requests.size, "the refused ones were never sent")
                 // Background work still has its 30, and then the whole 110 is the ceiling for everybody.
                 repeat(30) {
                     assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042", ToadiePriority.BACKGROUND), "background call ${it + 1}")
                 }
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 60), client.getSummary("ADR-0042", ToadiePriority.BACKGROUND))
+                assertEquals(capped, client.getSummary("ADR-0042", ToadiePriority.BACKGROUND))
                 assertEquals(110, fake.requests.size)
             }
         }
     }
 
     @Test
-    fun `background calls using the minute leave a person only what is left under 80`() = runBlocking<Unit> {
+    fun `a full-speed drain of the outbox leaves a person their 30 - the reserve works in both directions`() = runBlocking<Unit> {
         FakeToadie().use { fake ->
             val (client, closer) = client(fake)
             closer.use {
-                repeat(75) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042", ToadiePriority.BACKGROUND)) }
-                repeat(5) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042")) }
-                assertEquals(ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 60), client.getSummary("ADR-0042"))
-                assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042", ToadiePriority.BACKGROUND), "the outbox is not held to 80")
+                // The outbox drains as fast as it can: it stops at its own 80, however many rows are due.
+                repeat(80) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042", ToadiePriority.BACKGROUND), "drain ${it + 1}") }
+                assertEquals(capped, client.getSummary("ADR-0042", ToadiePriority.BACKGROUND), "the drain is held to 80")
+                // A person is admitted all the same, 30 times, and then the shared 110 is spent.
+                repeat(30) { assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042"), "interactive call ${it + 1} during the drain") }
+                assertEquals(capped, client.getSummary("ADR-0042"))
+                assertEquals(110, fake.requests.size)
+            }
+        }
+    }
+
+    @Test
+    fun `a refused call spends nothing of either budget`() = runBlocking<Unit> {
+        FakeToadie().use { fake ->
+            val (client, closer) = client(fake)
+            closer.use {
+                repeat(80) { client.getSummary("ADR-0042") }
+                repeat(5) { assertEquals(capped, client.getSummary("ADR-0042")) }
+                // The five refusals took nothing from the shared minute: background still has its full 30 left of the 110.
+                repeat(30) {
+                    assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0042", ToadiePriority.BACKGROUND), "background ${it + 1}")
+                }
+                assertEquals(110, fake.requests.size)
             }
         }
     }

@@ -1,5 +1,7 @@
 package ch.nokillswit.adrs
 
+import ch.nokillswit.infra.validation.isValidEntityBlueprint
+import ch.nokillswit.infra.validation.isValidEntityIdentifier
 import ch.nokillswit.infra.validation.requireNoDuplicates
 import ch.nokillswit.infra.validation.sanitizeMultiLine
 import ch.nokillswit.infra.validation.sanitizeSingleLine
@@ -17,7 +19,6 @@ const val MAX_SCOPE_QUERY_LENGTH = 2000
 const val MAX_ENFORCEMENT_OVERRIDES = 200
 const val MAX_OVERRIDE_INSTRUCTIONS_TOTAL = 20_000
 const val MAX_INSTRUCTIONS_LENGTH = 4000
-const val MAX_ENTITY_PART_LENGTH = 200
 const val MAX_AMENDMENT_REASON_LENGTH = 500
 
 private const val MIN_FRESHNESS_DAYS = 1
@@ -157,18 +158,17 @@ private fun normalizedEnforcement(raw: AdrEnforcement): AdrEnforcement {
 
 private fun normalizedOverride(raw: AdrOverride): AdrOverride {
     val entity = AdrEntityRef(
-        entityPart(raw.entity.blueprint, "entity.blueprint"),
-        entityPart(raw.entity.identifier, "entity.identifier"),
+        entityPart(raw.entity.blueprint, "entity.blueprint", ::isValidEntityBlueprint),
+        entityPart(raw.entity.identifier, "entity.identifier", ::isValidEntityIdentifier),
     )
     val (automated, manual) = normalizedModeBody(raw.mode, raw.automated, raw.manual, "override")
     return AdrOverride(entity, raw.mode, automated, manual)
 }
 
-private fun entityPart(raw: String, field: String): String {
+/** One name of an entity: a sanitised single line that fits Toadie's grammar ([isValidEntityBlueprint], [isValidEntityIdentifier]). */
+private fun entityPart(raw: String, field: String, valid: (String) -> Boolean): String {
     val part = sanitizeSingleLine(raw, field)
-    if (part.isEmpty() || part.length > MAX_ENTITY_PART_LENGTH) {
-        throw BadRequestException("$field must be 1-$MAX_ENTITY_PART_LENGTH characters")
-    }
+    if (!valid(part)) throw BadRequestException("$field is not a name Toadie accepts: see the pattern in the API description")
     return part
 }
 

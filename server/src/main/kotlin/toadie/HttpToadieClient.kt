@@ -26,6 +26,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.readByteArray
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** At most this many calls are in flight at once (the contract's bounded concurrency; Toadie holds four query permits in all). */
 internal const val TOADIE_MAX_IN_FLIGHT = 2
@@ -33,16 +35,19 @@ internal const val TOADIE_MAX_IN_FLIGHT = 2
 /** At most this many of the two slots may hold an [ToadiePriority.INTERACTIVE] call at a time: the other stays for background work. */
 internal const val TOADIE_INTERACTIVE_SLOTS = 1
 
-/** An [ToadiePriority.INTERACTIVE] call is admitted only while fewer than this many calls (any kind) are in the minute: 30 stay free. */
-internal const val TOADIE_INTERACTIVE_CALLS_PER_MINUTE = 80
+/**
+ * Each [ToadiePriority] is admitted only while fewer than this many calls OF ITS OWN KIND are in the rolling minute, within the shared
+ * [TOADIE_MAX_CALLS_PER_MINUTE]: so each is guaranteed 110 - 80 = 30 whatever the other does.
+ */
+internal const val TOADIE_CALLS_PER_PRIORITY_PER_MINUTE = 80
 
 /** How long a call waits for one of the two in-flight slots before it is [ToadieFailure.BUSY] (nothing sent). */
 internal const val TOADIE_PERMIT_WAIT_MILLIS = 2_000L
 
 /**
  * The most calls this process sends in any rolling minute (110 of Toadie's 120 a minute per integration key, which ALL our traffic
- * shares: the gate and PUT previews, the proxies, the outbox, the resync). Over it a call is [ToadieFailure.RATE_LIMITED] with the seconds
- * until a slot frees and NOTHING sent.
+ * shares: the gate and PUT previews, the proxies, the outbox, the resync). Over it (or over a priority's 80) a call is
+ * [ToadieFailure.LOCAL_LIMIT] with the seconds until a slot frees and NOTHING sent.
  */
 internal const val TOADIE_MAX_CALLS_PER_MINUTE = 110
 
@@ -56,6 +61,13 @@ private const val CONTRACT_PATH = "/integration/conformance/v1"
 private val RULE_KEY = Regex("ADR-\\d{4,}")
 private const val REQUEST_TIMEOUT = 408
 private const val TOO_MANY_REQUESTS = 429
+private const val BAD_REQUEST = 400
+
+/** The additive problem type Toadie answers a push with while its rule mirror is full. */
+internal const val REGISTRY_FULL_PROBLEM = "urn:toadie:conformance-registry-full"
+
+/** A `400`'s problem body is read only up to this much. */
+internal const val MAX_PROBLEM_BYTES = 8L * 1024
 private val SUCCESS = 200..299
 
 /**
@@ -65,7 +77,8 @@ private val SUCCESS = 200..299
  * **It never throws** (cancellation aside, [catchingFailures]): every outcome is a [ToadieResult], a failure a bare [ToadieFailure]
  * code. Nothing of the request or the answer is logged here: the body carries the scope query and the instructions, a problem body can
  * echo them, and the URL is never printed. The answer is read through `prepareRequest {}.execute {}` so the connection is released
- * when the block returns even if the body was never read (a failing status reads none), and at most [maxResponseBytes] of a body are read.
+ * when the block returns even if the body was never read (a failing status reads none, but for a `400`, whose first 8 KiB may name the
+ * registry-full problem), and at most [maxResponseBytes] of a body are read.
  * At most [TOADIE_MAX_IN_FLIGHT] calls run at once; the rest wait up to [permitWaitMillis] for a slot and are then [ToadieFailure.BUSY].
  * A body is also scanned for its structural size and depth before it is decoded (`jsonCeilingBreach`): a breach is
  * [ToadieFailure.MALFORMED_RESPONSE].
@@ -77,6 +90,7 @@ class HttpToadieClient internal constructor(
     private val maxResponseBytes: Long,
     private val permitWaitMillis: Long,
     private val callBudget: RollingWindowLimiter<Unit> = RollingWindowLimiter(TOADIE_MAX_CALLS_PER_MINUTE),
+    private val priorityBudget: RollingWindowLimiter<ToadiePriority> = RollingWindowLimiter(TOADIE_CALLS_PER_PRIORITY_PER_MINUTE),
 ) : ToadieClient {
     constructor(http: HttpClient, baseUrl: String, apiKey: String) :
         this(http, baseUrl, apiKey, TOADIE_MAX_RESPONSE_BYTES, TOADIE_PERMIT_WAIT_MILLIS)
@@ -128,9 +142,13 @@ class HttpToadieClient internal constructor(
         query: List<Pair<String, String>> = emptyList(),
         body: String? = null,
     ): ToadieResult<T> = withBoundedPermit(priority) {
-        // Charged only for a call that is about to be sent (a busy or invalid one spends nothing); an interactive call sees only its 80.
-        val ceiling = if (priority == ToadiePriority.INTERACTIVE) TOADIE_INTERACTIVE_CALLS_PER_MINUTE else TOADIE_MAX_CALLS_PER_MINUTE
-        callBudget.tryAcquire(Unit, ceiling)?.let { return@withBoundedPermit ToadieResult.Failed(ToadieFailure.RATE_LIMITED, it) }
+        // Charged only for a call that is about to be sent (a busy or invalid one spends nothing): the whole 110 first, then the
+        // priority's own 80 (a call the second refuses gives the first back).
+        callBudget.tryAcquire(Unit)?.let { return@withBoundedPermit ToadieResult.Failed(ToadieFailure.LOCAL_LIMIT, it) }
+        priorityBudget.tryAcquire(priority)?.let {
+            callBudget.undo(Unit)
+            return@withBoundedPermit ToadieResult.Failed(ToadieFailure.LOCAL_LIMIT, it)
+        }
         catchingFailures(
             block = {
                 http.prepareRequest(apiBase + path) {
@@ -184,7 +202,8 @@ class HttpToadieClient internal constructor(
     private suspend fun <T> answer(response: HttpResponse, serializer: KSerializer<T>): ToadieResult<T> {
         val status = response.status.value
         if (status !in SUCCESS) {
-            return ToadieResult.Failed(failureFor(status), if (status == TOO_MANY_REQUESTS) retryAfter(response) else null)
+            val failure = if (status == BAD_REQUEST && isRegistryFull(response)) ToadieFailure.REGISTRY_FULL else failureFor(status)
+            return ToadieResult.Failed(failure, if (status == TOO_MANY_REQUESTS) retryAfter(response) else null)
         }
         val bytes = response.bodyAsChannel().readRemaining(maxResponseBytes + 1).readByteArray()
         if (bytes.size > maxResponseBytes || jsonCeilingBreach(bytes, defaultMaxResponseNodes(maxResponseBytes)) != null) {
@@ -196,6 +215,21 @@ class HttpToadieClient internal constructor(
             ToadieResult.Failed(ToadieFailure.MALFORMED_RESPONSE)
         }
     }
+
+    /**
+     * The ONE failing status whose body is read: a `400` may carry Toadie's typed problem `urn:toadie:conformance-registry-full` (its rule
+     * mirror is full, which is deployment-wide). At most [MAX_PROBLEM_BYTES] are read, the JSON ceiling applies, and anything else (no
+     * body, too much, not JSON, another `type`) is a plain `400`: Toadie's text is never kept, only whether `type` is that URN.
+     */
+    private suspend fun isRegistryFull(response: HttpResponse): Boolean = catchingFailures(
+        block = {
+            val bytes = response.bodyAsChannel().readRemaining(MAX_PROBLEM_BYTES + 1).readByteArray()
+            bytes.size <= MAX_PROBLEM_BYTES && jsonCeilingBreach(bytes, defaultMaxResponseNodes(MAX_PROBLEM_BYTES)) == null &&
+                (ToadieJson.parseToJsonElement(bytes.decodeToString()) as? JsonObject)
+                    ?.get("type")?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content == REGISTRY_FULL_PROBLEM
+        },
+        onFailure = { false },
+    )
 
     private fun retryAfter(response: HttpResponse): Long? =
         response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }

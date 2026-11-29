@@ -16,6 +16,8 @@ data class TelemetryCurrent(
     /** The newest storage measurement; null until the cluster section has taken one. */
     val storage: TelemetryStorage?,
     val requests: TelemetryRequests,
+    /** What the outbound pushers (the Toadie outbox) did over the latest interval; empty while no integration is on. */
+    val outbound: List<TelemetryOutboundTarget>,
 )
 
 /** One sampling process (a JVM run) with its latest raw sample. */
@@ -89,6 +91,24 @@ data class TelemetryRequests(
     val total: TelemetryRouteStats,
     /** The busiest routes of the interval, by count, at most 15. */
     val routes: List<TelemetryRouteStats>,
+)
+
+/**
+ * One outbound target (the label, `toadie`): the pushes it delivered, will retry (`failed`) and was refused for good (`rejected`) over the
+ * newest sample interval, added up over the live processes, and the rows [pending] (the largest figure any live process counted; null
+ * until one did).
+ */
+@Serializable
+data class TelemetryOutboundTarget(
+    val target: String,
+    val delivered: Long,
+    val failed: Long,
+    val rejected: Long,
+    /** Pushes answered with a revision or key that is not ours (Toadie was restored, or holds another history): needs an operator. */
+    val diverged: Long,
+    /** Toadie says its rule registry is full (a state, true while any live process last saw it). */
+    val registryFull: Boolean,
+    val pending: Long?,
 )
 
 @Serializable

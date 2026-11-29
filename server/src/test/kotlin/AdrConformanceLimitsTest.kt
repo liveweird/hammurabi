@@ -235,7 +235,7 @@ class AdrConformanceLimitsTest {
     }
 
     @Test
-    fun `the reads audit nothing, and a preview only by who and how many`() = testApplication {
+    fun `the reads audit nothing, and a preview that was sent only by who and its outcome`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)
             val adr = adrCast().scoped()
@@ -245,7 +245,9 @@ class AdrConformanceLimitsTest {
                 client.get("$CF_ADRS/${adr.id}/conformance/records")
                 fake.status = 500
                 client.previewScope()
-                assertEquals(emptyList(), capture.events.map { it.message })
+                val lines = capture.events.filter { it.message == "adr.scope_previewed" }
+                assertEquals(listOf("adr.scope_previewed"), capture.events.map { it.message }, "the two reads audit nothing")
+                assertTrue(lines.single().hasKeyValue("outcome", "SERVER_ERROR"), lines.single().keyValuePairs.toString())
             }
         }
     }

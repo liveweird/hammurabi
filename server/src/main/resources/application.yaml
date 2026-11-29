@@ -71,6 +71,8 @@ ktor:
       - ch.nokillswit.notifications.NotificationRoutesKt.configureNotificationRoutes
       - ch.nokillswit.notifications.NotificationPreferenceRoutesKt.configureNotificationPreferenceRoutes
       - ch.nokillswit.notifications.NotificationSweepKt.configureNotificationSweep
+      # The Toadie outbox sweep and resync (1.4.0, `.claude/docs/adr-model.md` "Applies to and enforcement" > "Delivery"): pushes the rules owed to Toadie.
+      - ch.nokillswit.toadie.ToadieSweepKt.configureToadieSweep
       - ch.nokillswit.auth.AuthRoutesKt.configureAuthRoutes
       - ch.nokillswit.auth.PasswordResetRoutesKt.configurePasswordResetRoutes
       # The telemetry read API (ADMIN, `.claude/docs/observability.md` "Telemetry"): reads what the sampler wrote.
@@ -261,7 +263,7 @@ toadie:
   allowedCidrs: "$TOADIE_ALLOWED_CIDRS:"
   # The full resync (every ACTIVE-or-ended rule with a scope is pushed again; 300..604800 seconds, 6 hours by default).
   resyncIntervalSeconds: "$TOADIE_RESYNC_INTERVAL_SECONDS:21600"
-  # The delivery outbox sweep (validated on every boot, enabled or not): how often it looks for due pushes, 1..3600 seconds.
+  # The delivery outbox sweep (validated on every boot, enabled or not): how often it looks for due pushes, 15..3600 seconds (20 rows a tick must fit the 80 calls a minute the background priority may use).
   outbox:
     enabled: "$TOADIE_OUTBOX_ENABLED:true"
     intervalSeconds: "$TOADIE_OUTBOX_INTERVAL_SECONDS:15"

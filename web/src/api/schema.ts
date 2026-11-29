@@ -959,7 +959,7 @@ export interface paths {
          *     needs `automated` {`checkId` `^[a-z0-9][a-z0-9._-]{0,63}$`, `freshnessDays` 1 to 365} and no `manual`; `MANUAL` needs `manual`
          *     {`cadenceDays` 7 to 730, `instructions` 1 to 4000 characters, not blank} and no `automated`; `complyBy` an optional `YYYY-MM-DD`);
          *     at most 200 `overrides`, each `{entity: {blueprint, identifier}, mode, automated | manual}` with the same per-mode rules, an entity
-         *     once (case-insensitively), blueprint and identifier single lines of 1 to 200 characters, the instructions of all overrides together
+         *     once (case-insensitively), blueprint (1-100) and identifier (1-200 UTF-16 code units) in Toadie's grammar (the `pattern`s of `AdrEntityRef`; never `.` or `..`), the instructions of all overrides together
          *     at most 20,000 characters. A blank `scopeQuery` is `400` (send null to clear it).
          *
          *     Who: the same coarse guard as the document PUT (Driver, Contributor, Approver or `ADMIN`, else `403` before the header and the body
@@ -1884,7 +1884,9 @@ export interface components {
             complyBy?: string | null;
         };
         AdrEntityRef: {
+            /** @description ASCII letters and digits and `@ _ . : / = -`, as Toadie's rule mirror takes them. */
             blueprint: string;
+            /** @description Any Unicode letter, the ASCII digits `0-9` and `@ _ . + : \ / = ' -` (the backslash is one literal `\`); never exactly `.` or `..`. Lengths count UTF-16 code units, so a letter outside the BMP counts as 2. */
             identifier: string;
         };
         /** @description A per-asset change of the enforcement mode (a legacy service reviewed by hand under an otherwise automated rule). */
@@ -2412,6 +2414,7 @@ export interface components {
             checkedAt: number;
             /** @description An http(s) address of the evidence; null when there is none or Toadie sent any other scheme. */
             evidenceUrl?: string | null;
+            /** @description The runner's client name, or the attesting person's display name. */
             reporter?: string | null;
         };
         ConformanceRecord: {
@@ -2421,17 +2424,17 @@ export interface components {
             mode: "AUTOMATED" | "MANUAL";
             /**
              * Format: int64
-             * @description When the record entered its current status (epoch milliseconds).
+             * @description When the entity entered the rule's scope (epoch milliseconds); a re-entry starts a new record.
              */
             enteredAt: number;
             /** @description Null before any result. */
             latest: components["schemas"]["ConformanceLatest"] | null;
             /**
              * Format: int64
-             * @description Until when the latest automated result counts as fresh (epoch milliseconds).
+             * @description Until when the latest result counts as fresh (epoch milliseconds); set only on AUTOMATED rows, null on MANUAL ones.
              */
             freshUntil: number | null;
-            /** @description `YYYY-MM-DD`: when a manual check is due. */
+            /** @description `YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones. */
             dueOn: string | null;
             /** @description Opaque here: Toadie's waiver, carried and never interpreted. Null = none. */
             waiver: {
@@ -2718,6 +2721,8 @@ export interface components {
             /** @description The newest storage measurement; null until the cluster section has taken one. */
             storage: components["schemas"]["TelemetryStorage"] | null;
             requests: components["schemas"]["TelemetryRequests"];
+            /** @description What the outbound pushers (the Toadie outbox) did over the latest sample interval; empty while no integration is on. */
+            outbound: components["schemas"]["TelemetryOutboundTarget"][];
         };
         /** @description One sampling process (a JVM run) with its latest raw sample. */
         TelemetryProcess: {
@@ -2859,6 +2864,38 @@ export interface components {
             measuredAt: number | null;
             total: components["schemas"]["TelemetryRouteStats"];
             routes: components["schemas"]["TelemetryRouteStats"][];
+        };
+        /** @description One outbound target (`toadie`) over the latest sample interval, added up over the live processes. */
+        TelemetryOutboundTarget: {
+            /** @description The target label: `toadie`. */
+            target: string;
+            /**
+             * Format: int64
+             * @description Pushes Toadie acknowledged (applied or not).
+             */
+            delivered: number;
+            /**
+             * Format: int64
+             * @description Pushes that failed and will be retried.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Pushes refused for good: a 400 or 404 from Toadie, or a row that cannot be sent.
+             */
+            rejected: number;
+            /**
+             * Format: int64
+             * @description Pushes Toadie answered with a revision or a key that is not ours (it was restored, or holds another history): they wait at the cap and need an operator.
+             */
+            diverged: number;
+            /** @description Toadie says its rule registry is full. */
+            registryFull: boolean;
+            /**
+             * Format: int64
+             * @description Rules still owed (the largest figure a live process counted); null until one did.
+             */
+            pending: number | null;
         };
         /** @description One route (or `*`, every `/api/` route except the telemetry's own and the probes) over the latest sample interval. */
         TelemetryRouteStats: {

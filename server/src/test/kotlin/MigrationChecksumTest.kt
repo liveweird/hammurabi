@@ -43,6 +43,7 @@ class MigrationChecksumTest {
         "V21__create_notification_email_budget.sql" to -121870227,
         "V22__add_discussion_revision.sql" to -2131683620,
         "V23__add_adr_applies_to.sql" to -403578724,
+        "V24__create_toadie_outbox.sql" to -1530526154,
     )
 
     @Test

@@ -27,7 +27,8 @@
     "memory": "Memory",
     "storage": "Storage",
     "requests": "Requests",
-    "jvm": "JVM"
+    "jvm": "JVM",
+    "outbound": "Outbound"
   },
   "memory": {
     "tableAria": "Memory of {{process}}",
@@ -104,6 +105,22 @@
     "poolPending": "Pool waiting (peak)",
     "shareOfLimit": "Share of the limit (mean)",
     "shareOfLimitPeak": "Share of the limit (peak)"
+  },
+  "outbound": {
+    "window": "Pushes to other services. Counts: the last {{minutes}} min; waiting: what is still owed.",
+    "tableAria": "Pushes to {{target}}",
+    "target": {
+      "toadie": "Toadie"
+    },
+    "pending": "Waiting to be sent to {{target}}",
+    "delivered": "Delivered",
+    "failed": "Failed, will retry",
+    "rejected": "Refused for good",
+    "diverged": "Held by Toadie at another revision (needs an administrator)",
+    "registryFull": {
+      "title": "{{target}} cannot take more rules",
+      "message": "{{target}} says its rule registry is full: new and changed rules wait until room is made there."
+    }
   },
   "crash": {
     "title": "The telemetry panel stopped working",

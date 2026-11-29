@@ -243,9 +243,11 @@ class AdrEnforcementTest {
                 scopeQuery = wide.repeat(2000),
                 enforcement = manualEnforcement(instructions = wide.repeat(4000)),
                 overrides = List(200) {
+                    // The names of an asset are Toadie's grammar: the longest identifier is 199 three-byte LETTERS and a digit, the
+                    // longest blueprint ASCII only.
                     manualOverride(
-                        wide.repeat(199) + (it % 10),
-                        blueprint = wide.repeat(198) + (it / 10 % 10) + (it / 100),
+                        "あ".repeat(199) + (it % 10),
+                        blueprint = "b".repeat(98) + (it / 10 % 10) + (it / 100),
                         instructions = wide.repeat(100),
                     )
                 },

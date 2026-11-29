@@ -4,6 +4,7 @@ import ch.nokillswit.infra.backgroundScope
 import ch.nokillswit.infra.db.PoolSnapshot
 import ch.nokillswit.infra.db.PoolStatsKey
 import ch.nokillswit.infra.db.R2dbcDatabaseKey
+import ch.nokillswit.infra.outbound.OutboundStatsKey
 import ch.nokillswit.plugins.MetricRegistryKey
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStarted
@@ -44,6 +45,7 @@ fun Application.configureTelemetry() {
         val overrides = app.attributes.getOrNull(TelemetryOverridesKey) ?: TelemetryOverrides()
         val poolStats: () -> PoolSnapshot? = app.attributes.getOrNull(PoolStatsKey) ?: { null }
         val latency = app.attributes.getOrNull(MetricRegistryKey)?.let(::LatencyCollector)
+        val outbound = app.attributes.getOrNull(OutboundStatsKey)?.let(::OutboundCollector)
         val sampler = TelemetrySampler(
             store = TelemetryStore(app.attributes[R2dbcDatabaseKey], config.statementTimeoutSeconds),
             config = config,
@@ -52,7 +54,10 @@ fun Application.configureTelemetry() {
             jvm = overrides.jvm ?: JvmProbe(),
             cgroup = overrides.cgroup ?: CgroupProbe(),
             poolStats = poolStats,
-            extraProcessCollectors = listOfNotNull(latency?.let { ProcessCollector("latency") { it.collect() } }),
+            extraProcessCollectors = listOfNotNull(
+                latency?.let { ProcessCollector("latency") { it.collect() } },
+                outbound?.let { ProcessCollector("outbound") { it.collect() } },
+            ),
             heavyCollectors = heavyCollectors(config),
             firstTickDelayMillis = overrides.firstTickDelayMillis,
         )

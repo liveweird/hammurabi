@@ -6,7 +6,6 @@ import ch.nokillswit.authz.NotFoundException
 import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.infra.db.SoftDeletable
 import ch.nokillswit.infra.db.active
-import ch.nokillswit.infra.db.lockActiveForWrite
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.db.scalarChange
 import ch.nokillswit.infra.revision.requireRevision
@@ -106,12 +105,18 @@ class AdrService(
 
         /** JSON TEXT of a list of `AdrOverride` (V23): `[]` by default. */
         val overrides = text("overrides").default("[]")
+
+        /** V24: the instant the ADR was first ACTIVE with a scope (the rule is pushed to Toadie from then on); never reset. */
+        val ruleActivatedAt = long("rule_activated_at").nullable()
+
+        /** V24: the last revision Toadie acknowledged (written by the outbox sweep through `AdrRuleReader`). */
+        val ruleDeliveredRevision = long("rule_delivered_revision").nullable()
         override val markedAsDeleted = bool("marked_as_deleted").default(false)
     }
 
     internal fun today(): LocalDate = LocalDate.now(clock)
 
-    private fun ResultRow.toRecord() = AdrRecord(
+    internal fun ResultRow.toRecord() = AdrRecord(
         id = this[Adrs.id].value,
         number = this[Adrs.number],
         name = this[Adrs.name],
@@ -132,6 +137,7 @@ class AdrService(
         scopeQuery = this[Adrs.scopeQuery],
         enforcement = decodeEnforcement(this[Adrs.enforcement]),
         overrides = decodeOverrides(this[Adrs.overrides]),
+        ruleActivatedAt = this[Adrs.ruleActivatedAt],
     )
 
     private suspend fun activeRow(id: UInt): ResultRow? =
@@ -360,12 +366,21 @@ class AdrService(
         }
     }
 
-    /** Soft delete (ADMIN, the route guards): the ADR stops reading as active, frees its name, keeps its number. `0` = missing (404). */
+    /**
+     * Soft delete (ADMIN, the route guards): the ADR stops reading as active, frees its name, keeps its number. `0` = missing (404). The
+     * delete BUMPS the revision (every change Toadie can see does, and its last-writer-wins needs the delete push to carry a strictly
+     * higher one) and, for an ADR whose rule was pushed, owes Toadie the delete ([AdrRuleOutbox]), in the same transaction.
+     */
     suspend fun delete(id: UInt): Int = suspendTransaction(database) {
-        if (!Adrs.lockActiveForWrite(id)) return@suspendTransaction 0
-        Adrs.update({ (Adrs.id eq id) and Adrs.active() }) {
+        val row = Adrs.select(Adrs.revision, Adrs.ruleActivatedAt).where { (Adrs.id eq id) and Adrs.active() }
+            .forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate).toList().singleOrNull() ?: return@suspendTransaction 0
+        val stamp = nowMillis()
+        val moved = Adrs.update({ (Adrs.id eq id) and Adrs.active() }) {
             it[markedAsDeleted] = true
-            it[updatedAt] = nowMillis()
+            it[revision] = row[Adrs.revision] + 1
+            it[updatedAt] = stamp
         }
+        if (row[Adrs.ruleActivatedAt] != null) AdrRuleOutbox.enqueue(id, stamp)
+        moved
     }
 }

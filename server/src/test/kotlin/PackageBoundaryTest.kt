@@ -30,7 +30,7 @@ class PackageBoundaryTest {
     /**
      * Composition-root exceptions to "infra never references a feature": `infra/db/Database.kt` builds and publishes the feature
      * services (`teams`, `users`, `auth`), `infra/db/Bootstrap.kt` seeds the admin through `users` and
-     * `infra/db/ToadieConformanceGateway.kt` joins `adrs` and `toadie`. Keyed by path under
+     * `infra/db/ToadieConformanceGateway.kt` and `infra/db/ToadieRuleSource.kt` join `adrs` and `toadie`. Keyed by path under
      * `server/src/main/kotlin`, valued by the feature packages that file may import;
      * a listed package the file no longer uses fails the test (a stale exception is dead permission).
      */
@@ -39,6 +39,8 @@ class PackageBoundaryTest {
         "infra/db/Bootstrap.kt" to setOf("users"),
         // The adapter between `adrs/`'s `ConformanceGateway` and `toadie/`'s client (neither may name the other); it holds no service.
         "infra/db/ToadieConformanceGateway.kt" to setOf("adrs", "toadie"),
+        // The same for the outbox sweep's view of an ADR (`toadie/`'s `RuleSource` over `adrs/`'s `AdrRuleReader`).
+        "infra/db/ToadieRuleSource.kt" to setOf("adrs", "toadie"),
     )
 
     private val featurePackages = listOf(

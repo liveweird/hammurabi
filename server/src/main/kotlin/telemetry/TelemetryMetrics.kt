@@ -11,7 +11,7 @@ enum class MetricKind { GAUGE, DELTA, PERCENTILE }
 enum class MetricUnit { BYTES, MILLISECONDS, COUNT, RATIO }
 
 /** The panel section a metric belongs to (the read API's `group`, a later commit). */
-enum class MetricGroup { MEMORY, JVM, REQUESTS, STORAGE, TELEMETRY }
+enum class MetricGroup { MEMORY, JVM, REQUESTS, STORAGE, OUTBOUND, TELEMETRY }
 
 /** One metric of the registry. [name] is the stored `metric` column (VARCHAR(48)): a metric is added here, never in a migration. */
 data class MetricDef(val name: String, val kind: MetricKind, val unit: MetricUnit, val group: MetricGroup) {
@@ -76,6 +76,22 @@ object TelemetryMetrics {
     val HTTP_5XX = delta("http.5xx", MetricUnit.COUNT, MetricGroup.REQUESTS)
     val HTTP_429 = delta("http.429", MetricUnit.COUNT, MetricGroup.REQUESTS)
 
+    /**
+     * What the outbound pushers did (`OutboundCollector.kt`), per target (the label, `toadie`): `delivered`, `failed` (a try that will be
+     * retried) and `rejected` (refused for good) are DELTAS written every tick for a registered target (zeros included, so a quiet but
+     * enabled integration shows); `pending` is the GAUGE of rows still owed.
+     */
+    val OUTBOUND_DELIVERED = delta("outbound.delivered", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+    val OUTBOUND_FAILED = delta("outbound.failed", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+    val OUTBOUND_REJECTED = delta("outbound.rejected", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+
+    /** Pushes the target answered at a revision or under a key that is not ours (a restore, another history); no other counter has them. */
+    val OUTBOUND_DIVERGED = delta("outbound.diverged", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+
+    /** 1 while the target says its registry is full (a state), else 0. */
+    val OUTBOUND_REGISTRY_FULL = gauge("outbound.registry_full", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+    val OUTBOUND_PENDING = gauge("outbound.pending", MetricUnit.COUNT, MetricGroup.OUTBOUND)
+
     /** The database's size (cluster section, `telemetry.storageIntervalSeconds`): `pg_database_size`, and per schema (the label) its
     * relations. */
     val DB_SIZE = gauge("db.size", MetricUnit.BYTES, MetricGroup.STORAGE)
@@ -94,7 +110,8 @@ object TelemetryMetrics {
         listOf(
             HEAP_USED, HEAP_COMMITTED, OLD_GEN_PEAK, NON_HEAP_USED, DIRECT_BUFFERS, RSS, CGROUP_CURRENT, CGROUP_ANON,
             CGROUP_WORKING_SET, CGROUP_PEAK, CPU_RATIO, THREADS, GC_COUNT, GC_TIME, POOL_ACQUIRED, POOL_IDLE, POOL_PENDING,
-            POOL_ALLOCATED, HTTP_COUNT, HTTP_P50, HTTP_P95, HTTP_5XX, HTTP_429, DB_SIZE, DB_SCHEMA_SIZE, STORAGE_TICK, CLUSTER_TICK,
+            POOL_ALLOCATED, HTTP_COUNT, HTTP_P50, HTTP_P95, HTTP_5XX, HTTP_429, OUTBOUND_DELIVERED, OUTBOUND_FAILED, OUTBOUND_REJECTED,
+            OUTBOUND_DIVERGED, OUTBOUND_REGISTRY_FULL, OUTBOUND_PENDING, DB_SIZE, DB_SCHEMA_SIZE, STORAGE_TICK, CLUSTER_TICK,
         )
     }
 }

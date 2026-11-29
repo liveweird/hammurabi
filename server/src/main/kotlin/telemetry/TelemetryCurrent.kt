@@ -20,7 +20,8 @@ private const val PERCENT = 100.0
 private const val ONE_DECIMAL = 10.0
 
 private val PROCESS_METRICS: List<MetricDef> = TelemetryMetrics.all.filter {
-    it.group == MetricGroup.MEMORY || it.group == MetricGroup.JVM || it.group == MetricGroup.REQUESTS
+    it.group == MetricGroup.MEMORY || it.group == MetricGroup.JVM || it.group == MetricGroup.REQUESTS ||
+        it.group == MetricGroup.OUTBOUND
 }
 
 /**
@@ -44,7 +45,29 @@ internal class TelemetryCurrentReport(
             processes = processes.map { it.toWire(samples[it.id], it.id in stale) },
             storage = storage(cluster),
             requests = requests(api),
+            outbound = outbound(api),
         )
+    }
+
+    /** Per target over the live processes' newest samples: deltas add up, the pending gauge (one shared table) is the largest. */
+    private fun outbound(api: List<ProcessSample>): List<TelemetryOutboundTarget> {
+        // Like `requests`: only the newest bucket counts, so a process that stopped sampling does not add its last interval again.
+        val newest = api.maxOfOrNull { it.ts }
+        val rows = api.filter { it.ts == newest }
+        val targets = rows.flatMap { it.values.keys }.filter { it.first == TelemetryMetrics.OUTBOUND_DELIVERED.name }.map { it.second }
+            .distinct().sorted()
+        fun total(metric: MetricDef, target: String) = rows.sumOf { it.value(metric, target) ?: 0.0 }.roundToLong()
+        return targets.map { target ->
+            TelemetryOutboundTarget(
+                target = target,
+                delivered = total(TelemetryMetrics.OUTBOUND_DELIVERED, target),
+                failed = total(TelemetryMetrics.OUTBOUND_FAILED, target),
+                rejected = total(TelemetryMetrics.OUTBOUND_REJECTED, target),
+                diverged = total(TelemetryMetrics.OUTBOUND_DIVERGED, target),
+                registryFull = rows.any { (it.value(TelemetryMetrics.OUTBOUND_REGISTRY_FULL, target) ?: 0.0) > 0.0 },
+                pending = rows.mapNotNull { it.value(TelemetryMetrics.OUTBOUND_PENDING, target) }.maxOrNull()?.roundToLong(),
+            )
+        }
     }
 
     /**

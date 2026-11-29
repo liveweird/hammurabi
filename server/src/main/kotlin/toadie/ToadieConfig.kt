@@ -14,13 +14,15 @@ import io.ktor.server.config.ApplicationConfig
 
 private const val MIN_RESYNC_SECONDS = 300L
 private const val MAX_RESYNC_SECONDS = 604_800L
+/** At least 15 s: the 20 rows of a tick must fit the 80 calls a minute the background priority may use (`HttpToadieClient`). */
+private const val MIN_OUTBOX_INTERVAL_SECONDS = 15
 private const val MAX_OUTBOX_INTERVAL_SECONDS = 3_600
 private const val MAX_API_KEY_LENGTH = 512
 private const val HTTPS_PORT = 443
 private const val HTTP_PORT = 80
 
 /** Toadie's bound on a rule's `url` (6.4), and the longest tail the link adds to the origin: `/adrs/` and an id of up to ten digits. */
-private const val MAX_RULE_URL_LENGTH = 2000
+internal const val MAX_RULE_URL_LENGTH = 2000
 private val RULE_LINK_TAIL_LENGTH = "/adrs/".length + 10
 
 /** Printable ASCII, no whitespace: a bearer value that can never split or smuggle a header. */
@@ -69,7 +71,7 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     val enabled = config.property("toadie.enabled").getString().trim().toBooleanStrictOrNull()
         ?: error("Config \"toadie.enabled\" must be true or false")
     val resync = requireConfigLong(config, "toadie.resyncIntervalSeconds", MIN_RESYNC_SECONDS, MAX_RESYNC_SECONDS)
-    val outboxInterval = requireConfigInt(config, "toadie.outbox.intervalSeconds", 1, MAX_OUTBOX_INTERVAL_SECONDS)
+    val outboxInterval = requireConfigInt(config, "toadie.outbox.intervalSeconds", MIN_OUTBOX_INTERVAL_SECONDS, MAX_OUTBOX_INTERVAL_SECONDS)
     val outboxEnabled = config.property("toadie.outbox.enabled").getString().trim().toBooleanStrictOrNull()
         ?: error("Config \"toadie.outbox.enabled\" must be true or false")
     val baseUrl = validatedAppUrlOrigin(

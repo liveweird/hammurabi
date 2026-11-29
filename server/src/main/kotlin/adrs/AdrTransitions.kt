@@ -1,6 +1,7 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.authz.CallerPrincipal
+import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.revision.requireRevision
 import kotlinx.coroutines.flow.single
@@ -76,6 +77,11 @@ suspend fun AdrService.transition(
         requireMayRequest(standing, before.status, to)
         before.status.requireTransitionTo(to)
         requireRevision(expectedRevision, before.revision)
+        // The predecessor whose row was locked with ours is the one the peek named: a link that moved in between would otherwise
+        // supersede an ADR this transaction never locked.
+        if (to == AdrStatus.ACTIVE && before.supersedesId != peeked) {
+            throw ConflictException("The ADR this one replaces changed while the move was made; read the ADR again and retry")
+        }
         val predecessor = if (to == AdrStatus.ACTIVE) successors.refOf(before.supersedesId) else null
         // The acceptance is read from the row locked above (never a peek), right after the revision, before the 400s.
         requireSuccessorAccepted(before, predecessor)
@@ -86,6 +92,8 @@ suspend fun AdrService.transition(
         val stamp = nowMillis()
         val revision = bumpRevision(id, before.revision, stamp, moveTo = to)
         events.record(id, caller.userId, adrTransitionedEvent(before.status, to, note), stamp)
+        // Toadie sees the move of a rule it holds, and an activation with a scope is where the rule is first owed to it.
+        AdrRuleOutbox.announce(id, before.ruleActivatedAt, to == AdrStatus.ACTIVE && before.scopeQuery != null, stamp)
         if (to.endedUnreplaced) successors.recordPredecessorEnded(before.refAs(to), caller.userId, stamp)
         val superseded = predecessor?.let { supersede(it, AdrRef(id, adrKey(before.number), before.name, to), caller.userId, stamp) }
         AdrTransitionOutcome(id, before.number, revision, before.status, to, superseded, note != null)
@@ -96,6 +104,7 @@ suspend fun AdrService.transition(
 private suspend fun AdrService.supersede(predecessor: AdrRef, successor: AdrRef, byUserId: UInt, stamp: Long): AdrSuperseded {
     val row = AdrService.Adrs.selectAll().where { AdrService.Adrs.id eq predecessor.id }.toList().single()
     val revision = bumpRevision(predecessor.id, row[AdrService.Adrs.revision], stamp, moveTo = AdrStatus.SUPERSEDED)
+    AdrRuleOutbox.announce(predecessor.id, row[AdrService.Adrs.ruleActivatedAt], nowActiveWithScope = false, stamp = stamp)
     events.record(predecessor.id, byUserId, adrSupersededEvent(successor), stamp)
     events.record(successor.id, byUserId, adrSuccessorActivatedEvent(predecessor), stamp)
     return AdrSuperseded(predecessor.id, row[AdrService.Adrs.number], revision)

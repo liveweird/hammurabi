@@ -100,6 +100,8 @@ suspend fun AdrService.replaceEnforcement(
         val amended = before.status == AdrStatus.ACTIVE
         val amendment = request.reason?.takeIf { amended }?.let(::adrScopeAmendedEvent)
         events.recordAll(id, caller.userId, listOfNotNull(adrEnforcementChangedEvent(changes), amendment), stamp)
+        // A scope added to a decision in force is where its rule is first owed to Toadie; every later amendment is owed too.
+        AdrRuleOutbox.announce(id, before.ruleActivatedAt, amended && request.scopeQuery != null, stamp)
         AdrEnforcementChange(id, before.number, revision, changes.map { it.field }, amended)
     }
 }

@@ -41,8 +41,14 @@ internal suspend fun HttpClient.previewScope(query: String = SCOPE, sampleSize: 
         """{"query":${JsonPrimitive(query)}${sampleSize?.let { ""","sampleSize":$it""" }.orEmpty()}}""",
     )
 
-/** A fresh ADR with a scope: the only kind Toadie is ever asked about (an ADR without one is answered locally, `adr-model.md`). */
-internal suspend fun AdrCast.scoped(): AdrResponse = raise().also { forceAdrScope(it.id, SCOPE, automatedEnforcement()) }
+/**
+ * A fresh ADR whose rule is owed to Toadie (it has a scope and the pushed-once marker, as if it had been ACTIVE): the only kind Toadie is
+ * ever asked about (an ADR whose rule was never owed is answered locally, `adr-model.md`).
+ */
+internal suspend fun AdrCast.scoped(): AdrResponse = raise().also {
+    forceAdrScope(it.id, SCOPE, automatedEnforcement())
+    forceRuleActivated(it.id, System.currentTimeMillis())
+}
 
 /** The three proxy reads, each a request that has not been sent yet: the shared cases below run over all of them. */
 internal fun HttpClient.conformanceProxies(adr: UInt): Map<String, suspend () -> HttpResponse> = mapOf(
@@ -196,6 +202,25 @@ class AdrConformanceRoutesTest {
                 }
             }
             assertTrue(fake.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a MANUAL row answers its due date and the attesting person, with no freshness and no evidence (T-CR-3)`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            fake.recordsFixture = "records-page-manual.json"
+            val cast = adrCast()
+            val adr = cast.scoped()
+            val response = cast.stranger.client.get("$CF_ADRS/${adr.id}/conformance/records")
+            assertEquals(HttpStatusCode.OK, response.status)
+            val row = response.jsonBody().getValue("items").jsonArray.single().jsonObject
+            assertEquals("MANUAL", row.getValue("mode").jsonPrimitive.content)
+            assertEquals("2027-02-26", row.getValue("dueOn").jsonPrimitive.content)
+            assertEquals(JsonNull, row.getValue("freshUntil"))
+            val latest = row.getValue("latest").jsonObject
+            assertEquals(JsonNull, latest.getValue("evidenceUrl"))
+            assertEquals("Alex Reviewer", latest.getValue("reporter").jsonPrimitive.content)
         }
     }
 
@@ -444,11 +469,14 @@ class AdrConformanceRoutesTest {
                 assertEquals(HttpStatusCode.ServiceUnavailable, user.client.previewScope().status)
                 assertEquals(HttpStatusCode.BadRequest, user.client.postJson("$CF_ADRS/scope/preview", """{"query":""}""").status)
                 val lines = capture.events.filter { it.message == "adr.scope_previewed" }
-                assertEquals(2, lines.size, "one line per preview that answered: ${capture.events.map { it.message }}")
-                assertEquals(capture.events.size, lines.size, "and nothing else is audited")
+                assertEquals(3, lines.size, "one line per preview SENT, answered or not: ${capture.events.map { it.message }}")
+                assertEquals(capture.events.size, lines.size, "and nothing else is audited (a preview refused before sending is not)")
                 assertTrue(lines.all { it.hasKeyValue("byUserId", user.id.toLong()) })
-                assertTrue(lines[0].hasKeyValue("total", 140) && lines[0].hasKeyValue("diagnostics", 0), lines[0].keyValuePairs.toString())
+                assertTrue(lines[0].hasKeyValue("outcome", "answered"), lines[0].keyValuePairs.toString())
+                assertTrue(lines[0].hasKeyValue("total", 140), lines[0].keyValuePairs.toString())
+                assertTrue(lines[0].hasKeyValue("diagnostics", 0), lines[0].keyValuePairs.toString())
                 assertTrue(lines[1].hasKeyValue("total", 0) && lines[1].hasKeyValue("diagnostics", 1), lines[1].keyValuePairs.toString())
+                assertTrue(lines[2].hasKeyValue("outcome", "SERVER_ERROR"), "a failed call was sent too: ${lines[2].keyValuePairs}")
                 val rendered = lines.joinToString { it.formattedMessage + it.keyValuePairs.toString() }
                 assertFalse(marker in rendered || "MATCH" in rendered, rendered)
             }

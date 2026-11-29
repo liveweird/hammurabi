@@ -1,6 +1,5 @@
 package ch.nokillswit.adrs
 
-import ch.nokillswit.audit.audit
 import ch.nokillswit.authz.NotFoundException
 import ch.nokillswit.authz.caller
 import ch.nokillswit.infra.paging.singleValue
@@ -21,8 +20,8 @@ import io.ktor.server.routing.routing
 /**
  * The conformance proxies (1.4.0, `adr-model.md` "Applies to and enforcement"): what Toadie says of a scope and of an ADR's rule. All three
  * are for ANY signed-in user (every user reads every ADR; no guard, no `403`): any account can read Toadie's catalogue through them,
- * which the user accepted on 2026-11-29 (`authorization.md`). The reads are not audited; a preview audits who ran one and how much it
- * matched (`adr.scope_previewed`), never the query.
+ * which the user accepted on 2026-11-29 (`authorization.md`). The reads are not audited; every preview that was SENT to Toadie is audited
+ * (`adr.scope_previewed`, by `AdrConformanceService`: who and the outcome), never the query.
  *
  * - `POST /adrs/scope/preview` (the 16 KiB body ceiling, `413`): the body (`400`) is judged BEFORE the call spends the caller's
  *   `scope-check` budget (a `429` typed `toadie-busy`); no per-route bucket. A deployment without Toadie is the typed `503`.
@@ -37,13 +36,6 @@ fun Application.configureAdrConformanceRoutes() {
                 val caller = call.caller()
                 val request = normalizedPreviewRequest(call.receive())
                 val preview = service.preview(caller, request)
-                // Who ran a query and how much it matched: never the query (user text that may name anything).
-                audit(
-                    "adr.scope_previewed",
-                    "byUserId" to caller.userId.toLong(),
-                    "total" to preview.total,
-                    "diagnostics" to preview.diagnostics.size,
-                )
                 call.respond(HttpStatusCode.OK, preview)
             }
             rateLimit(RateLimitName(RateLimits.CONFORMANCE)) {

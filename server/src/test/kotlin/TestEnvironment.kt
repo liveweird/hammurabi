@@ -69,6 +69,9 @@ fun TestApplicationBuilder.configureApp(vararg overrides: Pair<String, String>) 
                 // The notification sweep (digest, expiry reminders, retention) is off for the suite for the same reason; its tests
                 // build the digest, the reminders and the sweep directly or opt in with "notifications.sweepEnabled" to "true".
                 "notifications.sweepEnabled" to "false",
+                // The Toadie outbox sweep and resync are off for the suite for the same reason (a booted app would push the shared
+                // database's rules at the fake); their tests build the sweep directly or opt in with "toadie.outbox.enabled" to "true".
+                "toadie.outbox.enabled" to "false",
                 *overrides,
             )
         )

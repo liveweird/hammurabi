@@ -1,6 +1,9 @@
 package ch.nokillswit.toadie
 
 import ch.nokillswit.infra.mail.mailAppUrl
+import ch.nokillswit.infra.outbound.OUTBOUND_TARGET_TOADIE
+import ch.nokillswit.infra.outbound.OutboundStats
+import ch.nokillswit.infra.outbound.OutboundStatsKey
 import io.ktor.server.application.*
 import io.ktor.util.AttributeKey
 
@@ -22,6 +25,9 @@ val ToadieClientKey = AttributeKey<ToadieClient>("ToadieClient")
 fun Application.configureToadie() {
     val config = readToadieConfig(environment.config, developmentMode, mailAppUrl())
     attributes.put(ToadieConfigKey, config)
+    // The push counters the telemetry sampler reads (always published; the target shows only once the integration is on).
+    val stats = OutboundStats()
+    attributes.put(OutboundStatsKey, stats)
     val connection = config.connection
     if (connection == null) {
         attributes.put(ToadieClientKey, DisabledToadieClient)
@@ -31,6 +37,7 @@ fun Application.configureToadie() {
     // ONE long-lived client, closed on stop so its dispatcher and pool threads do not leak.
     monitor.subscribe(ApplicationStopped) { http.close() }
     attributes.put(ToadieClientKey, HttpToadieClient(http, connection.baseUrl, connection.apiKey))
+    stats.register(OUTBOUND_TARGET_TOADIE)
     // The host only: never the URL, never the key.
     log.info("Toadie conformance integration is on: host {}", connection.origin.host)
 }

@@ -1405,7 +1405,7 @@ paths:
         needs `automated` {`checkId` `^[a-z0-9][a-z0-9._-]{0,63}$`, `freshnessDays` 1 to 365} and no `manual`; `MANUAL` needs `manual`
         {`cadenceDays` 7 to 730, `instructions` 1 to 4000 characters, not blank} and no `automated`; `complyBy` an optional `YYYY-MM-DD`);
         at most 200 `overrides`, each `{entity: {blueprint, identifier}, mode, automated | manual}` with the same per-mode rules, an entity
-        once (case-insensitively), blueprint and identifier single lines of 1 to 200 characters, the instructions of all overrides together
+        once (case-insensitively), blueprint (1-100) and identifier (1-200 UTF-16 code units) in Toadie's grammar (the `pattern`s of `AdrEntityRef`; never `.` or `..`), the instructions of all overrides together
         at most 20,000 characters. A blank `scopeQuery` is `400` (send null to clear it).
 
         Who: the same coarse guard as the document PUT (Driver, Contributor, Approver or `ADMIN`, else `403` before the header and the body
@@ -2944,8 +2944,20 @@ components:
       type: object
       required: [blueprint, identifier]
       properties:
-        blueprint: { type: string, minLength: 1, maxLength: 200 }
-        identifier: { type: string, minLength: 1, maxLength: 200 }
+        blueprint:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '^[A-Za-z0-9@_.:/=-]{1,100}$'
+          description: "ASCII letters and digits and `@ _ . : / = -`, as Toadie's rule mirror takes them."
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '^[\p{L}0-9@_.+:\\/=''-]{1,200}$'
+          description: >-
+            Any Unicode letter, the ASCII digits `0-9` and `@ _ . + : \ / = ' -` (the backslash is one literal `\`); never exactly `.` or `..`.
+            Lengths count UTF-16 code units, so a letter outside the BMP counts as 2.
     AdrOverride:
       type: object
       description: A per-asset change of the enforcement mode (a legacy service reviewed by hand under an otherwise automated rule).
@@ -3568,7 +3580,7 @@ components:
         verdict: { type: string, description: "The runner's verdict token (for example `PASS`, `FAIL`)." }
         checkedAt: { type: integer, format: int64 }
         evidenceUrl: { type: string, nullable: true, description: "An http(s) address of the evidence; null when there is none or Toadie sent any other scheme." }
-        reporter: { type: string, nullable: true }
+        reporter: { type: string, nullable: true, description: "The runner's client name, or the attesting person's display name." }
 
     ConformanceRecord:
       type: object
@@ -3577,14 +3589,14 @@ components:
         entity: { $ref: '#/components/schemas/ConformanceEntity' }
         status: { $ref: '#/components/schemas/ConformanceStatus' }
         mode: { type: string, enum: [AUTOMATED, MANUAL] }
-        enteredAt: { type: integer, format: int64, description: "When the record entered its current status (epoch milliseconds)." }
+        enteredAt: { type: integer, format: int64, description: "When the entity entered the rule's scope (epoch milliseconds); a re-entry starts a new record." }
         latest:
           allOf:
             - $ref: '#/components/schemas/ConformanceLatest'
           nullable: true
           description: Null before any result.
-        freshUntil: { type: integer, format: int64, nullable: true, description: "Until when the latest automated result counts as fresh (epoch milliseconds)." }
-        dueOn: { type: string, nullable: true, description: "`YYYY-MM-DD`: when a manual check is due." }
+        freshUntil: { type: integer, format: int64, nullable: true, description: "Until when the latest result counts as fresh (epoch milliseconds); set only on AUTOMATED rows, null on MANUAL ones." }
+        dueOn: { type: string, nullable: true, description: "`YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones." }
         waiver:
           type: object
           nullable: true
@@ -3919,7 +3931,7 @@ components:
 
     TelemetryCurrent:
       type: object
-      required: [generatedAt, sampleIntervalSeconds, processes, storage, requests]
+      required: [generatedAt, sampleIntervalSeconds, processes, storage, requests, outbound]
       properties:
         generatedAt: { type: integer, format: int64, description: Epoch millis }
         sampleIntervalSeconds: { type: integer, format: int32, description: The cadence of the raw samples; also the `requests` window. }
@@ -3931,6 +3943,10 @@ components:
           nullable: true
           description: The newest storage measurement; null until the cluster section has taken one.
         requests: { $ref: '#/components/schemas/TelemetryRequests' }
+        outbound:
+          type: array
+          description: What the outbound pushers (the Toadie outbox) did over the latest sample interval; empty while no integration is on.
+          items: { $ref: '#/components/schemas/TelemetryOutboundTarget' }
     TelemetryProcess:
       type: object
       description: One sampling process (a JVM run) with its latest raw sample.
@@ -4024,6 +4040,18 @@ components:
           type: array
           maxItems: 15
           items: { $ref: '#/components/schemas/TelemetryRouteStats' }
+    TelemetryOutboundTarget:
+      type: object
+      description: One outbound target (`toadie`) over the latest sample interval, added up over the live processes.
+      required: [target, delivered, failed, rejected, diverged, registryFull, pending]
+      properties:
+        target: { type: string, description: 'The target label: `toadie`.' }
+        delivered: { type: integer, format: int64, minimum: 0, description: Pushes Toadie acknowledged (applied or not). }
+        failed: { type: integer, format: int64, minimum: 0, description: Pushes that failed and will be retried. }
+        rejected: { type: integer, format: int64, minimum: 0, description: 'Pushes refused for good: a 400 or 404 from Toadie, or a row that cannot be sent.' }
+        diverged: { type: integer, format: int64, minimum: 0, description: 'Pushes Toadie answered with a revision or a key that is not ours (it was restored, or holds another history): they wait at the cap and need an operator.' }
+        registryFull: { type: boolean, description: Toadie says its rule registry is full. }
+        pending: { type: integer, format: int64, minimum: 0, nullable: true, description: 'Rules still owed (the largest figure a live process counted); null until one did.' }
     TelemetryRouteStats:
       type: object
       description: One route (or `*`, every `/api/` route except the telemetry's own and the probes) over the latest sample interval.

@@ -27,6 +27,18 @@ enum class ToadieFailure {
     /** `429`: Toadie's per-key limit (120 a minute) or a busy query permit. */
     RATE_LIMITED,
 
+    /**
+     * OUR OWN cap on calls to Toadie (110 a minute in all, 80 of them per [ToadiePriority]) was spent: nothing was sent, so it is no
+     * verdict of Toadie's and costs a push no attempt. [ToadieResult.Failed.retryAfterSeconds] is the wait until a slot frees.
+     */
+    LOCAL_LIMIT,
+
+    /**
+     * `400` whose problem body is Toadie's `urn:toadie:conformance-registry-full`: its rule mirror is full (1000 rules or 64 MiB), which
+     * is deployment-wide, not about this rule. Any other `400` stays [BAD_REQUEST].
+     */
+    REGISTRY_FULL,
+
     /** `5xx`, or a `3xx` (never followed): Toadie, or what sits in front of it, is failing. */
     SERVER_ERROR,
 
@@ -55,9 +67,10 @@ sealed interface ToadieResult<out T> {
 }
 
 /**
- * Who is asking, for the client's reserve: an [INTERACTIVE] call (a person waits: the proxies, the review gate, the enforcement PUT) may
- * use at most 80 of the 110 calls a minute and one of the two slots at a time; a [BACKGROUND] call (the outbox and the resync) may use
- * all of them. A burst of people can therefore never starve the push of a rule, and the pushes never starve a person completely.
+ * Who is asking, for the client's reserve, in both directions: of the 110 calls a minute each priority may use at most 80, so each is
+ * guaranteed 30 whatever the other does. An [INTERACTIVE] call (a person waits: the proxies, the review gate, the enforcement PUT) also
+ * holds at most one of the two slots at a time; a [BACKGROUND] call (the outbox and the resync) may use both. A burst of people can
+ * therefore never starve the push of a rule, and a full-speed drain of the outbox can never starve a person.
  */
 enum class ToadiePriority { INTERACTIVE, BACKGROUND }
 

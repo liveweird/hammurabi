@@ -184,6 +184,14 @@ class ToadieClientContractTest {
         ToadieJson.decodeFromString(SummaryResponse.serializer(), ConformanceContract.text("summary.json"))
         val page = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page.json"))
         assertEquals("payments-api", page.items.single().entity.identifier)
+        // T-CR-3: a MANUAL row has a due date and no freshness, and its latest result names the person and no evidence.
+        val manualPage = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page-manual.json"))
+        val manual = manualPage.items.single()
+        assertEquals("MANUAL", manual.mode)
+        assertEquals("2027-02-26", manual.dueOn)
+        assertNull(manual.freshUntil)
+        assertNull(manual.latest?.evidenceUrl)
+        assertEquals("Alex Reviewer", manual.latest?.reporter)
         val withWaiver = ConformanceContract.text("records-page.json")
             .replace("\"waiver\": null", "\"waiver\": {\"waiverId\": 5, \"until\": \"2027-06-30\"}, \"added\": 1")
         val opaque = ToadieJson.decodeFromString(RecordsPage.serializer(), withWaiver).items.single().waiver

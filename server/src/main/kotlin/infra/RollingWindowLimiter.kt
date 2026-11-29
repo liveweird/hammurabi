@@ -37,6 +37,12 @@ class RollingWindowLimiter<K : Any>(
         return null
     }
 
+    /** Takes back the newest call charged to [key] (a call refused by ANOTHER limiter after this one admitted it spent nothing). */
+    @Synchronized
+    fun undo(key: K) {
+        admitted[key]?.takeIf { it.isNotEmpty() }?.removeLast()
+    }
+
     private companion object {
         const val DEFAULT_WINDOW_MILLIS = 60_000L
         const val MILLIS_PER_SECOND = 1000L

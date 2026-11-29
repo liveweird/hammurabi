@@ -25,17 +25,20 @@ import kotlin.test.assertTrue
 
 /** The pure half of the review gate: what a scope check's answer becomes (no database, no Toadie). */
 class AdrScopeCheckTest {
+    /** Toadie's own limit, our own cap on calls to it and a busy slot: the three typed `toadie-busy` `429`s. */
+    private val busyFailures = setOf(ConformanceFailure.RATE_LIMITED, ConformanceFailure.LOCAL_LIMIT, ConformanceFailure.BUSY)
 
     @Test
     fun `the ADR side's failure codes are the client's, one for one`() {
-        assertEquals(ToadieFailure.entries.map { it.name }.toSet(), ConformanceFailure.entries.map { it.name }.toSet())
+        // Ours alone: RULE_LOST (Toadie answered 404 for a rule this deployment delivered).
+        assertEquals(ToadieFailure.entries.map { it.name }.toSet() + "RULE_LOST", ConformanceFailure.entries.map { it.name }.toSet())
     }
 
     @Test
     fun `every failure but a busy one is the typed 503 with a fixed sentence`() {
         val sentences = mutableSetOf<String>()
         for (failure in ConformanceFailure.entries) {
-            if (failure == ConformanceFailure.RATE_LIMITED || failure == ConformanceFailure.BUSY) continue
+            if (failure in busyFailures) continue
             val refusal = assertFailsWith<ServiceUnavailableException>("$failure") { ScopeCheck.Unavailable(failure, 99).requireClean() }
             assertEquals(ProblemTypes.TOADIE_UNAVAILABLE, refusal.problemType)
             assertTrue(refusal.message.orEmpty().isNotBlank())
@@ -57,13 +60,13 @@ class AdrScopeCheckTest {
 
     @Test
     fun `every 429 Toadie causes is the typed toadie-busy - its limit, a busy slot, our cap on calls to it and the scope-check budget`() {
-        for (failure in listOf(ConformanceFailure.RATE_LIMITED, ConformanceFailure.BUSY)) {
+        for (failure in busyFailures) {
             val refusal = assertFailsWith<TooManyRequestsException>("$failure") { ScopeCheck.Unavailable(failure, 3).requireClean() }
             assertEquals(ProblemTypes.TOADIE_BUSY, refusal.problemType)
             assertEquals(3, (unavailableRefusal(failure, 3) as TooManyRequestsException).retryAfterSeconds)
         }
         // Every other failure is the 503 of `toadie-unavailable`, whoever asks (the gate, the PUT, the proxies).
-        for (failure in ConformanceFailure.entries - listOf(ConformanceFailure.RATE_LIMITED, ConformanceFailure.BUSY)) {
+        for (failure in ConformanceFailure.entries - busyFailures) {
             val refusal = unavailableRefusal(failure, 3)
             assertEquals(ProblemTypes.TOADIE_UNAVAILABLE, (refusal as ServiceUnavailableException).problemType, "$failure")
         }

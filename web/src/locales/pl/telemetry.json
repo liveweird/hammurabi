@@ -27,7 +27,8 @@
     "memory": "Pamięć",
     "storage": "Przestrzeń dyskowa",
     "requests": "Żądania",
-    "jvm": "JVM"
+    "jvm": "JVM",
+    "outbound": "Wysyłka"
   },
   "memory": {
     "tableAria": "Pamięć instancji {{process}}",
@@ -104,6 +105,22 @@
     "poolPending": "Pula oczekuje (szczyt)",
     "shareOfLimit": "Udział w limicie (średnia)",
     "shareOfLimitPeak": "Udział w limicie (szczyt)"
+  },
+  "outbound": {
+    "window": "Wysyłka do innych usług. Liczniki: ostatnie {{minutes}} min; oczekujące: to, co jeszcze trzeba wysłać.",
+    "tableAria": "Wysyłka do: {{target}}",
+    "target": {
+      "toadie": "Toadie"
+    },
+    "pending": "Czeka na wysłanie do: {{target}}",
+    "delivered": "Dostarczone",
+    "failed": "Nieudane, zostaną ponowione",
+    "rejected": "Odrzucone na stałe",
+    "diverged": "Toadie trzyma inną rewizję (wymaga administratora)",
+    "registryFull": {
+      "title": "{{target}} nie przyjmie więcej reguł",
+      "message": "{{target}} zgłasza, że jego rejestr reguł jest pełny: nowe i zmienione reguły czekają, aż zrobi się tam miejsce."
+    }
   },
   "crash": {
     "title": "Panel telemetrii przestał działać",

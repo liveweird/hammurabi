@@ -259,7 +259,7 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `TOADIE_API_KEY` | *(blank)* | Hammurabi's Toadie integration key (scope `rules`). A **secret**: never logged, printed or returned; the Kubernetes manifest reads it from `hammurabi-secrets` (`TOADIE_API_KEY`, optional). |
 | `TOADIE_ALLOWED_CIDRS` | *(blank)* | Comma-separated private ranges (`10.20.0.0/16`, at most /8) that Toadie's host may resolve to; needed only when Toadie sits on a private address. Never allowed, whatever it says: loopback, link-local (`169.254.169.254`), the metadata addresses `100.100.100.200`, `168.63.129.16` and `fd00:ec2::254`, any-local, multicast, `240.0.0.0/4` and the other reserved or translation ranges. |
 | `TOADIE_RESYNC_INTERVAL_SECONDS` | `21600` | How often every rule is pushed to Toadie again, 300..604800 (validated on every boot). |
-| `TOADIE_OUTBOX_ENABLED` / `TOADIE_OUTBOX_INTERVAL_SECONDS` | `true` / `15` | The delivery loop's switch and its tick, 1..3600 seconds (validated on every boot). |
+| `TOADIE_OUTBOX_ENABLED` / `TOADIE_OUTBOX_INTERVAL_SECONDS` | `true` / `15` | The delivery loop's switch and its tick, 15..3600 seconds (validated on every boot). |
 | `POSTGRES_JDBC_URL` | `jdbc:postgresql://localhost:5440/hammurabi` | Flyway's JDBC URL. |
 | `POSTGRES_R2DBC_URL` | `r2dbc:postgresql://localhost:5440/hammurabi` | The runtime R2DBC URL. |
 | `POSTGRES_USER` | `hammurabi` | Database user. |

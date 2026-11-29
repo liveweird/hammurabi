@@ -154,6 +154,7 @@ class AdrReviewGateTest {
             fake.retryAfter = "7"
             val told = cast.driver.client.moveAdr(adr.id, adr.revision, AdrStatus.IN_REVIEW)
             assertEquals(HttpStatusCode.TooManyRequests, told.status)
+            assertEquals(ProblemTypes.TOADIE_BUSY, told.body<ProblemDetail>().type, "Toadie's busyness is typed, our own buckets' is not")
             assertEquals("7", told.headers["Retry-After"])
             fake.retryAfter = null
             val silent = cast.driver.client.moveAdr(adr.id, adr.revision, AdrStatus.IN_REVIEW)
@@ -214,7 +215,9 @@ class AdrReviewGateTest {
             assertEquals(HttpStatusCode.ServiceUnavailable, failing.status)
             assertEquals(ProblemTypes.TOADIE_UNAVAILABLE, failing.body<ProblemDetail>().type)
             fake.status = 429
-            assertEquals(HttpStatusCode.TooManyRequests, cast.driver.client.putEnforcement(adr.id, review.revision, other).status)
+            val busy = cast.driver.client.putEnforcement(adr.id, review.revision, other)
+            assertEquals(HttpStatusCode.TooManyRequests, busy.status)
+            assertEquals(ProblemTypes.TOADIE_BUSY, busy.body<ProblemDetail>().type)
             fake.status = null
             assertEquals(SCOPE, cast.driver.client.getAdr(adr.id).scopeQuery, "no refusal stored anything")
             assertEquals(review.revision, cast.driver.client.getAdr(adr.id).revision)
@@ -334,6 +337,7 @@ class AdrReviewGateTest {
             assertEquals(20, fake.requests.size)
             val over = cast.driver.client.saveEnforcement(adr.id, enforcementRequest("$SCOPE LIMIT 99"))
             assertEquals(HttpStatusCode.TooManyRequests, over.status)
+            assertEquals(ProblemTypes.TOADIE_BUSY, over.body<ProblemDetail>().type, "the scope-check budget is Toadie's shared limit")
             val wait = over.headers["Retry-After"]?.toIntOrNull()
             assertTrue(wait != null && wait in 1..120, "Retry-After says when: $wait")
             assertEquals(20, fake.requests.size, "the refused one was not sent")

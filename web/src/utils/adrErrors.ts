@@ -8,6 +8,8 @@ const ILLEGAL_TRANSITION = "urn:hammurabi:problem:illegal-transition";
 const ADR_FROZEN = "urn:hammurabi:problem:adr-frozen";
 const DISCUSSION_CLOSED = "urn:hammurabi:problem:discussion-closed";
 const SUCCESSOR_NOT_ACCEPTED = "urn:hammurabi:problem:successor-not-accepted";
+/** The typed 429 of everything the conformance service's shared limit causes; our own `adr-write` bucket's 429 is a plain one. */
+const TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy";
 
 /**
  * What went stale or is still missing under a write: the document moved on, the content froze, the lifecycle map refused the move, the
@@ -26,6 +28,11 @@ const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
 /** The typed conflict of a failed write, or null (not a 409, or an untyped one such as a name clash). */
 export function adrConflict(err: unknown): AdrConflict | null {
   return err instanceof ApiError && err.status === 409 ? (CONFLICT_BY_TYPE[err.type ?? ""] ?? null) : null;
+}
+
+/** True for the 429 Toadie's limits cause (its own, our cap on calls to it, a busy slot, the caller's scope-check budget), told apart by the problem type. */
+export function isToadieBusy(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 429 && err.type === TOADIE_BUSY;
 }
 
 /** Which write failed — each has its own 400 (and 409) meaning. */
@@ -74,10 +81,10 @@ export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): s
   const conflict = adrConflict(err);
   if (conflict) return t(CONFLICT_KEY[conflict]);
   return saveErrorMessage(err, t, {
-    // The per-user `adr-write` bucket (120/min): say what to do, not just the status.
-    // A move to review is where Toadie may be asked (`scope-check` bucket, or Toadie's own 429): say whose wait it is. The enforcement PUT's own kind
-    // arrives with its form.
-    tooManyRequests: kind === "transition" ? "adrs.error.conformanceBusy" : "common.error.tooManyRequests",
+    // The per-user `adr-write` bucket (120/min) is a plain 429: say what to do, not just the status. Toadie's busyness (the `scope-check`
+    // bucket, its own 429, our cap on calls to it) is the typed `toadie-busy` 429 of ANY write that asks it (a move to review, the
+    // enforcement PUT): say whose wait it is.
+    tooManyRequests: isToadieBusy(err) ? "adrs.error.conformanceBusy" : "common.error.tooManyRequests",
     forbidden: kind === "participants" ? "adrs.error.participantsForbidden" : "adrs.error.forbidden",
     notFound: NOT_FOUND[kind],
     // The untyped 409s: a name clash (create, save), a successor link that closes a cycle / meets a rival successor, or an accept on an

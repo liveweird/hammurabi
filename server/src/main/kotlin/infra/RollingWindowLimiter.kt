@@ -17,15 +17,20 @@ class RollingWindowLimiter<K : Any>(
         require(limit >= 1 && windowMillis >= 1) { "a limiter needs a positive limit and window" }
     }
 
-    /** Charges one call to [key] and answers null, or - over the limit, charging nothing - the seconds (at least 1) until a slot frees. */
+    /**
+     * Charges one call to [key] and answers null, or - over the limit, charging nothing - the seconds (at least 1) until a slot frees.
+     * With [admitBelow] the call is admitted only while FEWER than that many calls (all kinds) are in the window: a class of callers
+     * held to a lower ceiling than [limit] leaves the rest of the budget to the others (the Toadie client's reserve for background work).
+     */
     @Synchronized
-    fun tryAcquire(key: K): Long? {
+    fun tryAcquire(key: K, admitBelow: Int = limit): Long? {
         val now = clock()
         if (admitted.size > PRUNE_AT) admitted.values.removeAll { it.isEmpty() || now - it.last() >= windowMillis }
         val window = admitted.getOrPut(key) { ArrayDeque() }
         while (window.isNotEmpty() && now - window.first() >= windowMillis) window.removeFirst()
-        if (window.size >= limit) {
-            val waitMillis = window.first() + windowMillis - now
+        val ceiling = minOf(admitBelow, limit).coerceAtLeast(1)
+        if (window.size >= ceiling) {
+            val waitMillis = window[window.size - ceiling] + windowMillis - now
             return ((waitMillis + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND).coerceAtLeast(1)
         }
         window.addLast(now)

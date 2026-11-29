@@ -232,7 +232,7 @@ class ToadieOutboundGuardTest {
         val client = buildGuardedToadieHttpClient(devOrigin(), hosts, developmentMode = true, resolver = { listOf(loopback) })
         try {
             val url = "http://localhost:${fake.port}/integration/conformance/v1/rules/ADR-0001/summary"
-            assertTrue(client.get(url).bodyAsText().contains("ADR-0042"))
+            assertTrue(client.get(url).bodyAsText().contains("ADR-0001"))
             // Another port of the dev host is another origin.
             assertFailsWith<BlockedHostException> { client.get("http://localhost:${fake.port + 1}/x") }
             // The skip does not leak to another host: not even a listed one.
@@ -285,7 +285,7 @@ class ToadieOutboundGuardTest {
         )
         try {
             val url = "http://$host:${fake.port}/integration/conformance/v1/rules/ADR-0001/summary"
-            assertTrue(guarded.get(url).bodyAsText().contains("ADR-0042"), "the guarded client ignores the proxy")
+            assertTrue(guarded.get(url).bodyAsText().contains("ADR-0001"), "the guarded client ignores the proxy")
             // The negative control: the same target through a stock OkHttp client (default ProxySelector) does go to the proxy and fails.
             val plain = okhttp3.OkHttpClient.Builder().dns { listOf(loopback) }.build()
             assertFailsWith<java.io.IOException>("a client that honours the system proxy cannot reach the fake") {

@@ -21,6 +21,15 @@ class AdrsRoute {
     @Resource("my-work")
     class MyWork(val parent: AdrsRoute = AdrsRoute())
 
+    /** `POST /adrs/scope/preview` (1.4.0): Toadie's preview of a scope query; a literal, so it beats `{id}`. */
+    @Serializable
+    @Resource("scope")
+    class Scope(val parent: AdrsRoute = AdrsRoute()) {
+        @Serializable
+        @Resource("preview")
+        class Preview(val parent: Scope = Scope())
+    }
+
     @Serializable
     @Resource("{id}")
     class Id(val parent: AdrsRoute = AdrsRoute(), val id: UInt) {
@@ -39,6 +48,15 @@ class AdrsRoute {
         @Serializable
         @Resource("supersedes")
         class Supersedes(val parent: Id)
+
+        /** `GET /adrs/{id}/conformance` (1.4.0): Toadie's summary of the rule; its `records` is the paged list behind it. */
+        @Serializable
+        @Resource("conformance")
+        class Conformance(val parent: Id) {
+            @Serializable
+            @Resource("records")
+            class Records(val parent: Conformance)
+        }
 
         /** `PUT /adrs/{id}/enforcement` (1.4.0): the scope, its enforcement and the overrides. */
         @Serializable

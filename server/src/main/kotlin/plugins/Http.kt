@@ -30,7 +30,7 @@ const val MAX_REQUEST_BODY_BYTES: Long = 512L * 1024
 
 /**
  * The tight ceiling of the routes whose bodies are a handful of short fields: the anonymous auth routes (an unauthenticated caller can
- * reach them, so they must not buffer half a megabyte per request). Same 413.
+ * reach them, so they must not buffer half a megabyte per request) and the scope preview. Same 413.
  */
 const val MAX_SMALL_REQUEST_BODY_BYTES: Long = 16L * 1024
 
@@ -61,6 +61,8 @@ private val SMALL_BODY_PATHS = setOf(
     "/api/v1/refresh",
     "/api/v1/password-reset",
     "/api/v1/password-reset/confirm",
+    // The scope preview (1.4.0): a query of at most 2,000 UTF-16 units (12,000 bytes if every unit is `\u`-escaped) and a sample size.
+    "/api/v1/adrs/scope/preview",
 )
 
 private val ADR_DOCUMENT_PATH = Regex("^/api/v1/adrs(/[0-9]+)?$")

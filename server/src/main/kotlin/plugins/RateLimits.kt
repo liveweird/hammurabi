@@ -60,7 +60,7 @@ internal class RateLimitAuditThrottle(
 
 /**
  * Every token bucket the routes ride (per client IP, except [TELEMETRY], [DIRECTORY], [MY_WORK], [READ_STATE], [EXPORT],
- * [PASSWORD_CHANGE], [ADR_WRITE] and [SCOPE_CHECK]: per signed-in user), named in one place so a
+ * [PASSWORD_CHANGE], [ADR_WRITE], [SCOPE_CHECK], [TOADIE_READ] and [CONFORMANCE]: per signed-in user), named in one place so a
  * feature module never has to know another's constant (the auth module used to import the try-it bucket's name — a layering
  * inversion the checkup removed). Route files reference these names; only this plugin installs them.
  */
@@ -129,14 +129,31 @@ object RateLimits {
      */
     const val ADR_WRITE = "adr-write"
     /**
-     * `scope-check`, 20/min per signed-in user (1.4.0): the calls to Toadie's scope check (the review gate, the enforcement PUT and the
-     * preview proxy of a later increment), which all spend ONE integration key's 120 a minute shared by every user, so `adr-write` (also
+     * `scope-check`, 20/min per signed-in user (1.4.0): the calls to Toadie's scope check (the review gate, the enforcement PUT and
+     * `POST /adrs/scope/preview`), which all spend ONE integration key's 120 a minute shared by every user, so `adr-write` (also
      * 120) could drain it alone. UNLIKE the other buckets it is not mounted on a route: `adrs/AdrScopeCheck.kt` charges it
      * (`RollingWindowLimiter`) exactly where a call is about to be made, so a refused caller, a stale revision and a move without a scope
-     * spend nothing. Exhausted it is a `429` with `Retry-After` (the generic body). The process-wide cap on all Toadie calls is
+     * spend nothing. Exhausted it is a `429` with `Retry-After` (the typed `toadie-busy`). The process-wide cap on all Toadie calls is
      * `toadie/HttpToadieClient.kt`'s 110 a minute.
      */
     const val SCOPE_CHECK = "scope-check"
+    /**
+     * `GET /api/v1/adrs/{id}/conformance` and `.../conformance/records` (1.4.0): the reads that proxy Toadie's summary and records, ONE
+     * bucket per SIGNED-IN USER, 60/min in every mode. The panel reads a summary (cached 60 s per ADR) and pages the records a few times
+     * a minute; the bound is for a runaway client, since a call that misses the cache spends the integration key's 120 a minute shared
+     * by every user (the process cap of 110, of which 80 interactive, is `toadie/HttpToadieClient.kt`'s; [TOADIE_READ] bounds the misses).
+     * It rides INSIDE `authenticate {}`
+     * and before the id is looked up. Exhausted it is a plain `429` (Toadie's own limits are the typed `toadie-busy`).
+     */
+    const val CONFORMANCE = "conformance"
+    /**
+     * `toadie-read`, 30/min per signed-in user (1.4.0): the calls a summary that missed its cache and every records page make to Toadie.
+     * NOT mounted on a route (the [SCOPE_CHECK] idiom): `adrs/AdrConformanceService.kt` charges it (`RollingWindowLimiter`) only where a
+     * call is about to be sent, so a cached answer, a no-scope ADR and a refused caller spend nothing. It keeps one account's reads from
+     * taking the client's whole 110 a minute, which the `conformance` request bucket (60) alone cannot (a records page is never a hit).
+     * Exhausted it is the typed `toadie-busy` `429` with `Retry-After`; no audit line.
+     */
+    const val TOADIE_READ = "toadie-read"
 
     const val DEFAULT_REFRESH_PER_MINUTE = 30
     /**
@@ -154,6 +171,8 @@ object RateLimits {
     private const val PASSWORD_CHANGE_PER_MINUTE = 5
     private const val ADR_WRITE_PER_MINUTE = 120
     private const val SCOPE_CHECK_PER_MINUTE = 20
+    private const val CONFORMANCE_PER_MINUTE = 60
+    private const val TOADIE_READ_PER_MINUTE = 30
     private const val MFA_PER_MINUTE = 10
     private const val PASSWORD_RESET_CONFIRM_PER_MINUTE = 10
     private const val LOGIN_PER_MINUTE_PRODUCTION = 10
@@ -188,13 +207,15 @@ object RateLimits {
     internal fun passwordChangeLimit() = PASSWORD_CHANGE_PER_MINUTE
     internal fun adrWriteLimit() = ADR_WRITE_PER_MINUTE
     internal fun scopeCheckLimit() = SCOPE_CHECK_PER_MINUTE
+    internal fun conformanceLimit() = CONFORMANCE_PER_MINUTE
+    internal fun toadieReadLimit() = TOADIE_READ_PER_MINUTE
     internal fun mfaLimit() = MFA_PER_MINUTE
     internal fun passwordResetConfirmLimit() = PASSWORD_RESET_CONFIRM_PER_MINUTE
 }
 
 /**
  * The buckets (see application.yaml `security.rateLimit` and security.md): per IP, except the per-USER telemetry, directory,
- * my-work, read-state, export, password-change and adr-write buckets.
+ * my-work, read-state, export, password-change, adr-write and conformance buckets.
  * Login and password-reset follow the mode — production keeps them tight, development lifts them so one host
  * driving the e2e suite is not throttled (the per-account lockout and the per-email throttle are the
  * abuse defences in both modes); refresh, ready, MFA and the password-reset confirm are the same in every mode. Installed here, before
@@ -220,6 +241,7 @@ fun Application.configureRateLimits() {
             EXPORT to exportLimit(),
             PASSWORD_CHANGE to passwordChangeLimit(),
             ADR_WRITE to adrWriteLimit(),
+            CONFORMANCE to conformanceLimit(),
         )
     }
     install(RateLimit) {
@@ -234,7 +256,8 @@ fun Application.configureRateLimits() {
                 }
             }
         }
-        // The per-USER buckets (telemetry, directory, my-work, read-state, export, password-change, adr-write). The routes mount them
+        // The per-USER buckets (telemetry, directory, my-work, read-state, export, password-change, adr-write, conformance). Routes mount
+        // them
         // INSIDE `authenticate {}` (telemetry/TelemetryRoutes.kt, users/UserRoutes.kt, adrs/AdrRoutes.kt, ...), so this key runs only for a
         // verified token: an anonymous call is a 401 that never reaches it and never creates a limiter.
         // The plugin keeps one limiter per key and drops it after its refill period, so memory is bounded by the accounts active

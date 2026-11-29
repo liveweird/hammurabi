@@ -131,7 +131,11 @@ class FakeToadie : AutoCloseable {
                 rawBody != null -> call.respondText(rawBody.orEmpty(), ContentType.Application.Json)
                 malformed -> call.respondText("this is not json", ContentType.Application.Json)
                 oversizeBytes > 0 -> call.respondText(" ".repeat(oversizeBytes) + "{}", ContentType.Application.Json)
-                else -> call.respondText(ConformanceContract.text(fixture), ContentType.Application.Json)
+                // The rule key of the answer is the one asked for (Toadie answers for the rule in the path).
+                else -> call.respondText(
+                    ConformanceContract.text(fixture).replace("ADR-0042", call.parameters["key"] ?: "ADR-0042"),
+                    ContentType.Application.Json,
+                )
             }
         } finally {
             inFlight.decrementAndGet()

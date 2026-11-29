@@ -1,0 +1,282 @@
+package ch.nokillswit
+
+import ch.nokillswit.adrs.ConformanceAnswer
+import ch.nokillswit.adrs.ConformanceFailure
+import ch.nokillswit.infra.db.ToadieConformanceGateway
+import ch.nokillswit.infra.db.webAddress
+import ch.nokillswit.toadie.BlueprintCount
+import ch.nokillswit.toadie.ConformanceRecord
+import ch.nokillswit.toadie.EntitySample
+import ch.nokillswit.toadie.LatestResult
+import ch.nokillswit.toadie.PreviewResponse
+import ch.nokillswit.toadie.QueryDiagnostic
+import ch.nokillswit.toadie.RecordsPage
+import ch.nokillswit.toadie.RuleDocument
+import ch.nokillswit.toadie.RuleResponse
+import ch.nokillswit.toadie.SummaryResponse
+import ch.nokillswit.toadie.TeamCount
+import ch.nokillswit.toadie.TeamSummary
+import ch.nokillswit.toadie.ToadieClient
+import ch.nokillswit.toadie.ToadieFailure
+import ch.nokillswit.toadie.ToadiePriority
+import ch.nokillswit.toadie.ToadieResult
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Toadie is another trust domain: `ToadieConformanceGateway` (the composition root's adapter) BOUNDS every answer before the ADR side
+ * sees it. An over-answering stub client stands in for Toadie: what is merely too much is cut, what breaks the contract is
+ * `MALFORMED_RESPONSE`.
+ */
+class ConformanceBoundsTest {
+    private var preview: ToadieResult<PreviewResponse> = ToadieResult.Ok(previewOf())
+    private var summary: ToadieResult<SummaryResponse> = ToadieResult.Ok(summaryOf())
+    private var records: ToadieResult<RecordsPage> = ToadieResult.Ok(pageOf(emptyList()))
+
+    private val gateway = ToadieConformanceGateway(
+        object : ToadieClient {
+            override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = preview
+            override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> = error("not used")
+            override suspend fun getSummary(key: String, priority: ToadiePriority) = summary
+            override suspend fun getRecords(
+                key: String,
+                status: String?,
+                team: String?,
+                page: Int,
+                pageSize: Int,
+                priority: ToadiePriority,
+            ) = records
+        },
+        enabled = true,
+    )
+
+    private fun entity(n: Int = 1, identifier: String = "svc-$n") = EntitySample(n.toLong(), "service", identifier, "Title $n", "team-$n")
+
+    private fun previewOf(
+        diagnostics: List<QueryDiagnostic> = emptyList(),
+        total: Int = 5,
+        byBlueprint: List<BlueprintCount> = listOf(BlueprintCount("service", 5)),
+        byTeam: List<TeamCount> = listOf(TeamCount("a", 5)),
+        undetermined: Int = 0,
+        sample: List<EntitySample> = emptyList(),
+    ) = PreviewResponse(diagnostics, total, byBlueprint, byTeam, undetermined, sample, 1L)
+
+    private fun summaryOf(
+        key: String = "ADR-0042",
+        total: Int = 3,
+        byStatus: Map<String, Int> = mapOf("COMPLIANT" to 3),
+        byTeam: List<TeamSummary> = emptyList(),
+        undetermined: Int = 0,
+    ) = SummaryResponse(key, 1, null, null, total, byStatus, byTeam, undetermined)
+
+    private fun row(
+        status: String = "COMPLIANT",
+        mode: String = "AUTOMATED",
+        n: Int = 1,
+        latest: LatestResult? = null,
+        dueOn: String? = null,
+    ) =
+        ConformanceRecord(entity(n), status, mode, 5L, latest, null, dueOn, null)
+
+    private fun pageOf(items: List<ConformanceRecord>, page: Int = 1, pageSize: Int = 20, total: Long = items.size.toLong()) =
+        RecordsPage(items, page, pageSize, total)
+
+    private fun <T> ConformanceAnswer<T>.value(): T = assertIs<ConformanceAnswer.Ok<T>>(this).value
+
+    private fun ConformanceAnswer<*>.assertMalformed(why: String) {
+        assertEquals(ConformanceAnswer.Unavailable(ConformanceFailure.MALFORMED_RESPONSE), this, why)
+    }
+
+    // --- the preview ---
+
+    @Test
+    fun `a preview shows at most the sample asked for, and at most 50 diagnostics`() = runBlocking {
+        preview = ToadieResult.Ok(previewOf(sample = List(50) { entity(it) }, diagnostics = List(80) { QueryDiagnostic("E_$it") }))
+        val answer = gateway.preview("q", 20).value()
+        assertEquals(20, answer.sample.size)
+        assertEquals(50, answer.diagnostics.size)
+        assertEquals(0, gateway.preview("q", 0).value().sample.size)
+    }
+
+    @Test
+    fun `a diagnostic code that is not a token reads UNKNOWN, its texts are cut at 500, a position under 1 is dropped`() = runBlocking {
+        val codes = listOf("SYNTAX_ERROR", "lower", "HAS SPACE", "", "<script>", "A".repeat(65), "A".repeat(64))
+        preview = ToadieResult.Ok(
+            previewOf(
+                diagnostics = codes.map { QueryDiagnostic(it, "m".repeat(900), 0, -3, 2, 7, "s".repeat(501)) },
+            ),
+        )
+        val shown = gateway.preview("q", 1).value().diagnostics
+        assertEquals(listOf("SYNTAX_ERROR", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN", "A".repeat(64)), shown.map { it.code })
+        assertTrue(shown.all { it.message?.length == 500 && it.suggestion?.length == 500 })
+        assertTrue(shown.all { it.line == null && it.column == null && it.endLine == 2 && it.endColumn == 7 })
+    }
+
+    @Test
+    fun `the teams and blueprints keep the 100 largest, biggest first, and every name is cut at 300 characters`() = runBlocking {
+        preview = ToadieResult.Ok(
+            previewOf(
+                byTeam = List(150) { TeamCount("t$it".padEnd(400, 'x'), it) },
+                byBlueprint = List(120) { BlueprintCount("b$it", it) },
+                sample = listOf(
+                    entity(identifier = "i".repeat(500)).copy(title = "t".repeat(500), team = "m".repeat(500), blueprint = "b".repeat(500)),
+                ),
+            ),
+        )
+        val answer = gateway.preview("q", 20).value()
+        assertEquals((149 downTo 50).toList(), answer.byTeam.map { it.count })
+        assertEquals((119 downTo 20).toList(), answer.byBlueprint.map { it.count })
+        assertTrue(answer.byTeam.all { it.team?.length == 300 })
+        val shown = answer.sample.single()
+        assertEquals(listOf(300, 300, 300, 300), listOf(shown.identifier, shown.title, shown.team, shown.blueprint).map { it?.length })
+    }
+
+    @Test
+    fun `a negative count anywhere in a preview is MALFORMED_RESPONSE`() = runBlocking {
+        for ((name, bad) in mapOf(
+            "total" to previewOf(total = -1),
+            "undetermined" to previewOf(undetermined = -1),
+            "a blueprint count" to previewOf(byBlueprint = listOf(BlueprintCount("s", -1))),
+            "a team count" to previewOf(byTeam = listOf(TeamCount("t", -1))),
+        )) {
+            preview = ToadieResult.Ok(bad)
+            gateway.preview("q", 1).assertMalformed(name)
+        }
+    }
+
+    // --- the summary ---
+
+    @Test
+    fun `a summary of another rule is MALFORMED_RESPONSE, and so is a negative count`() = runBlocking {
+        summary = ToadieResult.Ok(summaryOf(key = "ADR-0007"))
+        gateway.summary("ADR-0042").assertMalformed("another rule's key")
+        for ((name, bad) in mapOf(
+            "total" to summaryOf(total = -1),
+            "undetermined" to summaryOf(undetermined = -5),
+            "a status" to summaryOf(byStatus = mapOf("STALE" to -1)),
+            "a team total" to summaryOf(byTeam = listOf(TeamSummary("t", -1, emptyMap()))),
+            "a team status" to summaryOf(byTeam = listOf(TeamSummary("t", 1, mapOf("STALE" to -1)))),
+        )) {
+            summary = ToadieResult.Ok(bad)
+            gateway.summary("ADR-0042").assertMalformed(name)
+        }
+    }
+
+    @Test
+    fun `a summary keeps the six statuses, the 100 teams with most assets, and nothing it does not know`() = runBlocking {
+        summary = ToadieResult.Ok(
+            summaryOf(
+                byStatus = mapOf("STALE" to 2, "BOGUS" to 9),
+                byTeam = List(150) { TeamSummary("t$it", it, mapOf("STALE" to it, "BOGUS" to 1)) },
+            ),
+        )
+        val answer = gateway.summary("ADR-0042").value()!!
+        assertEquals(listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE"), answer.byStatus.keys.toList())
+        assertEquals(2, answer.byStatus.getValue("STALE"))
+        assertEquals((149 downTo 50).toList(), answer.byTeam.map { it.total })
+        assertTrue(answer.byTeam.all { it.byStatus.keys == setOf("STALE") })
+    }
+
+    @Test
+    fun `Toadie's 404 on a summary or a page is the never-pushed answer`() = runBlocking {
+        summary = ToadieResult.Failed(ToadieFailure.NOT_FOUND)
+        records = ToadieResult.Failed(ToadieFailure.NOT_FOUND)
+        assertNull(gateway.summary("ADR-0042").value())
+        assertNull(gateway.records("ADR-0042", null, null, 1, 20).value())
+    }
+
+    // --- the records ---
+
+    @Test
+    fun `a page has at most pageSize rows and OUR page and pageSize, whatever Toadie echoes`() = runBlocking {
+        records = ToadieResult.Ok(pageOf(List(500) { row(n = it) }, page = 9, pageSize = 500, total = 12_345))
+        val answer = gateway.records("ADR-0042", null, null, 3, 20).value()!!
+        assertEquals(20, answer.items.size)
+        assertEquals(3, answer.page)
+        assertEquals(20, answer.pageSize)
+        assertEquals(12_345L, answer.total)
+    }
+
+    @Test
+    fun `a negative total, a status or a mode that is not ours is MALFORMED_RESPONSE`() = runBlocking {
+        for ((name, bad) in mapOf(
+            "a negative total" to pageOf(listOf(row()), total = -1),
+            "an unknown status" to pageOf(listOf(row(status = "ON_FIRE"))),
+            "a lower-case status" to pageOf(listOf(row(status = "compliant"))),
+            "an unknown mode" to pageOf(listOf(row(mode = "TELEPATHY"))),
+        )) {
+            records = ToadieResult.Ok(bad)
+            gateway.records("ADR-0042", null, null, 1, 20).assertMalformed(name)
+        }
+    }
+
+    @Test
+    fun `a row past the page is not looked at, a long string is cut, a day that is not a day is dropped`() = runBlocking {
+        records = ToadieResult.Ok(
+            pageOf(
+                listOf(
+                    row(latest = LatestResult("v".repeat(900), 1, "https://ci.example.com/1", "r".repeat(900)), dueOn = "2027-01-02"),
+                    row(n = 2, dueOn = "soon"),
+                    row(n = 3, status = "ON_FIRE"), // beyond pageSize 2: cut before it is judged
+                ),
+            ),
+        )
+        val items = gateway.records("ADR-0042", null, null, 1, 2).value()!!.items
+        assertEquals(2, items.size)
+        assertEquals(listOf(300, 300), listOf(items[0].latest?.verdict?.length, items[0].latest?.reporter?.length))
+        assertEquals(listOf("2027-01-02", null), items.map { it.dueOn })
+    }
+
+    @Test
+    fun `a waiver is kept only as an object`() = runBlocking {
+        val object1 = JsonObject(mapOf("reason" to JsonPrimitive("legacy")))
+        records = ToadieResult.Ok(pageOf(listOf(row().copy(waiver = object1), row(n = 2).copy(waiver = JsonPrimitive("text")))))
+        assertEquals(listOf(object1, null), gateway.records("ADR-0042", null, null, 1, 20).value()!!.items.map { it.waiver })
+    }
+
+    @Test
+    fun `evidence is a link only when it is a plain http(s) address - the whole matrix`() {
+        val kept = listOf(
+            "https://ci.example.com/runs/991", "http://ci.example.com/1", "HTTPS://CI.EXAMPLE.COM/x", "https://ci.example.com:8443/a?b=c#d",
+            "https://192.0.2.7/run", "https://[2001:db8::1]/run", "https://" + "h".repeat(20) + ".example.com/" + "p".repeat(2000),
+        )
+        for (url in kept) assertEquals(url, webAddress(url), url)
+        val dropped = listOf(
+            null, "", " ", " https://ci.example.com/1", "https://ci.example.com/1 ", "https://ci.example.com/\u0007",
+            "https://ci.example.com/\n", "javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:msgbox(1)", "data:text/html,x",
+            "file:///etc/passwd", "ftp://ci.example.com/1",
+            "//ci.example.com/1", "/runs/1", "runs/1", "https:///nohost", "https:opaque", "https://user@ci.example.com/1",
+            "https://user:pw@ci.example.com/1", "https://", "mailto:a@b.c", "https://ci.example.com/" + "p".repeat(2100),
+        )
+        for (url in dropped) assertNull(webAddress(url), "$url")
+    }
+
+    @Test
+    fun `evidence is bounded inside a record too - the row keeps everything else`() = runBlocking {
+        records = ToadieResult.Ok(
+            pageOf(
+                listOf(
+                    row(latest = LatestResult("PASS", 7, "javascript:alert(1)", "ci")),
+                    row(n = 2, latest = LatestResult("PASS", 7, "https://ci.example.com/1", null)),
+                ),
+            ),
+        )
+        val items = gateway.records("ADR-0042", null, null, 1, 20).value()!!.items
+        assertEquals(listOf(null, "https://ci.example.com/1"), items.map { it.latest?.evidenceUrl })
+        assertEquals(listOf("ci", null), items.map { it.latest?.reporter })
+    }
+
+    @Test
+    fun `a failure keeps its code and Toadie's own Retry-After`() = runBlocking {
+        preview = ToadieResult.Failed(ToadieFailure.RATE_LIMITED, 7)
+        assertEquals(ConformanceAnswer.Unavailable(ConformanceFailure.RATE_LIMITED, 7), gateway.preview("q", 1))
+        summary = ToadieResult.Failed(ToadieFailure.UNAUTHORIZED)
+        assertEquals(ConformanceAnswer.Unavailable(ConformanceFailure.UNAUTHORIZED), gateway.summary("ADR-0042"))
+    }
+}

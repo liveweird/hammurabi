@@ -30,6 +30,12 @@ import kotlinx.serialization.SerializationException
 /** At most this many calls are in flight at once (the contract's bounded concurrency; Toadie holds four query permits in all). */
 internal const val TOADIE_MAX_IN_FLIGHT = 2
 
+/** At most this many of the two slots may hold an [ToadiePriority.INTERACTIVE] call at a time: the other stays for background work. */
+internal const val TOADIE_INTERACTIVE_SLOTS = 1
+
+/** An [ToadiePriority.INTERACTIVE] call is admitted only while fewer than this many calls (any kind) are in the minute: 30 stay free. */
+internal const val TOADIE_INTERACTIVE_CALLS_PER_MINUTE = 80
+
 /** How long a call waits for one of the two in-flight slots before it is [ToadieFailure.BUSY] (nothing sent). */
 internal const val TOADIE_PERMIT_WAIT_MILLIS = 2_000L
 
@@ -79,42 +85,52 @@ class HttpToadieClient internal constructor(
         this(http, baseUrl, apiKey, maxResponseBytes, TOADIE_PERMIT_WAIT_MILLIS)
 
     private val permits = Semaphore(TOADIE_MAX_IN_FLIGHT)
+    private val interactivePermits = Semaphore(TOADIE_INTERACTIVE_SLOTS)
     private val apiBase = baseUrl + CONTRACT_PATH
 
-    override suspend fun preview(query: String, sampleSize: Int): ToadieResult<PreviewResponse> = call(
-        HttpMethod.Post, "/scope/preview", PreviewResponse.serializer(),
+    override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority): ToadieResult<PreviewResponse> = call(
+        HttpMethod.Post, "/scope/preview", PreviewResponse.serializer(), priority,
         body = ToadieJson.encodeToString(PreviewRequest.serializer(), PreviewRequest(query, sampleSize)),
     )
 
-    override suspend fun putRule(document: RuleDocument): ToadieResult<RuleResponse> {
+    override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> {
         if (!RULE_KEY.matches(document.key)) return ToadieResult.Failed(ToadieFailure.BAD_REQUEST)
         return call(
-            HttpMethod.Put, "/rules/${document.key}", RuleResponse.serializer(),
+            HttpMethod.Put, "/rules/${document.key}", RuleResponse.serializer(), priority,
             body = ToadieJson.encodeToString(RuleDocument.serializer(), document),
         )
     }
 
-    override suspend fun getSummary(key: String): ToadieResult<SummaryResponse> {
+    override suspend fun getSummary(key: String, priority: ToadiePriority): ToadieResult<SummaryResponse> {
         if (!RULE_KEY.matches(key)) return ToadieResult.Failed(ToadieFailure.BAD_REQUEST)
-        return call(HttpMethod.Get, "/rules/$key/summary", SummaryResponse.serializer())
+        return call(HttpMethod.Get, "/rules/$key/summary", SummaryResponse.serializer(), priority)
     }
 
-    override suspend fun getRecords(key: String, status: String?, team: String?, page: Int, pageSize: Int): ToadieResult<RecordsPage> {
+    override suspend fun getRecords(
+        key: String,
+        status: String?,
+        team: String?,
+        page: Int,
+        pageSize: Int,
+        priority: ToadiePriority,
+    ): ToadieResult<RecordsPage> {
         if (!RULE_KEY.matches(key)) return ToadieResult.Failed(ToadieFailure.BAD_REQUEST)
         val query = listOfNotNull(status?.let { "status" to it }, team?.let { "team" to it }) +
             listOf("page" to page.toString(), "pageSize" to pageSize.toString())
-        return call(HttpMethod.Get, "/rules/$key/records", RecordsPage.serializer(), query)
+        return call(HttpMethod.Get, "/rules/$key/records", RecordsPage.serializer(), priority, query)
     }
 
     private suspend fun <T> call(
         method: HttpMethod,
         path: String,
         serializer: KSerializer<T>,
+        priority: ToadiePriority,
         query: List<Pair<String, String>> = emptyList(),
         body: String? = null,
-    ): ToadieResult<T> = withBoundedPermit {
-        // Charged only for a call that is about to be sent (a busy or invalid one spends nothing).
-        callBudget.tryAcquire(Unit)?.let { return@withBoundedPermit ToadieResult.Failed(ToadieFailure.RATE_LIMITED, it) }
+    ): ToadieResult<T> = withBoundedPermit(priority) {
+        // Charged only for a call that is about to be sent (a busy or invalid one spends nothing); an interactive call sees only its 80.
+        val ceiling = if (priority == ToadiePriority.INTERACTIVE) TOADIE_INTERACTIVE_CALLS_PER_MINUTE else TOADIE_MAX_CALLS_PER_MINUTE
+        callBudget.tryAcquire(Unit, ceiling)?.let { return@withBoundedPermit ToadieResult.Failed(ToadieFailure.RATE_LIMITED, it) }
         catchingFailures(
             block = {
                 http.prepareRequest(apiBase + path) {
@@ -140,18 +156,29 @@ class HttpToadieClient internal constructor(
      * two slots are shared by every signed-in user's preview and the outbox). `held` is set in the same non-suspending step that the
      * acquire returns in, so a timeout that fires right after the grant cannot leak the permit.
      */
-    private suspend fun <T> withBoundedPermit(block: suspend () -> ToadieResult<T>): ToadieResult<T> {
-        var held = false
-        withTimeoutOrNull(permitWaitMillis) {
-            permits.acquire()
-            held = true
+    private suspend fun <T> withBoundedPermit(priority: ToadiePriority, block: suspend () -> ToadieResult<T>): ToadieResult<T> {
+        val interactive = priority == ToadiePriority.INTERACTIVE
+        // An interactive call holds the (single) interactive slot AND one of the two: the second slot stays for background work.
+        if (interactive && !interactivePermits.acquireWithin()) return ToadieResult.Failed(ToadieFailure.BUSY)
+        if (!permits.acquireWithin()) {
+            if (interactive) interactivePermits.release()
+            return ToadieResult.Failed(ToadieFailure.BUSY)
         }
-        if (!held) return ToadieResult.Failed(ToadieFailure.BUSY)
         try {
             return block()
         } finally {
             permits.release()
+            if (interactive) interactivePermits.release()
         }
+    }
+
+    private suspend fun Semaphore.acquireWithin(): Boolean {
+        var held = false
+        withTimeoutOrNull(permitWaitMillis) {
+            acquire()
+            held = true
+        }
+        return held
     }
 
     private suspend fun <T> answer(response: HttpResponse, serializer: KSerializer<T>): ToadieResult<T> {

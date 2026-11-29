@@ -198,7 +198,7 @@ fun Application.configureErrorHandling() {
             // bucket's own requestKey, plugins/RateLimits.kt) and the path — never the client address
             // (X-Forwarded-For-derived, so attacker-chosen text) or the query string. Coalesced to one event per
             // bucket per minute (per bucket AND user for the per-user telemetry, directory, read-state, export,
-            // password-change and adr-write buckets, which also name `byUserId`)
+            // password-change, adr-write and conformance buckets, which also name `byUserId`)
             // carrying `suppressed` (the rejections folded in since the previous one), so a flood cannot write a
             // line per request.
             val bucket = call.attributes.getOrNull(RateLimitBucketKey) ?: "unknown"

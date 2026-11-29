@@ -6,13 +6,16 @@ import ch.nokillswit.authz.ForbiddenException
 import ch.nokillswit.authz.ServiceUnavailableException
 import ch.nokillswit.authz.TooManyRequestsException
 import ch.nokillswit.infra.ProblemTypes
+import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.infra.revision.RevisionConflictException
 import io.ktor.server.plugins.BadRequestException
+import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
 
 /**
  * What the ADR side needs of the conformance service (Toadie), as an interface it OWNS so `adrs/` never names `toadie/`
- * (`PackageBoundaryTest`): the composition root adapts the real client to it (`ToadieConformanceGateway`, `infra/db/Database.kt`).
+ * (`PackageBoundaryTest`): the composition root adapts the real client to it (`ToadieConformanceGateway`,
+ * `infra/db/ToadieConformanceGateway.kt`).
  * A call may be slow (up to its 10 s budget), so NO caller holds a transaction or a lock across it: peek, call, then lock and
  * re-check ([AdrService.checkedScope]).
  */
@@ -22,6 +25,22 @@ interface ConformanceGateway {
 
     /** Toadie's check of a scope query (`POST .../scope/preview`, a sample of none): clean, refused with diagnostics, or no verdict. */
     suspend fun checkScope(query: String): ScopeCheck
+
+    /** The preview proxy (6.3): the counts and a sample of what [query] matches, its diagnostics passed through as data. */
+    suspend fun preview(query: String, sampleSize: Int): ConformanceAnswer<ScopePreviewResponse>
+
+    /** The summary proxy (6.6) of the rule [key]: `Ok(null)` is Toadie's 404, a rule never pushed. */
+    suspend fun summary(key: String): ConformanceAnswer<ConformanceSummary?>
+
+    /** The records proxy (6.7) of the rule [key], one page; `Ok(null)` is Toadie's 404, a rule never pushed. */
+    suspend fun records(key: String, status: String?, team: String?, page: Int, pageSize: Int): ConformanceAnswer<ConformanceRecordsPage?>
+}
+
+/** One answer of a proxied call: the value, or why Toadie gave none (a [ConformanceFailure] code, and its `Retry-After` for a limit). */
+sealed interface ConformanceAnswer<out T> {
+    data class Ok<T>(val value: T) : ConformanceAnswer<T>
+
+    data class Unavailable(val failure: ConformanceFailure, val retryAfterSeconds: Long? = null) : ConformanceAnswer<Nothing>
 }
 
 /** Why the conformance service gave no answer: the codes of the client's `ToadieFailure`, one for one (the adapter maps by name). */
@@ -63,7 +82,8 @@ private fun ConformanceFailure.unavailableDetail(): String = when (this) {
     ConformanceFailure.DISABLED -> "Conformance checking is not enabled on this deployment"
     ConformanceFailure.UNREACHABLE -> "The conformance service could not be reached"
     ConformanceFailure.TIMEOUT -> "The conformance service did not answer in time"
-    ConformanceFailure.UNAUTHORIZED, ConformanceFailure.FORBIDDEN -> "The conformance service refused this deployment's credentials"
+    ConformanceFailure.UNAUTHORIZED, ConformanceFailure.FORBIDDEN ->
+        "The conformance service rejected this deployment's integration key; an administrator has to check the key and its scope"
     ConformanceFailure.NOT_FOUND -> "The conformance service is not enabled on its side"
     ConformanceFailure.BAD_REQUEST -> "The conformance service refused the request"
     ConformanceFailure.SERVER_ERROR -> "The conformance service is failing"
@@ -93,17 +113,54 @@ internal fun ScopeCheck.requireClean() {
             }
             throw BadRequestException(diagnosticsDetail(findings))
         }
-        is ScopeCheck.Unavailable -> when (failure) {
-            ConformanceFailure.RATE_LIMITED -> throw busy(retryAfterSeconds ?: DEFAULT_RATE_LIMIT_RETRY_SECONDS)
-            ConformanceFailure.BUSY -> throw busy(retryAfterSeconds ?: DEFAULT_BUSY_RETRY_SECONDS)
-            else -> throw conformanceUnavailable(failure)
+        is ScopeCheck.Unavailable -> throw unavailableRefusal(failure, retryAfterSeconds)
+    }
+}
+
+/**
+ * What a call that gave no answer becomes, for the gate, the PUT and the proxies alike: a rate-limited or busy service a typed `429`
+ * ([ProblemTypes.TOADIE_BUSY]) with `Retry-After` (Toadie's value, else 60 s / 5 s; at most 120 s), every other failure the typed `503`.
+ */
+internal fun unavailableRefusal(failure: ConformanceFailure, retryAfterSeconds: Long?): RuntimeException = when (failure) {
+    ConformanceFailure.RATE_LIMITED -> busy(retryAfterSeconds ?: DEFAULT_RATE_LIMIT_RETRY_SECONDS)
+    ConformanceFailure.BUSY -> busy(retryAfterSeconds ?: DEFAULT_BUSY_RETRY_SECONDS)
+    else -> conformanceUnavailable(failure)
+}
+
+private fun busy(retryAfterSeconds: Long) = TooManyRequestsException(
+    "The conformance service is busy; retry shortly", ProblemTypes.TOADIE_BUSY,
+    retryAfterSeconds.coerceIn(1, MAX_RETRY_AFTER_SECONDS).toInt(),
+)
+
+/**
+ * At most ONE call to Toadie in flight per signed-in user, across the review gate, the enforcement PUT, the preview and the two proxy
+ * reads: a second one while the first runs is a typed `toadie-busy` `429` (5 s) and is never sent, so one account cannot hold the
+ * client's two slots with parallel requests. Per process, bounded by the users with a call running now.
+ */
+class UserFlights {
+    private val running = ConcurrentHashMap.newKeySet<UInt>()
+
+    suspend fun <T> single(userId: UInt, block: suspend () -> T): T {
+        if (!running.add(userId)) throw busy(DEFAULT_BUSY_RETRY_SECONDS)
+        try {
+            return block()
+        } finally {
+            running.remove(userId)
         }
     }
 }
 
-private fun busy(retryAfterSeconds: Long) = TooManyRequestsException(
-    "The conformance service is busy; retry shortly", retryAfterSeconds = retryAfterSeconds.coerceIn(1, MAX_RETRY_AFTER_SECONDS).toInt(),
-)
+/**
+ * Charges one call of [userId] to the per-user `scope-check` budget (`RateLimits.SCOPE_CHECK`) or refuses it: a typed `429`
+ * ([ProblemTypes.TOADIE_BUSY], the call would spend Toadie's shared limit) with the seconds until a slot frees.
+ */
+internal fun RollingWindowLimiter<UInt>.requireSlot(userId: UInt) {
+    tryAcquire(userId)?.let { wait ->
+        throw TooManyRequestsException(
+            "Too many scope checks; retry shortly", ProblemTypes.TOADIE_BUSY, wait.coerceIn(1, MAX_RETRY_AFTER_SECONDS).toInt(),
+        )
+    }
+}
 
 private fun diagnosticsDetail(findings: List<ScopeDiagnostic>): String {
     val shown = findings.take(MAX_DIAGNOSTICS_SHOWN).joinToString(", ") { finding ->
@@ -156,11 +213,10 @@ internal suspend fun AdrService.checkedScope(id: UInt, caller: CallerPrincipal, 
     val peeked = peek(id, caller) ?: return null
     val scope = scopeToCheck(peeked) ?: return null
     // The per-user `scope-check` bucket (RateLimits.SCOPE_CHECK), charged exactly here: a call is about to be made.
-    scopeChecks.tryAcquire(caller.userId)?.let { wait ->
-        val retryAfter = wait.coerceIn(1, MAX_RETRY_AFTER_SECONDS).toInt()
-        throw TooManyRequestsException("Too many scope checks; retry shortly", retryAfterSeconds = retryAfter)
+    toadieFlights.single(caller.userId) {
+        scopeChecks.requireSlot(caller.userId)
+        conformance.checkScope(scope).requireClean()
     }
-    conformance.checkScope(scope).requireClean()
     return CheckedScope(peeked.record.revision, scope)
 }
 

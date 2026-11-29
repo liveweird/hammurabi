@@ -8,6 +8,9 @@ import ch.nokillswit.adrs.ScopeCheck
 import ch.nokillswit.adrs.ScopeDiagnostic
 import ch.nokillswit.adrs.requireChecked
 import ch.nokillswit.adrs.requireClean
+import ch.nokillswit.adrs.requireSlot
+import ch.nokillswit.adrs.unavailableRefusal
+import ch.nokillswit.infra.RollingWindowLimiter
 import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.ServiceUnavailableException
 import ch.nokillswit.authz.TooManyRequestsException
@@ -50,6 +53,41 @@ class AdrScopeCheckTest {
         assertEquals(5, retry(ConformanceFailure.BUSY, null))
         assertEquals(1, retry(ConformanceFailure.RATE_LIMITED, 0))
         assertEquals(120, retry(ConformanceFailure.RATE_LIMITED, 86_400))
+    }
+
+    @Test
+    fun `every 429 Toadie causes is the typed toadie-busy - its limit, a busy slot, our cap on calls to it and the scope-check budget`() {
+        for (failure in listOf(ConformanceFailure.RATE_LIMITED, ConformanceFailure.BUSY)) {
+            val refusal = assertFailsWith<TooManyRequestsException>("$failure") { ScopeCheck.Unavailable(failure, 3).requireClean() }
+            assertEquals(ProblemTypes.TOADIE_BUSY, refusal.problemType)
+            assertEquals(3, (unavailableRefusal(failure, 3) as TooManyRequestsException).retryAfterSeconds)
+        }
+        // Every other failure is the 503 of `toadie-unavailable`, whoever asks (the gate, the PUT, the proxies).
+        for (failure in ConformanceFailure.entries - listOf(ConformanceFailure.RATE_LIMITED, ConformanceFailure.BUSY)) {
+            val refusal = unavailableRefusal(failure, 3)
+            assertEquals(ProblemTypes.TOADIE_UNAVAILABLE, (refusal as ServiceUnavailableException).problemType, "$failure")
+        }
+        var now = 0L
+        val budget = RollingWindowLimiter<UInt>(limit = 1, clock = { now })
+        budget.requireSlot(1u)
+        val exhausted = assertFailsWith<TooManyRequestsException> { budget.requireSlot(1u) }
+        assertEquals(ProblemTypes.TOADIE_BUSY, exhausted.problemType)
+        assertEquals(60, exhausted.retryAfterSeconds)
+        budget.requireSlot(2u)
+        now += 3_600_000
+        budget.requireSlot(1u)
+        val longWait = RollingWindowLimiter<UInt>(limit = 1, windowMillis = 3_600_000, clock = { now })
+        longWait.requireSlot(1u)
+        val over = assertFailsWith<TooManyRequestsException> { longWait.requireSlot(1u) }
+        assertEquals(120, over.retryAfterSeconds, "never over two minutes")
+    }
+
+    @Test
+    fun `a rejected key says so in plain words, for a 401 and a 403 alike, and names neither the key nor the address`() {
+        for (failure in listOf(ConformanceFailure.UNAUTHORIZED, ConformanceFailure.FORBIDDEN)) {
+            val detail = unavailableRefusal(failure, null).message.orEmpty()
+            assertTrue("rejected" in detail && "integration key" in detail && "administrator" in detail, detail)
+        }
     }
 
     @Test

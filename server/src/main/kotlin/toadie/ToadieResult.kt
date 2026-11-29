@@ -54,26 +54,45 @@ sealed interface ToadieResult<out T> {
     data class Failed(val failure: ToadieFailure, val retryAfterSeconds: Long? = null) : ToadieResult<Nothing>
 }
 
-/** The four calls P1 makes to Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.6, 6.7). */
+/**
+ * Who is asking, for the client's reserve: an [INTERACTIVE] call (a person waits: the proxies, the review gate, the enforcement PUT) may
+ * use at most 80 of the 110 calls a minute and one of the two slots at a time; a [BACKGROUND] call (the outbox and the resync) may use
+ * all of them. A burst of people can therefore never starve the push of a rule, and the pushes never starve a person completely.
+ */
+enum class ToadiePriority { INTERACTIVE, BACKGROUND }
+
+/** The four calls P1 makes to Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.6, 6.7); [ToadiePriority.INTERACTIVE] unless said. */
 interface ToadieClient {
-    suspend fun preview(query: String, sampleSize: Int): ToadieResult<PreviewResponse>
+    suspend fun preview(
+        query: String,
+        sampleSize: Int,
+        priority: ToadiePriority = ToadiePriority.INTERACTIVE,
+    ): ToadieResult<PreviewResponse>
 
-    suspend fun putRule(document: RuleDocument): ToadieResult<RuleResponse>
+    suspend fun putRule(document: RuleDocument, priority: ToadiePriority = ToadiePriority.INTERACTIVE): ToadieResult<RuleResponse>
 
-    suspend fun getSummary(key: String): ToadieResult<SummaryResponse>
+    suspend fun getSummary(key: String, priority: ToadiePriority = ToadiePriority.INTERACTIVE): ToadieResult<SummaryResponse>
 
-    suspend fun getRecords(key: String, status: String?, team: String?, page: Int, pageSize: Int): ToadieResult<RecordsPage>
+    suspend fun getRecords(
+        key: String,
+        status: String?,
+        team: String?,
+        page: Int,
+        pageSize: Int,
+        priority: ToadiePriority = ToadiePriority.INTERACTIVE,
+    ): ToadieResult<RecordsPage>
 }
 
 /** What a deployment without `TOADIE_ENABLED` holds: every call answers [ToadieFailure.DISABLED] and nothing leaves the process. */
 object DisabledToadieClient : ToadieClient {
     private val disabled = ToadieResult.Failed(ToadieFailure.DISABLED)
 
-    override suspend fun preview(query: String, sampleSize: Int) = disabled
+    override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = disabled
 
-    override suspend fun putRule(document: RuleDocument) = disabled
+    override suspend fun putRule(document: RuleDocument, priority: ToadiePriority) = disabled
 
-    override suspend fun getSummary(key: String) = disabled
+    override suspend fun getSummary(key: String, priority: ToadiePriority) = disabled
 
-    override suspend fun getRecords(key: String, status: String?, team: String?, page: Int, pageSize: Int) = disabled
+    override suspend fun getRecords(key: String, status: String?, team: String?, page: Int, pageSize: Int, priority: ToadiePriority) =
+        disabled
 }

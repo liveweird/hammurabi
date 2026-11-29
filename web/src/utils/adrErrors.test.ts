@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ApiError } from "../api/http";
 import i18n from "../i18n";
-import { adrConflict, adrWriteError } from "./adrErrors";
+import { adrConflict, adrWriteError, isToadieBusy } from "./adrErrors";
 
 const t = i18n.t.bind(i18n);
 const problem = (status: number, type?: string) => new ApiError(status, type ? { type, status } : { status });
@@ -53,11 +53,21 @@ describe("ADR write errors", () => {
     expect(adrWriteError(problem(429), t, "discussion")).toBe("Too many requests. Wait a minute and try again.");
   });
 
-  test("a move to review answers Toadie's 429 (or the scope-check bucket's) as busy, and its typed 503 as nothing changed", () => {
-    expect(adrWriteError(problem(429), t, "transition")).toBe("Toadie is busy, try again in a minute.");
+  test("a move to review answers Toadie's typed 429 (its own, our cap, the scope-check bucket) as busy, and its typed 503 as nothing changed", () => {
+    expect(adrWriteError(problem(429, "urn:hammurabi:problem:toadie-busy"), t, "transition")).toBe("Toadie is busy, try again in a minute.");
+    expect(adrWriteError(problem(429, "urn:hammurabi:problem:toadie-busy"), t, "save")).toBe("Toadie is busy, try again in a minute.");
     expect(adrWriteError(problem(503, "urn:hammurabi:problem:toadie-unavailable"), t, "transition")).toBe(
       "Toadie is not reachable right now, nothing was changed.",
     );
+  });
+
+  test("the adr-write bucket's plain 429 is never Toadie's, on a move too", () => {
+    expect(adrWriteError(problem(429), t, "transition")).toBe("Too many requests. Wait a minute and try again.");
+    expect(adrWriteError(problem(429, "about:blank"), t, "transition")).toBe("Too many requests. Wait a minute and try again.");
+    expect(isToadieBusy(problem(429, "urn:hammurabi:problem:toadie-busy"))).toBe(true);
+    expect(isToadieBusy(problem(429))).toBe(false);
+    expect(isToadieBusy(problem(503, "urn:hammurabi:problem:toadie-busy"))).toBe(false);
+    expect(isToadieBusy(new Error("x"))).toBe(false);
   });
 
   test("a 400 says what to check for the write that failed", () => {

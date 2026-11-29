@@ -64,6 +64,10 @@ class AdrService(
     internal val conformance: ConformanceGateway,
     /** The per-user `scope-check` budget ([RateLimits.SCOPE_CHECK]): charged where a call to Toadie is about to be made. */
     internal val scopeChecks: RollingWindowLimiter<UInt> = RollingWindowLimiter(RateLimits.scopeCheckLimit()),
+    /** The per-user `toadie-read` budget ([RateLimits.TOADIE_READ]): a summary that misses its cache and every records page. */
+    internal val toadieReads: RollingWindowLimiter<UInt> = RollingWindowLimiter(RateLimits.toadieReadLimit()),
+    /** One call to Toadie in flight per user, across the gate, the PUT and the proxies. */
+    internal val toadieFlights: UserFlights = UserFlights(),
     private val clock: Clock = Clock.systemUTC(),
 ) {
     object Adrs : UIntIdTable("adrs"), SoftDeletable {

@@ -737,6 +737,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/adrs/scope/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview what a scope query matches
+         * @description Toadie's preview of a scope query (1.4.0, `adr-model.md` "Applies to and enforcement"), proxied with this deployment's integration
+         *     key, which never reaches the browser. Any authenticated user (no ADR is needed: the editor previews while drafting, and every user
+         *     reads every ADR); `ADMIN` has no extra right. The `query` is 1 to 2,000 characters after trimming (`400` otherwise; multi-line
+         *     allowed) and `sampleSize` 0 to 20 (default 20); the body ceiling is 16 KiB (`413`).
+         *
+         *     The answer is Toadie's, reshaped: `diagnostics` (an empty list for a valid query; otherwise every count is `0` and `sample` is
+         *     empty), the matches `total`, their counts `byBlueprint` and `byTeam` (a `null` team = no owner), the `undetermined` count (entities
+         *     Toadie could not judge against the query), the `sample` (at most `sampleSize` entities) and `evaluatedAt`. A query Toadie refuses is
+         *     STILL `200` with its diagnostics: their `message` and `suggestion` are Toadie's text, passed through as DATA for the editor only
+         *     (every error body of this API carries our own fixed sentences). Toadie's answer is BOUNDED before it reaches the caller: at most 50
+         *     diagnostics (a `code` that is not an upper-case token is `UNKNOWN`; a `message` or `suggestion` is cut at 500 characters), at most
+         *     `sampleSize` sample entities, the 100 largest `byBlueprint` and `byTeam` entries, every name cut at 300 characters, and an answer
+         *     with a negative count is `503`. Nothing is stored and nothing logged, the query text included; the call is audited as
+         *     `adr.scope_previewed` by who and how many (the matches and the diagnostics), never the query.
+         *
+         *     **Limits.** Each call that reaches Toadie spends the caller's per-user `scope-check` budget (20 a minute, shared with the review
+         *     gate and the enforcement PUT; a body that fails `400` spends nothing); beyond it `429` `urn:hammurabi:problem:toadie-busy` with
+         *     `Retry-After`. At most ONE call to Toadie is in flight per user (across the preview, the two reads and the review gate): a second at
+         *     the same time is the same typed `429` (5 s) and is never sent. Toadie's own limit (120 a minute for the whole deployment, shared by
+         *     every user), this server's cap on calls to it and a busy Toadie are the same typed `429`: `Retry-After` is Toadie's value, else 60 s (5 s for a busy slot), at most 120 s. No answer at
+         *     all (the integration is off here, Toadie is unreachable, slow, failing, or rejected this deployment's key) is the typed `503`
+         *     `urn:hammurabi:problem:toadie-unavailable` with one fixed sentence.
+         */
+        post: operations["previewAdrScope"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adrs/{id}": {
         parameters: {
             query?: never;
@@ -823,7 +864,7 @@ export interface paths {
          *     `scopeQuery` also needs its `enforcement` on both moves (`400` naming `enforcement`). **The review gate (1.4.0):** entering `IN_REVIEW`
          *     with a `scopeQuery` also needs Toadie to accept the query: it is asked AFTER every refusal above would have passed and OUTSIDE any lock
          *     (a refused caller, a stale revision or a move the map forbids makes no call), a query with diagnostics is `400` naming their codes and
-         *     positions only (never Toadie's text), a busy or rate-limited Toadie is `429` with `Retry-After`, and no verdict at all (Toadie
+         *     positions only (never Toadie's text), a busy or rate-limited Toadie (or the caller's `scope-check` budget) is the typed `429` `urn:hammurabi:problem:toadie-busy` with `Retry-After`, and no verdict at all (Toadie
          *     unreachable, failing, refusing this deployment's key or disabled here) is the typed `503` `urn:hammurabi:problem:toadie-unavailable`:
          *     an unchecked scope is never approved. If the ADR changed while Toadie was being asked, the move is `409` `revision-conflict` (retry).
          *     Entering `ACTIVE` re-checks completeness only, with no call. An ADR without a scope is judged as before and Toadie is never asked.
@@ -934,7 +975,7 @@ export interface paths {
          *     `scopeQuery` is the typed `503` `urn:hammurabi:problem:toadie-unavailable`. A scope that is NEW to an ADR in `IN_REVIEW` or `ACTIVE`
          *     is checked by Toadie before it is stored (a pre-active ADR is checked once, entering review): the call is made after every refusal
          *     above would have passed and OUTSIDE any lock, a query with diagnostics is `400` naming their codes and positions only, a busy or
-         *     rate-limited Toadie `429` with `Retry-After`, no verdict the typed `503`, and an ADR that changed while Toadie was being asked
+         *     rate-limited Toadie the typed `429` `urn:hammurabi:problem:toadie-busy` with `Retry-After`, no verdict the typed `503`, and an ADR that changed while Toadie was being asked
          *     `409` `revision-conflict`.
          *
          *     A real change bumps the revision and records `ENFORCEMENT_CHANGED` (the scope text and the instructions by name only) and, while the
@@ -942,6 +983,86 @@ export interface paths {
          *     nothing.
          */
         put: operations["replaceAdrEnforcement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adrs/{id}/conformance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How far the assets an ADR governs comply with it
+         * @description Toadie's summary of the ADR's rule (1.4.0, `adr-model.md` "Applies to and enforcement"), proxied with this deployment's integration
+         *     key. Any authenticated user (every ADR is readable, and so are the counts: they disclose the catalogue's size, asset teams and
+         *     statuses to every signed-in user, which is accepted); a missing or soft-deleted ADR is `404`. A read: not audited.
+         *
+         *     `pushed` is false, and `summary` null, while Toadie has never been given this ADR's rule: an ADR WITHOUT a scope is answered here
+         *     without a call (nothing is ever sent for it), and one Toadie answers `404` for (the rule was never pushed) is the same answer,
+         *     not an error. Otherwise `summary` is Toadie's (bounded: its `key` must be this ADR's and no count negative, else `503`; the 100
+         *     largest `byTeam` entries; names cut at 300 characters): the `revision` it holds, its `scopeHealth` (null when healthy), when it
+         *     last reconciled the rule's assets (`lastReconciledAt`, null before the first time), the `total` of assets in scope, `byStatus` (ALL
+         *     six statuses, zero included), `byTeam` (a team with no assets is absent, and so is a status with none in it) and the `undetermined`
+         *     count.
+         *
+         *     Cached in memory for 60 seconds per ADR, and dropped as soon as a push of the ADR's rule is delivered; a failure is never cached.
+         *     Concurrent reads that miss the cache make ONE call to Toadie between them.
+         *
+         *     **Limits.** The per-user `conformance` bucket (60 a minute, a plain `429` beyond it, spent before the ADR is looked up). A call that
+         *     misses the cache also takes the caller's single in-flight place and one of their 30 `toadie-read` calls a minute, and spends the
+         *     deployment's shared Toadie limit: those, Toadie's own `429`, this server's cap on calls to it and a busy Toadie are the typed `429` `urn:hammurabi:problem:toadie-busy` with `Retry-After` (Toadie's value, else 60 s; at most 120 s). No
+         *     answer at all (the integration is off here, Toadie is unreachable, slow, failing, or rejected this deployment's key) is the typed
+         *     `503` `urn:hammurabi:problem:toadie-unavailable`.
+         */
+        get: operations["getAdrConformance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adrs/{id}/conformance/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The assets an ADR governs, with their conformance
+         * @description One page of Toadie's conformance records for the ADR's rule (1.4.0), proxied with this deployment's integration key. Any
+         *     authenticated user (the same disclosure as `GET .../conformance`); a missing or soft-deleted ADR is `404`; a read, not audited, NOT
+         *     cached.
+         *
+         *     The answer is the list envelope `{items, page, pageSize, total}` (`total` counts the matches across all pages), in Toadie's order:
+         *     by status severity (`NON_COMPLIANT`, `STALE`, `UNKNOWN`, `ADOPTING`, `EXEMPT`, `COMPLIANT`), then by identifier. There is NO `sort`
+         *     (a `sort` is `400`, never ignored). Filters, both optional and passed through: `status` - ONE of the six statuses (a repeated key or
+         *     an unknown value is `400`; a blank one is `400` too) - and `team` - 1 to 200 characters on one line, matched by Toadie. Toadie
+         *     refusing a filter we validated is a plain `400`, not a `503`. An ADR without a scope and a rule never pushed are an EMPTY page with
+         *     `total` 0, not an error. Toadie's page is BOUNDED: at most `pageSize` rows, our own `page` and `pageSize` (never Toadie's echo), a
+         *     `status` or `mode` that is not one of ours or a negative `total` is `503`, names cut at 300 characters. Cached 10 seconds per
+         *     ADR, page, page size, status and team (dropped with the summary).
+         *
+         *     The `waiver` of a row is opaque here: an object Toadie owns, or null. `evidenceUrl` is only ever an http(s) address with a host, no
+         *     userinfo, at most 2048 characters (anything else is null). The limits are those of `GET .../conformance`: the per-user
+         *     `conformance` bucket (one bucket for both reads) and the `toadie-read` budget (every page that misses the cache), the
+         *     typed `429` `urn:hammurabi:problem:toadie-busy` for anything Toadie's shared limit causes, the typed `503`
+         *     `urn:hammurabi:problem:toadie-unavailable` for no answer at all.
+         */
+        get: operations["listAdrConformanceRecords"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2175,6 +2296,155 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ScopePreviewRequest: {
+            /** @description Toadie query text, multi-line allowed; trimmed. */
+            query: string;
+            /** @description How many matching assets to name in `sample`; 20 when omitted. */
+            sampleSize?: number;
+        };
+        /** @description One finding of Toadie's check of a query, as Toadie sent it (a member it left out is null). `message` and `suggestion` are Toadie's text (data for the editor, never an error body). */
+        ConformanceDiagnostic: {
+            /** @description Toadie's enum-like token (`^[A-Z][A-Z0-9_]{0,63}$`), for example `UNKNOWN_BLUEPRINT`, `SYNTAX_ERROR`, `BINDING_LIMIT`; anything else reads `UNKNOWN`. */
+            code: string;
+            message?: string | null;
+            /** Format: int32 */
+            line?: number | null;
+            /** Format: int32 */
+            column?: number | null;
+            /** Format: int32 */
+            endLine?: number | null;
+            /** Format: int32 */
+            endColumn?: number | null;
+            suggestion?: string | null;
+        };
+        ConformanceBlueprintCount: {
+            blueprint: string;
+            count: number;
+        };
+        ConformanceTeamCount: {
+            /** @description Null = assets no team owns. */
+            team: string | null;
+            count: number;
+        };
+        /** @description An asset as Toadie names it. Display text only. */
+        ConformanceEntity: {
+            /** Format: int64 */
+            id: number;
+            blueprint: string;
+            identifier: string;
+            title: string | null;
+            /** @description The first effective team (so the team counts add up to the total); null = none. */
+            team: string | null;
+        };
+        ScopePreviewResponse: {
+            /** @description At most 50. Empty for a valid query. When it is not, every count is 0 and `sample` is empty. */
+            diagnostics: components["schemas"]["ConformanceDiagnostic"][];
+            /** @description Assets the query matches. */
+            total: number;
+            /** @description The 100 largest, biggest first. */
+            byBlueprint: components["schemas"]["ConformanceBlueprintCount"][];
+            /** @description The 100 largest, biggest first; the rest are not listed (so the counts may add up to less than `total`). */
+            byTeam: components["schemas"]["ConformanceTeamCount"][];
+            /** @description Assets Toadie could not judge against the query. */
+            undetermined: number;
+            /** @description At most `sampleSize` entities. */
+            sample: components["schemas"]["ConformanceEntity"][];
+            /**
+             * Format: int64
+             * @description When Toadie evaluated the query (epoch milliseconds).
+             */
+            evaluatedAt: number;
+        };
+        /** @enum {string} */
+        ConformanceStatus: "COMPLIANT" | "NON_COMPLIANT" | "ADOPTING" | "EXEMPT" | "UNKNOWN" | "STALE";
+        /** @description The count per status, ALL six keys, zero included. */
+        ConformanceByStatus: {
+            COMPLIANT: number;
+            NON_COMPLIANT: number;
+            ADOPTING: number;
+            EXEMPT: number;
+            UNKNOWN: number;
+            STALE: number;
+        };
+        ConformanceTeamSummary: {
+            /** @description Null = assets no team owns. */
+            team: string | null;
+            total: number;
+            /** @description The statuses this team has assets in (a status with none is absent); keys are `ConformanceStatus` names. */
+            byStatus: {
+                [key: string]: number;
+            };
+        };
+        /** @description Toadie's summary of a rule (`conformance/v1` 6.6). */
+        ConformanceSummary: {
+            /**
+             * Format: int64
+             * @description The revision of the rule Toadie holds.
+             */
+            revision: number;
+            /** @description Null when the scope is healthy; otherwise Toadie's token naming the problem. */
+            scopeHealth: string | null;
+            /**
+             * Format: int64
+             * @description Epoch milliseconds; null before Toadie's first reconciliation.
+             */
+            lastReconciledAt: number | null;
+            /** @description Assets in scope. */
+            total: number;
+            byStatus: components["schemas"]["ConformanceByStatus"];
+            /** @description The 100 teams with the most assets, biggest first; the rest are not listed (so the totals may add up to less than `total`). */
+            byTeam: components["schemas"]["ConformanceTeamSummary"][];
+            undetermined: number;
+        };
+        AdrConformance: {
+            /** @description The ADR's key, the rule's name in Toadie (`ADR-0042`). */
+            key: string;
+            /** @description Toadie holds this ADR's rule. False while it has never been pushed (never `ACTIVE` with a scope). */
+            pushed: boolean;
+            /** @description Null exactly when `pushed` is false. */
+            summary: components["schemas"]["ConformanceSummary"] | null;
+        };
+        /** @description The newest result reported for a record. */
+        ConformanceLatest: {
+            /** @description The runner's verdict token (for example `PASS`, `FAIL`). */
+            verdict: string;
+            /** Format: int64 */
+            checkedAt: number;
+            /** @description An http(s) address of the evidence; null when there is none or Toadie sent any other scheme. */
+            evidenceUrl?: string | null;
+            reporter?: string | null;
+        };
+        ConformanceRecord: {
+            entity: components["schemas"]["ConformanceEntity"];
+            status: components["schemas"]["ConformanceStatus"];
+            /** @enum {string} */
+            mode: "AUTOMATED" | "MANUAL";
+            /**
+             * Format: int64
+             * @description When the record entered its current status (epoch milliseconds).
+             */
+            enteredAt: number;
+            /** @description Null before any result. */
+            latest: components["schemas"]["ConformanceLatest"] | null;
+            /**
+             * Format: int64
+             * @description Until when the latest automated result counts as fresh (epoch milliseconds).
+             */
+            freshUntil: number | null;
+            /** @description `YYYY-MM-DD`: when a manual check is due. */
+            dueOn: string | null;
+            /** @description Opaque here: Toadie's waiver, carried and never interpreted. Null = none. */
+            waiver: {
+                [key: string]: unknown;
+            } | null;
+        };
+        ConformanceRecordPage: {
+            items: components["schemas"]["ConformanceRecord"][];
+            page: number;
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
         TagCategoryRequest: {
             name: string;
             description?: string | null;
@@ -2418,7 +2688,8 @@ export interface components {
              *     - `urn:hammurabi:problem:search-timeout` (429, `Retry-After`): a full-text search outran its deadline - narrow it.
              *     - `urn:hammurabi:problem:search-busy` (429, `Retry-After`): the server already runs its maximum of searches - retry shortly.
              *     - `urn:hammurabi:problem:export-busy` (429, `Retry-After`): the server already streams its maximum of bulk ADR exports - retry shortly.
-             *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a write needs - the move to `IN_REVIEW` of an ADR with a scope, or an enforcement PUT with one; the integration is off, or Toadie is unreachable, slow, failing or refusing this deployment.
+             *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
+             *     - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
              * @default about:blank
              */
@@ -2731,7 +3002,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 14 ADR and discussion writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or - on the move to `IN_REVIEW` and the enforcement PUT - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the conformance service (Toadie) is busy or rate-limiting (a plain `429` with `Retry-After`, at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
+        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 14 ADR and discussion writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
         TooManyRequests: {
             headers: {
                 [name: string]: unknown;
@@ -2740,7 +3011,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description The conformance service (Toadie) gave no answer a write needs - the typed problem `urn:hammurabi:problem:toadie-unavailable`: this deployment has the integration off (`conformanceEnabled` false), or Toadie is unreachable, slow, failing, ran out of time checking the query (the `DEADLINE_EXCEEDED` diagnostic: a retry, not a refusal of the query), refusing this deployment's key or blocked by the outbound policy. The detail is one fixed sentence of ours (never Toadie's text). A BUSY or rate-limited Toadie is a `429` with `Retry-After`, not this. */
+        /** @description The conformance service (Toadie) gave no answer a call needs - the typed problem `urn:hammurabi:problem:toadie-unavailable`: this deployment has the integration off (`conformanceEnabled` false), or Toadie is unreachable, slow, failing, ran out of time checking the query (the `DEADLINE_EXCEEDED` diagnostic: a retry, not a refusal of the query), rejected this deployment's integration key (the detail says so: an administrator has to check the key and its scope) or is blocked by the outbound policy. The detail is one fixed sentence of ours (never Toadie's text). A BUSY or rate-limited Toadie is the typed `429` `urn:hammurabi:problem:toadie-busy` with `Retry-After`, not this. */
         ConformanceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -3909,6 +4180,37 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    previewAdrScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The preview (a refused query is also `200`, with its diagnostics) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopePreviewResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ConformanceUnavailable"];
+        };
+    };
     getAdr: {
         parameters: {
             query?: never;
@@ -4155,6 +4457,71 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ConformanceUnavailable"];
+        };
+    };
+    getAdrConformance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary, or `pushed: false` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdrConformance"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ConformanceUnavailable"];
+        };
+    };
+    listAdrConformanceRecords: {
+        parameters: {
+            query?: {
+                /** @description 1-based page index. Defaults to 1. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Defaults to 20, maximum 100. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description Only the records in this status. */
+                status?: components["schemas"]["ConformanceStatus"];
+                /** @description Only the records of this team (one line, 1 to 200 characters). */
+                team?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConformanceRecordPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ConformanceUnavailable"];

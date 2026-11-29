@@ -61,6 +61,8 @@ ktor:
       - ch.nokillswit.adrs.AdrOverviewRoutesKt.configureAdrOverviewRoutes
       # The personal ADR work queue: GET /api/v1/adrs/my-work.
       - ch.nokillswit.adrs.AdrMyWorkRoutesKt.configureAdrMyWorkRoutes
+      # The conformance proxies (1.4.0, `.claude/docs/adr-model.md` "Applies to and enforcement"): the scope preview and an ADR's summary and records from Toadie.
+      - ch.nokillswit.adrs.AdrConformanceRoutesKt.configureAdrConformanceRoutes
       - ch.nokillswit.adrs.AdrExpirySweepKt.configureAdrExpirySweep
       # The saved ADR-list filters (0.5.0, `.claude/docs/adr-model.md` "Lenses"): /api/v1/lenses.
       - ch.nokillswit.lenses.LensRoutesKt.configureLensRoutes

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { stubFetch, type StubRequest } from "../test/fetchStub";
-import { isRecordsRequest, recordsAnswer, SUMMARY, summaryAnswer as answer } from "../test/conformanceFixtures";
+import { automatedRecordFixture, isRecordsRequest, recordsAnswer, SUMMARY, summaryAnswer as answer } from "../test/conformanceFixtures";
 import { jsonResponse } from "../test/http";
 import { renderWithProviders, screen, waitFor, within } from "../test/render";
 import { usePinnedBrowserTimeZone } from "../test/timeZone";
@@ -208,5 +208,26 @@ describe("AdrConformancePanel", () => {
     stubConformance(() => answer(null, false));
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope />);
     expect(await screen.findByText(/sent once this ADR is in force with a scope/)).toBeInTheDocument();
+  });
+
+  test("the review column of an automated rule: a fresh result, an out-of-date one and an errored check, each by its status", async () => {
+    const entity = (id: number, identifier: string) => ({ id, blueprint: "service", identifier, title: null, team: "payments" });
+    const checkedAt = Date.UTC(2026, 10, 20, 9, 15);
+    stubFetch((request) =>
+      isRecordsRequest(request.url)
+        ? recordsAnswer([
+            automatedRecordFixture({ entity: entity(1, "old"), status: "STALE", latest: { verdict: "PASS", checkedAt, reporter: "ci-archunit", evidenceUrl: null }, freshUntil: Date.UTC(2026, 10, 27, 9, 15) }),
+            automatedRecordFixture({ entity: entity(2, "broken"), status: "UNKNOWN", latest: { verdict: "ERROR", checkedAt, reporter: "ci-archunit", evidenceUrl: null }, freshUntil: null }),
+            automatedRecordFixture({ entity: entity(3, "fine"), status: "COMPLIANT", freshUntil: Date.UTC(2026, 11, 4, 9, 15) }),
+          ])
+        : answer(),
+    );
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope mode="AUTOMATED" />);
+    const table = await screen.findByRole("table", { name: "Assets in scope with their review" });
+    const rowOf = (text: string) => within(table).getByText(text).closest("tr") as HTMLElement;
+    expect(rowOf("old")).toHaveTextContent("Passedby ci-archunit, 2026-11-20 09:15Result out of date since 2026-11-27 09:15");
+    expect(rowOf("broken")).toHaveTextContent("Check errorby ci-archunit, 2026-11-20 09:15");
+    expect(rowOf("broken")).not.toHaveTextContent(/Fresh until|out of date/);
+    expect(rowOf("fine")).toHaveTextContent("Fresh until 2026-12-04 09:15");
   });
 });

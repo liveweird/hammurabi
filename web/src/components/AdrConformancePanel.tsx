@@ -153,10 +153,10 @@ function SummaryView({
         {t("conformance.panel.revision", { revision: formatCount(summary.revision) })}
       </Text>
       <SummaryTables summary={summary} />
-      {/* Only a manual rule reads "stale" as an overdue review (an automated one is stale when its result is old). */}
-      {mode === "MANUAL" && (
+      {/* "Stale" means an overdue review for a manual rule and a result older than the freshness window for an automated one. */}
+      {(mode === "MANUAL" || mode === "AUTOMATED") && (
         <Text size="xs" c="dimmed">
-          {t("conformance.panel.staleLegendManual")}
+          {t(mode === "MANUAL" ? "conformance.panel.staleLegendManual" : "conformance.panel.staleLegendAutomated")}
         </Text>
       )}
       <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} />
@@ -227,7 +227,7 @@ export default function AdrConformancePanel({
   adrId: number;
   status: AdrStatus;
   hasScope: boolean;
-  /** The ADR's enforcement mode: a MANUAL one gets the legend that reads STALE as an overdue review. */
+  /** The ADR's enforcement mode: a MANUAL one gets the legend that reads STALE as an overdue review, an AUTOMATED one the legend that reads it as an old result. */
   mode?: AdrEnforcementMode | null;
 }) {
   const { t } = useTranslation();

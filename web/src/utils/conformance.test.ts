@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "vitest";
 import i18n from "../i18n";
 import { adrFixture } from "../test/adrFixtures";
+import { usePinnedBrowserTimeZone } from "../test/timeZone";
 import {
   clampText,
   daysUntilDue,
@@ -11,6 +12,7 @@ import {
   healthView,
   invalidateConformanceSummary,
   position,
+  resultFresh,
   reviewDue,
   safeToadieTime,
   statusView,
@@ -118,6 +120,7 @@ describe("Toadie times and per-team counts", () => {
 });
 
 describe("a record's review", () => {
+  usePinnedBrowserTimeZone("UTC");
   const t = i18n.t.bind(i18n);
   // Noon UTC on 2026-11-29: the due day itself is "today", whatever time it is on it.
   const NOW = Date.UTC(2026, 10, 29, 12, 0);
@@ -125,6 +128,7 @@ describe("a record's review", () => {
   test("a verdict is looked up in a Map: PASS teal, FAIL red, any other token neutral gray and shown as itself", () => {
     expect(verdictView("PASS")).toEqual({ color: "teal", label: "conformance.review.verdict.PASS" });
     expect(verdictView("FAIL")).toEqual({ color: "red", label: "conformance.review.verdict.FAIL" });
+    expect(verdictView("ERROR")).toEqual({ color: "orange", label: "conformance.review.verdict.ERROR" });
     expect(verdictView("SKIPPED")).toEqual({ color: "gray", label: null });
     expect(verdictView("constructor")).toEqual({ color: "gray", label: null });
     expect(verdictView("__proto__")).toEqual({ color: "gray", label: null });
@@ -168,6 +172,23 @@ describe("a record's review", () => {
     expect(reviewDue("EXEMPT", "2026-11-01", t, NOW)).toBeNull();
     expect(reviewDue("STALE", "yesterday", t, NOW)).toBeNull();
     expect(reviewDue("COMPLIANT", 5, t, NOW)).toBeNull();
+  });
+
+  test("the freshness line follows the STATUS: STALE reads out of date, any other status fresh until, the instant drawn as date and time", () => {
+    const at = Date.UTC(2026, 11, 4, 8, 30);
+    expect(resultFresh("STALE", at, t)).toEqual({ text: "Result out of date since 2026-12-04 08:30", stale: true });
+    for (const status of ["COMPLIANT", "NON_COMPLIANT", "UNKNOWN", "ADOPTING", "SOMETHING_NEW"]) {
+      expect(resultFresh(status, at, t)).toEqual({ text: "Fresh until 2026-12-04 08:30", stale: false });
+    }
+  });
+
+  test("nothing to say about freshness for an exempt record or a freshUntil that is not a usable instant", () => {
+    expect(resultFresh("EXEMPT", Date.UTC(2026, 11, 4), t)).toBeNull();
+    // A STALE automated record without freshUntil cannot occur; it is not invented.
+    for (const bad of [null, undefined, 0, -5, 1.5, NaN, Infinity, 9e18, "2026-12-04", {}]) {
+      expect(resultFresh("STALE", bad, t)).toBeNull();
+      expect(resultFresh("COMPLIANT", bad, t)).toBeNull();
+    }
   });
 
   test("webLink accepts only a plain http(s) address whose raw text starts with the scheme, and returns it normalised with its host", () => {

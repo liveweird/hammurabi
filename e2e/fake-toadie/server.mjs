@@ -6,8 +6,10 @@
 // DOES keep is the pushed rule per key (last-writer-wins on `revision`, in memory), because the panel's "Toadie holds revision N" and the
 // 404-until-pushed rule are what the specs see. The ONE place it makes data up: a MANUAL rule's records are four rows built from the
 // `records-page-manual.json` row (a NON_COMPLIANT one with evidence, a STALE one three days overdue, an UNKNOWN one never reviewed, and the
-// fixture row verbatim), in the contract's worst-first order (6.7), honouring `team`, `status` and real paging, so the records table has
-// something to show. Its summary stays the fixture's (9 non-compliant, 6 stale) whatever those four rows are.
+// fixture row verbatim), and an AUTOMATED rule's are four built from the `records-page.json` row (its NON_COMPLIANT one re-dated to now, a STALE
+// one whose result is out of date, an UNKNOWN one whose only report is an ERROR, a COMPLIANT fresh one), every date relative to now so a spec
+// is clock-proof; both in the contract's worst-first order (6.7), honouring `team`, `status` and real paging, so the records table has
+// something to show. Its summary stays the fixture's (9 non-compliant, 6 stale) whatever those rows are.
 //
 // Strictness (the point of a fake that checks): a push is validated the way Toadie validates it (unknown members at ANY level are a 400, `deleted`
 // only with WITHDRAWN, the entity grammar of 6.2, the bounds of 6.4), so a malformed document from Hammurabi fails the push and the outbox row
@@ -337,6 +339,45 @@ function manualRows(fixtureRow) {
   ];
 }
 
+/**
+ * An AUTOMATED rule's four records, worst first as 6.7 sorts them (status severity, then identifier), derived from the fixture's one row
+ * (its NON_COMPLIANT result, re-dated to now); the runner is `ci-archunit` throughout. Only for e2e.
+ */
+function automatedRows(fixtureRow) {
+  const base = { ...fixtureRow, waiver: null, dueOn: null, mode: "AUTOMATED" };
+  const entity = (id, identifier, title) => ({ ...fixtureRow.entity, id, identifier, title });
+  const reporter = "ci-archunit";
+  return [
+    {
+      ...base,
+      status: "NON_COMPLIANT",
+      latest: { ...fixtureRow.latest, checkedAt: Date.now() - 2 * DAY_MILLIS },
+      freshUntil: Date.now() + 5 * DAY_MILLIS,
+    },
+    {
+      ...base,
+      entity: entity(313, "ledger-batch", "Ledger batch"),
+      status: "STALE",
+      latest: { verdict: "PASS", checkedAt: Date.now() - 10 * DAY_MILLIS, evidenceUrl: null, reporter },
+      freshUntil: Date.now() - 3 * DAY_MILLIS,
+    },
+    {
+      ...base,
+      entity: entity(314, "notify-worker", "Notify worker"),
+      status: "UNKNOWN",
+      latest: { verdict: "ERROR", checkedAt: Date.now() - DAY_MILLIS, evidenceUrl: null, reporter },
+      freshUntil: null,
+    },
+    {
+      ...base,
+      entity: entity(315, "search-api", "Search API"),
+      status: "COMPLIANT",
+      latest: { verdict: "PASS", checkedAt: Date.now() - DAY_MILLIS, evidenceUrl: `https://${FAKE_EVIDENCE_HOST}/runs/992`, reporter },
+      freshUntil: Date.now() + 6 * DAY_MILLIS,
+    },
+  ];
+}
+
 function records(res, ruleKey, params) {
   const held = heldRule(res, ruleKey);
   if (held === undefined) return;
@@ -349,7 +390,7 @@ function records(res, ruleKey, params) {
   const manual = held.doc.enforcement.mode === "MANUAL";
   const answer = fixture(manual ? "records-page-manual.json" : "records-page.json");
   // A rule no longer ACTIVE has closed its records, as its summary's zero counts say.
-  const rows = manual ? manualRows(answer.items[0]) : answer.items;
+  const rows = manual ? manualRows(answer.items[0]) : automatedRows(answer.items[0]);
   const open = held.doc.status === "ACTIVE" ? rows : [];
   const team = params.get("team");
   const matching = open.filter((item) => (status === null || item.status === status) && (team === null || item.entity.team === team));

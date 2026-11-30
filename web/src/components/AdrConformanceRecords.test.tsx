@@ -148,18 +148,19 @@ describe("AdrConformanceRecords (under the summary)", () => {
     expect(screen.queryByText(/SECRET-WAIVER/)).not.toBeInTheDocument();
   });
 
-  test("the legend that reads Stale as an overdue review is there for a manual rule only", async () => {
+  test("the legend that reads Stale is there for a manual rule (an overdue review) and an automated one (an old result), not for an unknown mode", async () => {
     serve((url) => (isRecordsRequest(url) ? recordsAnswer([]) : summaryAnswer()));
     const { unmount } = renderWithProviders(panel("MANUAL"));
     expect(await screen.findByText("Stale: the review is overdue")).toBeInTheDocument();
     unmount();
     const automated = renderWithProviders(panel("AUTOMATED"));
-    await screen.findByRole("table", { name: "Assets by conformance status" });
+    expect(await screen.findByText("Stale: the newest result is older than the freshness window")).toBeInTheDocument();
     expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
     automated.unmount();
     renderWithProviders(panel(null));
     await screen.findByRole("table", { name: "Assets by conformance status" });
     expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stale: the newest result is older than the freshness window")).not.toBeInTheDocument();
   });
 
   test("the status filter asks for one status from page 1, and clearing it asks for all again", async () => {

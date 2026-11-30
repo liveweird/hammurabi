@@ -139,7 +139,8 @@
     "notPushedActive": "Being sent to the conformance service. This can take a moment: refresh to see whether it has arrived.",
     "refresh": "Refresh",
     "other": "Other statuses",
-    "staleLegendManual": "Stale: the review is overdue"
+    "staleLegendManual": "Stale: the review is overdue",
+    "staleLegendAutomated": "Stale: the newest result is older than the freshness window"
   },
   "records": {
     "title": "Assets and their review",
@@ -176,6 +177,7 @@
     "verdict": {
       "PASS": "Passed",
       "FAIL": "Failed",
+      "ERROR": "Check error",
       "other": "Other result"
     },
     "due_one": "Review due in {{count}} day",
@@ -183,7 +185,9 @@
     "dueToday": "Review due today",
     "overdue_one": "Review overdue by {{count}} day",
     "overdue_other": "Review overdue by {{count}} days",
-    "overdueNoCount": "Review overdue"
+    "overdueNoCount": "Review overdue",
+    "freshUntil": "Fresh until {{when}}",
+    "outOfDate": "Result out of date since {{when}}"
   },
   "error": {
     "enforcementInvalid": "Toadie or the server refused this. Check that the scope query has no problems (the preview lists them), that the enforcement is complete, and that an amendment of a decision in force has its reason and keeps its scope.",

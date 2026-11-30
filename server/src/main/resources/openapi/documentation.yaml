@@ -3584,7 +3584,7 @@ components:
       description: The newest result reported for a record.
       required: [verdict, checkedAt]
       properties:
-        verdict: { type: string, description: "The runner's verdict token (for example `PASS`, `FAIL`)." }
+        verdict: { type: string, description: "The runner's verdict token: `PASS`, `FAIL` or `ERROR` (the check itself failed to run; only errors reported). An open string: a token this build does not know is possible and read neutrally." }
         checkedAt: { type: integer, format: int64 }
         evidenceUrl:
           type: string
@@ -3611,7 +3611,7 @@ components:
             - $ref: '#/components/schemas/ConformanceLatest'
           nullable: true
           description: Null before any result.
-        freshUntil: { type: integer, format: int64, nullable: true, description: "Until when the latest result counts as fresh (epoch milliseconds); set only on AUTOMATED rows, null on MANUAL ones." }
+        freshUntil: { type: integer, format: int64, nullable: true, description: "An INSTANT (epoch milliseconds), not a day: the newest PASS or FAIL `checkedAt` plus the rule's `freshnessDays`, after which the record reads STALE. Null until a PASS or FAIL exists (an ERROR alone sets none) and always null on MANUAL rows; set on AUTOMATED rows only." }
         dueOn: { type: string, nullable: true, description: "`YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones." }
         waiver:
           type: object

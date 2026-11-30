@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ParseKeys, TFunction } from "i18next";
 import type { AdrResponse } from "../api/adrs";
 import type { components } from "../api/schema";
+import { browserTimeZone, formatDateTime } from "./formatDate";
 
 // What the conformance UI may do with Toadie's data (`adr-model.md` "Applies to and enforcement", the C4 audit): it is another trust domain,
 // so every string is rendered as a React text node (never markup, never inside an i18n template), a status, mode, verdict, scope health or
@@ -121,6 +122,8 @@ export function teamStatusParts(byStatus: Record<string, unknown>): { known: { s
 const VERDICT_VIEW: ReadonlyMap<string, { color: MantineColor; label: ParseKeys }> = new Map([
   ["PASS", { color: "teal", label: "conformance.review.verdict.PASS" }],
   ["FAIL", { color: "red", label: "conformance.review.verdict.FAIL" }],
+  // The check itself failed to run: a warning, not a failed result (the record reads UNKNOWN until a PASS or FAIL arrives).
+  ["ERROR", { color: "orange", label: "conformance.review.verdict.ERROR" }],
 ]);
 
 /** A runner's verdict token: ours get their colour and words, any other is neutral gray and shown as the token itself (`label` null). */
@@ -160,6 +163,20 @@ export function reviewDue(status: string, dueOn: unknown, t: TFunction, now = Da
     return { text: days < 0 ? t("conformance.review.overdue", { count: -days }) : t("conformance.review.overdueNoCount"), overdue: true };
   }
   return { text: days <= 0 ? t("conformance.review.dueToday") : t("conformance.review.due", { count: days }), overdue: false };
+}
+
+/**
+ * The freshness line of an AUTOMATED record, chosen by the STATUS first, as `reviewDue` is, so the badge and the text never contradict
+ * each other and the browser clock decides nothing: `STALE` reads "out of date since <when>", any other status "fresh until <when>".
+ * `freshUntil` is an INSTANT (epoch milliseconds), drawn as a date and time in the reader's zone. `null` when there is nothing to say:
+ * no usable `freshUntil` (a manual record, or an automated one with no PASS or FAIL yet; a STALE one without it cannot occur) or an
+ * exempt record.
+ */
+export function resultFresh(status: string, freshUntil: unknown, t: TFunction): { text: string; stale: boolean } | null {
+  const until = safeToadieTime(freshUntil);
+  if (until === null || until <= 0 || !Number.isSafeInteger(until) || status === "EXEMPT") return null;
+  const when = formatDateTime(until, browserTimeZone());
+  return status === "STALE" ? { text: t("conformance.review.outOfDate", { when }), stale: true } : { text: t("conformance.review.freshUntil", { when }), stale: false };
 }
 
 /** The records page size: small enough for a narrow tab, and a page is one call to Toadie. */

@@ -141,7 +141,8 @@
     "notPushedActive": "Trwa wysyłanie do usługi zgodności. To może chwilę potrwać: odśwież, aby sprawdzić, czy dotarło.",
     "refresh": "Odśwież",
     "other": "Inne statusy",
-    "staleLegendManual": "Nieaktualny: przegląd jest spóźniony"
+    "staleLegendManual": "Nieaktualny: przegląd jest spóźniony",
+    "staleLegendAutomated": "Nieaktualny: najnowszy wynik jest starszy niż okno aktualności"
   },
   "records": {
     "title": "Zasoby i ich przeglądy",
@@ -180,6 +181,7 @@
     "verdict": {
       "PASS": "Zaliczono",
       "FAIL": "Nie zaliczono",
+      "ERROR": "Błąd sprawdzenia",
       "other": "Inny wynik"
     },
     "due_one": "Przegląd za {{count}} dzień",
@@ -191,7 +193,9 @@
     "overdue_few": "Przegląd spóźniony o {{count}} dni",
     "overdue_many": "Przegląd spóźniony o {{count}} dni",
     "overdue_other": "Przegląd spóźniony o {{count}} dnia",
-    "overdueNoCount": "Przegląd spóźniony"
+    "overdueNoCount": "Przegląd spóźniony",
+    "freshUntil": "Wynik aktualny do {{when}}",
+    "outOfDate": "Wynik nieaktualny od {{when}}"
   },
   "error": {
     "enforcementInvalid": "Toadie lub serwer odrzucił zmianę. Sprawdź, czy zapytanie zakresu nie ma problemów (podgląd je wylicza), czy egzekwowanie jest kompletne oraz czy poprawka obowiązującej decyzji ma uzasadnienie i zachowuje zakres.",

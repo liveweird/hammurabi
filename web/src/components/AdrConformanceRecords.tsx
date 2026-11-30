@@ -159,7 +159,7 @@ function RecordsList({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: re
                         <ConformanceStatusBadge token={record.status} />
                       </Table.Td>
                       <Table.Td>
-                        <AdrConformanceReviewCell latest={record.latest} dueOn={record.dueOn} status={record.status} />
+                        <AdrConformanceReviewCell latest={record.latest} dueOn={record.dueOn} freshUntil={record.freshUntil} status={record.status} />
                       </Table.Td>
                     </Table.Tr>
                   );

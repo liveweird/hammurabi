@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import type { components } from "../api/schema";
-import { clampText, hostLabel, reviewDue, safeToadieTime, verdictView, webLink } from "../utils/conformance";
+import { clampText, hostLabel, resultFresh, reviewDue, safeToadieTime, verdictView, webLink } from "../utils/conformance";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
 import ConformanceLink from "./ConformanceLink";
@@ -10,19 +10,30 @@ type ConformanceRecord = components["schemas"]["ConformanceRecord"];
 
 /**
  * A record's review at a glance (ported from Toadie's `ConformanceReviewCell`): the newest result's verdict, who reported it and when, and,
- * for a record with a due date, the due text. The reporter is a person's name and the verdict a runner's token: both are Toadie's, so they
+ * for a manual record with a due date, the due text, and for an automated one the freshness line. The reporter is a person's name and the verdict a runner's token: both are Toadie's, so they
  * are React text nodes (never inside an i18n template), the verdict goes through a Map with a gray fallback, and the reporter is clamped.
- * The overdue wording follows the record's STATUS (`reviewDue`), never the browser clock. Any Toadie user or runner can plant an evidence
+ * The overdue wording follows the record's STATUS (`reviewDue`), never the browser clock, and so does the freshness line (`resultFresh`: "fresh until" or, for `STALE`, "out of date since"; `freshUntil` is an instant, drawn in the reader's zone). An `ERROR` verdict is a warning badge (the runner failed to run, no result yet). Any Toadie user or runner can plant an evidence
  * address, so the server sends it as `evidenceUrl` only for a host the operator listed; it is then a link only through `webLink` (http(s),
  * no credentials, ASCII, the raw text starting with the scheme), opening in a new tab and labelled with its host, which is what a reader
  * judges it by. Otherwise the server's `evidenceHost` is drawn as plain text, so readers see that evidence exists and where it lives.
- * Hosts are cut from the START (`hostLabel`), and the cell wraps. A record with no result and no due date (an automated one not yet
+ * Hosts are cut from the START (`hostLabel`), and the cell wraps. A record with no result, no due date and no `freshUntil` (an automated one not yet
  * run) reads as a dash.
  */
-export default function AdrConformanceReviewCell({ latest, dueOn, status }: { latest: ConformanceRecord["latest"]; dueOn: ConformanceRecord["dueOn"]; status: string }) {
+export default function AdrConformanceReviewCell({
+  latest,
+  dueOn,
+  freshUntil,
+  status,
+}: {
+  latest: ConformanceRecord["latest"];
+  dueOn: ConformanceRecord["dueOn"];
+  freshUntil: ConformanceRecord["freshUntil"];
+  status: string;
+}) {
   const { t } = useTranslation();
   const due = reviewDue(status, dueOn, t);
-  if (!latest && (dueOn === null || dueOn === undefined)) {
+  const fresh = resultFresh(status, freshUntil, t);
+  if (!latest && (dueOn === null || dueOn === undefined) && (freshUntil === null || freshUntil === undefined)) {
     return (
       <Text size="sm" c="dimmed">
         —
@@ -77,6 +88,11 @@ export default function AdrConformanceReviewCell({ latest, dueOn, status }: { la
       {due !== null && (
         <Text size="xs" c={due.overdue ? "orange.8" : "dimmed"}>
           {due.text}
+        </Text>
+      )}
+      {fresh !== null && (
+        <Text size="xs" c={fresh.stale ? "orange.8" : "dimmed"}>
+          {fresh.text}
         </Text>
       )}
     </Stack>

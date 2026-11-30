@@ -3,11 +3,11 @@
 // stack under test runs the e2e profile: a FAKE Toadie (e2e/fake-toadie/server.mjs, README "The fake Toadie") answers from the contract
 // fixtures, and a MARKER in the scope text picks the behaviour (no control channel, so these tests stay parallel-safe). The real joint
 // journey runs against the real Toadie, not here. The server's rules are the Kotlin suite (`AdrEnforcementTest`, `AdrReviewGateTest`,
-// `ToadieSweepTest`, `ConformanceReportsTest`); this asserts what a person SEES and clicks. The MANUAL journeys (1.5.0) read the fake's four
+// `ToadieSweepTest`, `ConformanceReportsTest`); this asserts what a person SEES and clicks. The MANUAL and AUTOMATED records journeys (1.5.0, 1.6.0 P3) read the fake's four
 // derived records and the summary fixture's counts, and need the e2e env's TOADIE_BROWSER_URL, TOADIE_EVIDENCE_HOSTS and the fast
 // notification sweep (README "The fake Toadie").
 // Owns: its throwaway users (unique `e2e-*` names) and the ADRs they raise, deleted through the API in afterEach (the ADRs first).
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import {
   adrRevision,
   apiAs,
@@ -41,6 +41,66 @@ function scopeQuery(label: string, marker = ""): string {
   return `${marker} MATCH (s:service) WHERE s.team = '${label}' RETURN s`.trim();
 }
 
+/** The throwaway people of a test and the paths it deletes afterwards (the ADRs it raises are added in front). */
+type Cast = { driver: Person; approver: Person; cleanup: string[] };
+
+/** A complete ADR the Driver raised, optionally with a scope and an enforcement, automated unless `mode` says manual (through the API, as a script would). */
+async function raiseAdrFor({ driver, approver, cleanup }: Cast, scope?: string, mode: Enforcement = "AUTOMATED"): Promise<{ id: number; key: string; name: string }> {
+  const { api } = await apiAs(driver.email, driver.password);
+  try {
+    const adr = await createAdrViaApi(api, completeAdrBody(approver.id, { name: uniqueText("e2e-adr") }));
+    cleanup.unshift(`/api/v1/adrs/${adr.id}`);
+    const document = (await (await api.get(`/api/v1/adrs/${adr.id}`)).json()) as { conformanceEnabled: boolean };
+    expect(document.conformanceEnabled, "this spec needs the integration ON: start the stack with the e2e profile (e2e/README.md, The fake Toadie)").toBe(true);
+    if (scope !== undefined) {
+      const saved = await api.put(`/api/v1/adrs/${adr.id}/enforcement`, {
+        data: {
+          scopeQuery: scope,
+          enforcement:
+            mode === "MANUAL"
+              ? { mode, manual: { cadenceDays: 90, instructions: "Read the runbook and attest that it is current." } }
+              : { mode, automated: { checkId: "e2e-archunit", freshnessDays: 7 } },
+          overrides: [],
+        },
+        headers: { "X-Expected-Revision": String(await adrRevision(api, adr.id)) },
+      });
+      expect(saved.status(), await saved.text()).toBe(204);
+    }
+    return adr;
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** The Driver sends the ADR to review (the gate asks the preview) and the Approver activates it: the rule is owed to Toadie from then on. */
+async function activateFor({ driver, approver }: Cast, id: number): Promise<void> {
+  const { api: driverApi } = await apiAs(driver.email, driver.password);
+  const { api: approverApi } = await apiAs(approver.email, approver.password);
+  try {
+    await transitionViaApi(driverApi, id, "IN_REVIEW");
+    await transitionViaApi(approverApi, id, "ACTIVE");
+  } finally {
+    await driverApi.dispose();
+    await approverApi.dispose();
+  }
+}
+
+/**
+ * The Driver opens the ADR's Applies to tab and presses Refresh until the rule is delivered (the outbox ticks every few seconds; bounded
+ * polling, no fixed wait), then reads the tab: the counts are the fake's summary fixture (140 assets).
+ */
+async function openDeliveredAppliesTo(page: Page, driver: Person, adrId: number) {
+  await login(page, driver.email, driver.password);
+  await page.goto(`/adrs/${adrId}`);
+  await page.getByRole("tab", { name: "Applies to" }).click();
+  const tab = page.getByRole("tabpanel", { name: "Applies to" });
+  await expect(async () => {
+    await tab.getByRole("button", { name: "Refresh" }).click({ timeout: 3_000 });
+    await expect(tab.getByText(/Assets in scope:\s*140/)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] });
+  return tab;
+}
+
 test.describe("the Applies to tab and the conformance integration", () => {
   let admin: APIRequestContext;
   let driver: Person;
@@ -59,46 +119,9 @@ test.describe("the Applies to tab and the conformance integration", () => {
     await deleteViaApi(cleanup);
   });
 
-  /** A complete ADR the Driver raised, optionally with a scope and an enforcement, automated unless `mode` says manual (through the API, as a script would). */
-  async function raiseAdr(scope?: string, mode: Enforcement = "AUTOMATED"): Promise<{ id: number; key: string; name: string }> {
-    const { api } = await apiAs(driver.email, driver.password);
-    try {
-      const adr = await createAdrViaApi(api, completeAdrBody(approver.id, { name: uniqueText("e2e-adr") }));
-      cleanup.unshift(`/api/v1/adrs/${adr.id}`);
-      const document = (await (await api.get(`/api/v1/adrs/${adr.id}`)).json()) as { conformanceEnabled: boolean };
-      expect(document.conformanceEnabled, "this spec needs the integration ON: start the stack with the e2e profile (e2e/README.md, The fake Toadie)").toBe(true);
-      if (scope !== undefined) {
-        const saved = await api.put(`/api/v1/adrs/${adr.id}/enforcement`, {
-          data: {
-            scopeQuery: scope,
-            enforcement:
-              mode === "MANUAL"
-                ? { mode, manual: { cadenceDays: 90, instructions: "Read the runbook and attest that it is current." } }
-                : { mode, automated: { checkId: "e2e-archunit", freshnessDays: 7 } },
-            overrides: [],
-          },
-          headers: { "X-Expected-Revision": String(await adrRevision(api, adr.id)) },
-        });
-        expect(saved.status(), await saved.text()).toBe(204);
-      }
-      return adr;
-    } finally {
-      await api.dispose();
-    }
-  }
-
-  /** The Driver sends the ADR to review (the gate asks the preview) and the Approver activates it: the rule is owed to Toadie from then on. */
-  async function activateViaApi(id: number): Promise<void> {
-    const { api: driverApi } = await apiAs(driver.email, driver.password);
-    const { api: approverApi } = await apiAs(approver.email, approver.password);
-    try {
-      await transitionViaApi(driverApi, id, "IN_REVIEW");
-      await transitionViaApi(approverApi, id, "ACTIVE");
-    } finally {
-      await driverApi.dispose();
-      await approverApi.dispose();
-    }
-  }
+  const cast = () => ({ driver, approver, cleanup });
+  const raiseAdr = (scope?: string, mode: Enforcement = "AUTOMATED") => raiseAdrFor(cast(), scope, mode);
+  const activateViaApi = (id: number) => activateFor(cast(), id);
 
   test("a Driver sets the scope and the enforcement, previews what the scope matches, and sees the problem a query has", async ({ page }) => {
     const adr = await raiseAdr();
@@ -245,14 +268,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
     test.setTimeout(150_000);
     const adr = await raiseAdr(scopeQuery("e2e-manual"), "MANUAL");
     await activateViaApi(adr.id);
-    await login(page, driver.email, driver.password);
-    await page.goto(`/adrs/${adr.id}`);
-    await page.getByRole("tab", { name: "Applies to" }).click();
-    const tab = page.getByRole("tabpanel", { name: "Applies to" });
-    await expect(async () => {
-      await tab.getByRole("button", { name: "Refresh" }).click({ timeout: 3_000 });
-      await expect(tab.getByText(/Assets in scope:\s*140/)).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] });
+    const tab = await openDeliveredAppliesTo(page, driver, adr.id);
 
     // The panel names a manual rule's "stale" for what it is, and links the rule's page in Toadie from the server's own origin.
     await expect(tab.getByText("Stale: the review is overdue")).toBeVisible();
@@ -300,6 +316,54 @@ test.describe("the Applies to tab and the conformance integration", () => {
     await page.getByRole("option", { name: "Stale", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(table.getByRole("row").nth(1)).toContainText("ledger-batch");
+  });
+
+  test("the records of an automated rule say which results are fresh, which are out of date and which check errored", async ({ page }) => {
+    // The activation owes the rule to Toadie; the outbox delivers it on a tick of up to 15 s, then the panel and its records can answer.
+    test.setTimeout(150_000);
+    const adr = await raiseAdr(scopeQuery("e2e-automated"));
+    await activateViaApi(adr.id);
+    const tab = await openDeliveredAppliesTo(page, driver, adr.id);
+
+    // An automated rule's "stale" is an old result, not an overdue review.
+    await expect(tab.getByText("Stale: the newest result is older than the freshness window")).toBeVisible();
+    await expect(tab.getByText("Stale: the review is overdue")).toHaveCount(0);
+
+    // The fake answers four records, worst first (Toadie's order, never a client sort).
+    const table = tab.getByRole("table", { name: "Assets in scope with their review" });
+    await expect(table.getByRole("row")).toHaveCount(5);
+    await expect(table.getByRole("row").nth(1)).toContainText("payments-api");
+    await expect(table.getByRole("row").nth(2)).toContainText("ledger-batch");
+    await expect(table.getByRole("row").nth(3)).toContainText("notify-worker");
+    await expect(table.getByRole("row").nth(4)).toContainText("search-api");
+
+    // Non-compliant with a fresh result: the failed run, the runner, and until when it counts. No manual wording.
+    const failed = table.getByRole("row", { name: /payments-api/ });
+    await expect(failed).toContainText("Non-compliant");
+    await expect(failed).toContainText("Failed");
+    await expect(failed).toContainText("by ci-archunit");
+    await expect(failed).toContainText(/Fresh until \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    await expect(failed).not.toContainText(/Review due|overdue/);
+
+    // Stale: the text follows the status, so the result reads out of date since the instant it stopped being fresh.
+    const stale = table.getByRole("row", { name: /ledger-batch/ });
+    await expect(stale).toContainText("Stale");
+    await expect(stale).toContainText("Passed");
+    await expect(stale).toContainText(/Result out of date since \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    await expect(stale).not.toContainText("Fresh until");
+
+    // Unknown because the only report was an error: the warning verdict and the runner, and no freshness line.
+    const errored = table.getByRole("row", { name: /notify-worker/ });
+    await expect(errored).toContainText("Unknown");
+    await expect(errored).toContainText("Check error");
+    await expect(errored).toContainText("by ci-archunit");
+    await expect(errored).not.toContainText(/Fresh until|out of date|Review/);
+
+    const compliant = table.getByRole("row", { name: /search-api/ });
+    await expect(compliant).toContainText("Compliant");
+    await expect(compliant).toContainText("Passed");
+    await expect(compliant).toContainText(/Fresh until/);
+    await expect(compliant.getByRole("link", { name: /Evidence/ })).toHaveAttribute("href", "https://evidence.e2e.test/runs/992");
   });
 
   test("the Driver of an activated ADR is told in the bell and by email what is non-compliant and overdue, and the notice opens Applies to", async ({ page }) => {

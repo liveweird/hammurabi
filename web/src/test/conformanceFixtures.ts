@@ -35,6 +35,18 @@ export function recordFixture(overrides: Partial<ConformanceRecord> = {}): Confo
   };
 }
 
+/** One record of an AUTOMATED rule (no `dueOn`, a `freshUntil` instant): a runner's PASS 1 day ago that stays fresh for 6 more days, `overrides` laid over it. */
+export function automatedRecordFixture(overrides: Partial<ConformanceRecord> = {}): ConformanceRecord {
+  const DAY = 86_400_000;
+  return recordFixture({
+    mode: "AUTOMATED",
+    latest: { verdict: "PASS", checkedAt: Date.UTC(2026, 10, 28, 9, 15), reporter: "ci-archunit", evidenceUrl: null },
+    freshUntil: Date.UTC(2026, 10, 28, 9, 15) + 6 * DAY,
+    dueOn: null,
+    ...overrides,
+  });
+}
+
 /** `GET /adrs/{id}/conformance/records`: one page of the envelope. */
 export const recordsAnswer = (items: unknown[], extra: { page?: number; pageSize?: number; total?: number } = {}) =>
   jsonResponse(200, { items, page: extra.page ?? 1, pageSize: extra.pageSize ?? 10, total: extra.total ?? items.length });

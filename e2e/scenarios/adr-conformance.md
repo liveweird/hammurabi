@@ -75,6 +75,24 @@
 5. They choose **Stale** in the Status filter.
    - *Expected*: the table keeps only `ledger-batch` (the fake honours the filter and pages for real).
 
+## Scenario: the records of an automated rule say which results are fresh, which are out of date and which check errored
+
+1. A complete draft ADR with a scope and an **automated** enforcement (a check runs, results stay fresh for 7 days) is raised through the API,
+   sent to review by the Driver and activated by the Approver (also through the API). The Driver signs in, opens it, clicks the **Applies to**
+   tab and presses **Refresh** until the rule is delivered (no fixed wait).
+   - *Expected*: **Assets in scope: 140** and the line "Stale: the newest result is older than the freshness window" under the counts (never
+     the manual "Stale: the review is overdue").
+2. They read the **Assets in scope with their review** table. The fake Toadie answers four records, worst first, every date relative to now.
+   - *Expected*: in this order `payments-api` (Non-compliant), `ledger-batch` (Stale), `notify-worker` (Unknown), `search-api` (Compliant).
+3. They read the Non-compliant row.
+   - *Expected*: the verdict **Failed**, "by ci-archunit" and "Fresh until YYYY-MM-DD HH:mm"; no due or overdue review text.
+4. They read the Stale row.
+   - *Expected*: **Passed** and "Result out of date since YYYY-MM-DD HH:mm" (the wording follows the status), and no "Fresh until".
+5. They read the Unknown row.
+   - *Expected*: the **Check error** verdict and "by ci-archunit", with no freshness line and no review text.
+6. They read the Compliant row.
+   - *Expected*: **Passed**, "Fresh until ..." and an **Evidence** link to the https address on `evidence.e2e.test`.
+
 ## Scenario: the Driver of an activated ADR is told in the bell and by email what is non-compliant and overdue, and the notice opens Applies to
 
 1. A complete draft ADR with a scope and a manual enforcement is raised, sent to review and activated through the API (Driver, then

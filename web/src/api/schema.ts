@@ -2413,7 +2413,7 @@ export interface components {
         };
         /** @description The newest result reported for a record. */
         ConformanceLatest: {
-            /** @description The runner's verdict token (for example `PASS`, `FAIL`). */
+            /** @description The runner's verdict token: `PASS`, `FAIL` or `ERROR` (the check itself failed to run; only errors reported). An open string: a token this build does not know is possible and read neutrally. */
             verdict: string;
             /** Format: int64 */
             checkedAt: number;
@@ -2438,7 +2438,7 @@ export interface components {
             latest: components["schemas"]["ConformanceLatest"] | null;
             /**
              * Format: int64
-             * @description Until when the latest result counts as fresh (epoch milliseconds); set only on AUTOMATED rows, null on MANUAL ones.
+             * @description An INSTANT (epoch milliseconds), not a day: the newest PASS or FAIL `checkedAt` plus the rule's `freshnessDays`, after which the record reads STALE. Null until a PASS or FAIL exists (an ERROR alone sets none) and always null on MANUAL rows; set on AUTOMATED rows only.
              */
             freshUntil: number | null;
             /** @description `YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones. */

@@ -27,15 +27,6 @@ internal const val OUTBOX_LEASE_MILLIS = 60_000L
 /** This many transport failures in a row (Toadie is down or unreachable) end the tick: the rest of the batch keeps its lease. */
 internal const val OUTBOX_MAX_TRANSPORT_FAILURES = 3
 
-/** The failure code of a row whose ADR could not be read or built into a document (an exception of ours, isolated to that row). */
-internal const val LOAD_FAILED = "LOAD_FAILED"
-
-/** The failure code of a row that could not be built into a document (its reason stays in the debugger, not the log). */
-internal const val UNBUILDABLE = "UNBUILDABLE"
-
-/** The failure code of a row parked because Toadie holds the rule at a NEWER revision, or under another key, than the one we sent. */
-internal const val DIVERGED = "DIVERGED"
-
 /** What one tick did, for the tests and for a reader of the log. */
 internal data class SweepTick(
     val delivered: Int = 0,
@@ -49,26 +40,6 @@ internal data class SweepTick(
     val paused: Boolean = false,
 )
 
-/** How a failed push is handled (`adr-model.md` "Delivery"). */
-private enum class Handling {
-    /** The request itself is refused (`400`): this row's, for good. */
-    PERMANENT,
-
-    /** Deployment-wide (the key, a missing integration, a full registry): park the row, end the tick, back the whole sweep off. */
-    SERVICE,
-
-    /** Decided here, nothing was sent (a busy slot, our own cap, a disabled integration): no attempt, no backoff, end the tick. */
-    LOCAL,
-    TRANSIENT,
-}
-
-private fun ToadieFailure.handling() = when (this) {
-    ToadieFailure.BAD_REQUEST -> Handling.PERMANENT
-    ToadieFailure.UNAUTHORIZED, ToadieFailure.FORBIDDEN, ToadieFailure.NOT_FOUND, ToadieFailure.REGISTRY_FULL -> Handling.SERVICE
-    ToadieFailure.BUSY, ToadieFailure.LOCAL_LIMIT, ToadieFailure.DISABLED -> Handling.LOCAL
-    else -> Handling.TRANSIENT
-}
-
 /** Toadie's own limit is spent: more sends this tick would only be refused. */
 private fun ToadieFailure.endsTick() = this == ToadieFailure.RATE_LIMITED
 
@@ -81,36 +52,42 @@ private fun ToadieFailure.isTransport() = when (this) {
 }
 
 /**
- * The outbox sweep (`adr-model.md` "Delivery"): every tick leases at most [OUTBOX_BATCH] due rows in a short transaction (real changes
- * before the resync's), then sends each OUTSIDE any transaction ([ToadiePriority.BACKGROUND]), building the document from the ADR as it is
- * NOW. A push Toadie answers is settled with `DELETE ... WHERE generation = ?` (a change made during the send keeps its row), records
- * `rule_delivered_revision` and drops the summary cache's entry ([onDelivered]); `applied: false` at an equal revision is a delivery too,
- * but `applied: false` at a HIGHER revision (Toadie was restored, or holds another history), or under another key, is DIVERGED: audited,
- * counted and parked at the cap, never settled. Failures: a `400` and an unbuildable row are permanent for their row (the 1 h cap,
- * `rejected`, audited); a deployment-wide refusal (`401`, `403`, `404` on a PUT, the registry full) parks its row, ends the tick and
- * pauses the whole sweep by one backoff; our own busy slot or cap ends the tick and costs no attempt; everything else waits 30 s
- * doubling to 1 h; an exception while reading ONE ADR reschedules that row (`LOAD_FAILED`) and the batch continues.
- * Nothing here logs or audits a query, instructions, a reason, a URL or the key, and a log line names an exception by CLASS only.
+ * The outbox sweep (`adr-model.md` "Delivery"): every tick leases at most [OUTBOX_BATCH] due rows of either kind in a short transaction
+ * (real changes before the resync's, a rule before a waiver set), then sends each OUTSIDE any transaction ([ToadiePriority.BACKGROUND]),
+ * building the document from the ADR as it is NOW. A `RULE` row is sent here; a `WAIVERS` row goes to [ToadieWaiverPush] (the same
+ * rules, its own outcomes). A push Toadie answers is settled with `DELETE ... WHERE generation = ?` (a change made during the send keeps
+ * its row), records `rule_delivered_revision` (the rule) and drops the summary cache's entry ([onDelivered]); `applied: false` at an
+ * equal revision is a delivery too, but `applied: false` at a HIGHER revision (Toadie was restored, or holds another history), or under
+ * another key, is DIVERGED: audited, counted and parked at the cap, never settled. Failures ([PushOutcomes]): a `400` and an unbuildable
+ * row are permanent for their row (the 1 h cap, `rejected`, audited); a deployment-wide refusal (`401`, `403`, `404` on a rule PUT, the
+ * registry full) parks its row, ends the tick and pauses the whole sweep by one backoff; our own busy slot or cap ends the tick and costs
+ * no attempt; everything else waits 30 s doubling to 1 h; an exception while reading ONE ADR reschedules that row (`LOAD_FAILED`) and
+ * the batch continues. Nothing here logs or audits a query, instructions, a reason, a name, a URL or the key, and a log line names an
+ * exception by CLASS only.
  *
- * Time and randomness are injected ([clock], [random]); the loops that call [tick] and [resync] live in `configureToadieSweep`.
+ * Time and randomness are injected ([clock], and the backoff's jitter); the loops that call [tick] and [resync] live in
+ * `configureToadieSweep`.
  */
 internal class ToadieSweep(
     private val outbox: ToadieOutbox,
     private val client: ToadieClient,
     private val source: RuleSource,
+    waivers: WaiverSource,
     private val appUrl: String,
     private val stats: OutboundStats,
     private val onDelivered: (Long) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
-    private val random: () -> Double = Math::random,
+    random: () -> Double = Math::random,
 ) {
-    /** When the sweep may send again after a deployment-wide refusal, and how many in a row; the loop's own coroutine only. */
-    private var pausedUntil = 0L
-    private var serviceFailures = 0
+    private val outcomes = PushOutcomes(outbox, stats, clock, random)
+    /** The ADRs whose RULE push was delivered in this tick, with whether Toadie applied it (the sweep's loop only). */
+    private val appliedRules = mutableMapOf<Long, Boolean>()
+    private val waiverPush = ToadieWaiverPush(outbox, client, waivers, appUrl, stats, onDelivered, clock, outcomes)
 
     /** One pass. A failure of our own database ends it (logged by class only); the rows stay for the next pass. */
     suspend fun tick(): SweepTick {
-        if (clock() < pausedUntil) return SweepTick(paused = true)
+        if (outcomes.paused()) return SweepTick(paused = true)
+        outcomes.beginTick()
         var done = SweepTick()
         val leased = catchingFailures(
             block = { outbox.lease(clock(), OUTBOX_BATCH, OUTBOX_LEASE_MILLIS) },
@@ -120,12 +97,13 @@ internal class ToadieSweep(
             },
         )
         var transportFailures = 0
+        appliedRules.clear()
         for (row in leased) {
             val outcome = catchingFailures(
                 block = { push(row) },
                 onFailure = { e ->
                     log.warn("Toadie outbox could not settle a push: {}", e.javaClass.name)
-                    return finish(done.copy(endedEarly = true))
+                    return finish(done.copy(endedEarly = true), refused = false)
                 },
             )
             done = done.plus(outcome)
@@ -133,9 +111,10 @@ internal class ToadieSweep(
             transportFailures = if (failure?.isTransport() == true) transportFailures + 1 else 0
             val stop = outcome is Pushed.Service || outcome is Pushed.Deferred || failure?.endsTick() == true ||
                 transportFailures >= OUTBOX_MAX_TRANSPORT_FAILURES
-            if (stop) return finish(done.copy(endedEarly = row != leased.last()))
+            // A deployment-wide refusal ends the tick, and a delivery earlier in it proves nothing against it: no resume, no unpark.
+            if (stop) return finish(done.copy(endedEarly = row != leased.last()), refused = outcome is Pushed.Service)
         }
-        return finish(done)
+        return finish(done, refused = false)
     }
 
     private fun SweepTick.plus(outcome: Pushed) = when (outcome) {
@@ -150,15 +129,20 @@ internal class ToadieSweep(
 
     /**
      * The end of a tick: a push that went through proves the deployment-wide trouble over (the pause and the registry-full flag clear, the
-     * parked rows are due again), then the pending gauge the telemetry sampler reads (a failed step leaves the previous figure).
+     * parked rows are due again, and the sets waiting for a rule delivered in the tick are woken: [ToadieOutbox.wakeSets]), unless the
+     * same tick ended in a deployment-wide refusal ([refused]: that is the newer evidence, and the pause it set stands) or a waiver set
+     * found the registry full ([PushOutcomes.registryFullRaised]: the flag it raised stays); then the pending gauge
+     * the telemetry sampler reads (a failed step leaves the previous figure).
      */
-    private suspend fun finish(tick: SweepTick): SweepTick {
-        if (tick.delivered > 0) {
-            serviceFailures = 0
-            pausedUntil = 0
-            stats.registryFull(OUTBOUND_TARGET_TOADIE, false)
+    private suspend fun finish(tick: SweepTick, refused: Boolean): SweepTick {
+        if (tick.delivered > 0 && !refused) {
+            outcomes.resume()
+            if (!outcomes.registryFullRaised) stats.registryFull(OUTBOUND_TARGET_TOADIE, false)
             catchingFailures(
-                block = { outbox.unpark(clock()) },
+                block = {
+                    outbox.unpark(clock())
+                    outbox.wakeSets(clock(), appliedRules)
+                },
                 onFailure = { log.warn("Toadie outbox could not wake its parked rows: {}", it.javaClass.name) },
             )
         }
@@ -169,38 +153,21 @@ internal class ToadieSweep(
         return tick
     }
 
-    /** Owes Toadie every rule it was ever given (the periodic full resync); the sweep drains the rows at its own pace. */
+    /** Owes Toadie every rule it was ever given and every waiver set (the periodic full resync); the sweep drains them at its own pace. */
     suspend fun resync(): Int {
         val added = outbox.resync(clock())
-        if (added > 0) log.info("Toadie resync: {} rule(s) queued", added)
+        if (added > 0) log.info("Toadie resync: {} push(es) queued", added)
         return added
     }
 
-    private sealed interface Pushed {
-        data object Delivered : Pushed
+    private suspend fun push(row: LeasedRule): Pushed = if (row.kind == KIND_WAIVERS) waiverPush.push(row) else pushRule(row)
 
-        data object Dropped : Pushed
-
-        data object Refused : Pushed
-
-        /** Nothing was sent (our own busy slot or cap): the row keeps its lease and no attempt is counted. */
-        data object Deferred : Pushed
-
-        data object Diverged : Pushed
-
-        /** Deployment-wide: the row is parked and the sweep paused; [rejected] says which counter it belongs to. */
-        data class Service(val rejected: Boolean) : Pushed
-
-        /** A failed try that will be retried; [failure] is null for a row that could not be read or built (`LOAD_FAILED`). */
-        data class Failed(val failure: ToadieFailure?) : Pushed
-    }
-
-    private suspend fun push(row: LeasedRule): Pushed {
-        val input = catchingFailures(block = { source.load(row.adrId) }, onFailure = { return loadFailed(row, it) })
+    private suspend fun pushRule(row: LeasedRule): Pushed {
+        val input = catchingFailures(block = { source.load(row.adrId) }, onFailure = { return outcomes.loadFailed(row, it) })
         val built = if (input == null) {
             RuleBuild.NotOwed
         } else {
-            catchingFailures(block = { buildRuleDocument(input, appUrl) }, onFailure = { return loadFailed(row, it) })
+            catchingFailures(block = { buildRuleDocument(input, appUrl) }, onFailure = { return outcomes.loadFailed(row, it) })
         }
         val document = when (built) {
             RuleBuild.NotOwed -> {
@@ -208,12 +175,12 @@ internal class ToadieSweep(
                 outbox.settle(row)
                 return Pushed.Dropped
             }
-            is RuleBuild.Unbuildable -> return refuse(row, input?.key.orEmpty(), UNBUILDABLE)
+            is RuleBuild.Unbuildable -> return outcomes.refuse(row, input?.key.orEmpty(), UNBUILDABLE)
             is RuleBuild.Ready -> built.document
         }
         return when (val result = client.putRule(document, ToadiePriority.BACKGROUND)) {
             is ToadieResult.Ok -> acknowledged(row, document, result.value)
-            is ToadieResult.Failed -> failed(row, document.key, result)
+            is ToadieResult.Failed -> outcomes.failed(row, document.key, result)
         }
     }
 
@@ -237,64 +204,12 @@ internal class ToadieSweep(
         source.markDelivered(row.adrId, document.revision)
         onDelivered(row.adrId)
         outbox.settle(row)
+        appliedRules[row.adrId] = answer.applied
         stats.delivered(OUTBOUND_TARGET_TOADIE)
         if (answer.applied) {
             audit("toadie.rule_pushed", "adrId" to row.adrId, "key" to document.key, "revision" to document.revision, "applied" to true)
         }
         return Pushed.Delivered
-    }
-
-    private suspend fun loadFailed(row: LeasedRule, cause: Exception): Pushed {
-        outbox.reschedule(row, clock() + OutboxBackoff.delayMillis(row.attempts, null, random), LOAD_FAILED)
-        stats.failed(OUTBOUND_TARGET_TOADIE)
-        log.warn("Toadie rule push could not read ADR {}: {} (attempt {})", row.adrId, cause.javaClass.name, row.attempts + 1)
-        return Pushed.Failed(null)
-    }
-
-    private suspend fun failed(row: LeasedRule, key: String, result: ToadieResult.Failed): Pushed {
-        val failure = result.failure
-        return when (failure.handling()) {
-            Handling.PERMANENT -> refuse(row, key, failure.name)
-            Handling.SERVICE -> parkService(row, key, failure)
-            Handling.LOCAL -> Pushed.Deferred
-            Handling.TRANSIENT -> {
-                outbox.reschedule(row, clock() + OutboxBackoff.delayMillis(row.attempts, result.retryAfterSeconds, random), failure.name)
-                stats.failed(OUTBOUND_TARGET_TOADIE)
-                log.warn("Toadie rule push failed: ADR {} {} (attempt {})", row.adrId, failure, row.attempts + 1)
-                Pushed.Failed(failure)
-            }
-        }
-    }
-
-    /**
-     * A refusal that is about the DEPLOYMENT, not this rule (the key, a missing integration, a full registry): the row is parked at the
-     * cap with the code, the tick ends (the rest of the batch keeps its lease), and the whole sweep backs off by one growing delay; ONE
-     * audit line and ONE WARN per tick. A later push that goes through wakes the parked rows ([finish]).
-     */
-    private suspend fun parkService(row: LeasedRule, key: String, failure: ToadieFailure): Pushed {
-        outbox.reschedule(row, clock() + OutboxBackoff.CAP_MILLIS, failure.name)
-        pausedUntil = clock() + OutboxBackoff.delayMillis(serviceFailures++, null, random)
-        val rejected = failure == ToadieFailure.NOT_FOUND || failure == ToadieFailure.REGISTRY_FULL
-        if (rejected) stats.rejected(OUTBOUND_TARGET_TOADIE) else stats.failed(OUTBOUND_TARGET_TOADIE)
-        when (failure) {
-            ToadieFailure.REGISTRY_FULL -> {
-                stats.registryFull(OUTBOUND_TARGET_TOADIE, true)
-                audit("toadie.registry_full", "adrId" to row.adrId, "key" to key)
-            }
-            ToadieFailure.NOT_FOUND -> audit("toadie.push_rejected", "adrId" to row.adrId, "key" to key, "code" to failure.name)
-            else -> audit("toadie.auth_rejected", "code" to failure.name)
-        }
-        log.warn("Toadie refused the push of ADR {} for the whole deployment: {} (sweep paused)", row.adrId, failure)
-        return Pushed.Service(rejected)
-    }
-
-    /** A push Toadie will never accept as it stands (or one we cannot build): the 1 h cap, counted `rejected`, audited by code. */
-    private suspend fun refuse(row: LeasedRule, key: String, code: String): Pushed {
-        outbox.reschedule(row, clock() + OutboxBackoff.CAP_MILLIS, code)
-        stats.rejected(OUTBOUND_TARGET_TOADIE)
-        audit("toadie.push_rejected", "adrId" to row.adrId, "key" to key, "code" to code)
-        log.warn("Toadie rule push refused: ADR {} {} (attempt {})", row.adrId, code, row.attempts + 1)
-        return Pushed.Refused
     }
 }
 
@@ -310,7 +225,7 @@ internal val ToadieSweepKey = AttributeKey<ToadieSweep>("ToadieSweep")
  * no booted app sends from the shared database). Two loops: [ToadieSweep.tick] every `toadie.outbox.intervalSeconds` (at least 15: the
  * 20 rows of a tick must fit the 80 calls a minute the background priority may use), and the resync [RESYNC_FIRST_DELAY_MILLIS] after
  * start and then every `toadie.resyncIntervalSeconds`. A failed pass is logged (class only) and retried at the next.
- * The ADR source and the cache callback are published by the composition root ([RuleSourceKey], [RuleDeliveredKey]).
+ * The ADR sources and the cache callback are published by the composition root ([RuleSourceKey], [WaiverSourceKey], [RuleDeliveredKey]).
  */
 fun Application.configureToadieSweep() {
     val config = attributes[ToadieConfigKey]
@@ -320,6 +235,7 @@ fun Application.configureToadieSweep() {
             outbox = ToadieOutbox(app.attributes[R2dbcDatabaseKey]),
             client = app.attributes[ToadieClientKey],
             source = app.attributes[RuleSourceKey],
+            waivers = app.attributes[WaiverSourceKey],
             appUrl = checkNotNull(app.mailAppUrl()) { "toadie.enabled requires mail.appUrl" },
             stats = app.attributes[OutboundStatsKey],
             onDelivered = app.attributes[RuleDeliveredKey],

@@ -25,10 +25,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The waiver SET has its own revision (`adrs.waiver_revision`, V26) that Toadie's last-writer-wins compares (a later commit of 1.7.0
- * sends it), so it must only grow, by one, exactly when the set Toadie holds changes, under the ADR row lock (`persistence.md` "Waivers
- * (V26)"). The sibling of `RuleRevisionMonotonicTest`: every trigger of the table in `adr-model.md` "Waivers" bumps and owes the
- * `WAIVERS` row, or does not. Nothing here sends; that the current sweep leaves the rows alone is the last test.
+ * The waiver SET has its own revision (`adrs.waiver_revision`, V26) that Toadie's last-writer-wins compares (the sweep sends it,
+ * `ToadieWaiverSweepTest`), so it must only grow, by one, exactly when the set Toadie holds changes, under the ADR row lock
+ * (`persistence.md` "Waivers (V26)"). The sibling of `RuleRevisionMonotonicTest`: every trigger of the table in `adr-model.md`
+ * "Waivers" bumps and owes the `WAIVERS` row, or does not. Nothing here sends.
  */
 class WaiverRevisionMonotonicTest {
     /** A raw JDBC transaction standing in for another writer of the ADR row (`AdrRowLockTest`'s); rolled back when closed. */
@@ -191,30 +191,6 @@ class WaiverRevisionMonotonicTest {
                 assertEquals(listOf(1L, 2L), revisions.sorted(), "each decision names its own revision")
             }
             assertEquals(2L, waiversOutbox(adr.id)?.generation)
-        }
-    }
-
-    @Test
-    fun `the Toadie outbox sweep of this commit neither leases, counts, parks nor wakes a WAIVERS row`() = testApplication {
-        FakeToadie().use { fake ->
-            useToadie(fake)
-            clearOutbox()
-            val cast = adrCast()
-            val adr = cast.activeScoped()
-            cast.approved(adr.id, "waiting")
-            val before = waiversOutbox(adr.id)
-            assertEquals(1L, before?.generation)
-
-            val rig = sweepRig()
-            repeat(3) {
-                rig.now += 120_000
-                val tick = rig.sweep.tick()
-                assertEquals(0, tick.delivered + tick.dropped + tick.failed + tick.rejected + tick.diverged, "nothing to push")
-            }
-            rig.outbox.unpark(rig.now)
-            assertEquals(0, rig.outbox.pending(), "the gauge counts rules only")
-            assertEquals(before, waiversOutbox(adr.id), "untouched: not leased, not rescheduled, not parked")
-            assertTrue(fake.requests.none { "/waivers" in it.path }, "nothing was sent")
         }
     }
 }

@@ -23,6 +23,15 @@ fun sanitizeSingleLine(value: String, field: String): String {
 fun isHiddenFormatting(c: Char): Boolean = c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' || c == '\u2028' || c == '\u2029'
 
 /**
+ * The three bidirectional MARKS the Unicode `Bidi_Control` set adds to [isHiddenFormatting]: U+061C (Arabic letter mark), U+200E and
+ * U+200F (left-to-right and right-to-left marks). Deliberately NOT part of [isHiddenFormatting]: that predicate guards every
+ * [sanitizeSingleLine] caller (names, titles, ...) and a right-to-left name legitimately carries these marks. Text that LEAVES the
+ * deployment for a peer that refuses them (the waiver text Toadie stores, its `BIDI_CONTROLS`) checks them on top; a plain-text mail
+ * body drops them ([ch.nokillswit.notifications.plainName]).
+ */
+fun isBidiMark(c: Char): Boolean = c == '\u061C' || c == '\u200E' || c == '\u200F'
+
+/**
  * Canonical multi-line free text (a message body and the like), the [sanitizeSingleLine] sibling for text that wraps. It normalises
  * CRLF and a lone CR to LF, then rejects every control character except `\n` and `\t`, and the hidden characters of
  * [isHiddenFormatting], as a clean 400 instead of stored garbage. The result has its leading blank lines and all trailing whitespace

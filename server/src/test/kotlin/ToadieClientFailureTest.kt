@@ -10,6 +10,7 @@ import ch.nokillswit.toadie.ToadieFailure
 import ch.nokillswit.toadie.ToadieJson
 import ch.nokillswit.toadie.ToadiePriority
 import ch.nokillswit.toadie.ToadieResult
+import ch.nokillswit.toadie.WaiverSetDocument
 import ch.nokillswit.toadie.buildGuardedToadieHttpClient
 import ch.nokillswit.toadie.classify
 import io.ktor.client.HttpClient
@@ -274,6 +275,43 @@ class ToadieClientFailureTest {
         assertTrue(fake.requests.isEmpty(), "nothing left the process")
     }
 
+    private val waivers = WaiverSetDocument(12, emptyList())
+
+    @Test
+    fun `the waivers PUT maps each status to its code - 404 NOT_FOUND, 413 and a plain 400 BAD_REQUEST, registry-full 400 REGISTRY_FULL`() =
+        runBlocking {
+            val expected = mapOf(
+                400 to ToadieFailure.BAD_REQUEST, 401 to ToadieFailure.UNAUTHORIZED, 403 to ToadieFailure.FORBIDDEN,
+                404 to ToadieFailure.NOT_FOUND, 408 to ToadieFailure.TIMEOUT, 413 to ToadieFailure.BAD_REQUEST,
+                429 to ToadieFailure.RATE_LIMITED, 500 to ToadieFailure.SERVER_ERROR, 503 to ToadieFailure.SERVER_ERROR,
+            )
+            for ((status, failure) in expected) {
+                fake.status = status
+                assertEquals(ToadieResult.Failed(failure), client.putWaivers("ADR-0042", waivers), "status $status")
+            }
+            fake.status = 400
+            fake.statusJson = """{"type":"urn:toadie:conformance-registry-full","detail":"the waiver text is capped at 64 MiB"}"""
+            assertEquals(ToadieResult.Failed(ToadieFailure.REGISTRY_FULL), client.putWaivers("ADR-0042", waivers))
+            fake.statusJson = """{"type":"urn:toadie:other"}"""
+            assertEquals(ToadieResult.Failed(ToadieFailure.BAD_REQUEST), client.putWaivers("ADR-0042", waivers))
+            fake.status = null
+            fake.statusJson = null
+            fake.malformed = true
+            assertEquals(ToadieResult.Failed(ToadieFailure.MALFORMED_RESPONSE), client.putWaivers("ADR-0042", waivers))
+            fake.malformed = false
+            fake.rawBody = """{"key":"ADR-0042","revision":"twelve","applied":true}"""
+            val malformed = ToadieResult.Failed(ToadieFailure.MALFORMED_RESPONSE)
+            assertEquals(malformed, client.putWaivers("ADR-0042", waivers), "a revision that is no number")
+        }
+
+    @Test
+    fun `a malformed rule key is refused before a waivers call too`() = runBlocking {
+        for (key in listOf("adr-0042", "ADR-42", "ADR-0042/waivers", "ADR-0042?x=1", "")) {
+            assertEquals(ToadieResult.Failed(ToadieFailure.BAD_REQUEST), client.putWaivers(key, waivers), key)
+        }
+        assertTrue(fake.requests.isEmpty(), "nothing left the process")
+    }
+
     @Test
     fun `at most two calls are in flight at once`() = runBlocking {
         fake.delayMillis = 300
@@ -294,6 +332,7 @@ class ToadieClientFailureTest {
         assertEquals(disabled, DisabledToadieClient.getRecords("ADR-0042", null, null, 1, 1))
         val rule = ToadieJson.decodeFromString(RuleDocument.serializer(), ConformanceContract.text("rule.json"))
         assertEquals(disabled, DisabledToadieClient.putRule(rule))
+        assertEquals(disabled, DisabledToadieClient.putWaivers("ADR-0042", waivers))
         assertTrue(fake.requests.isEmpty())
     }
 

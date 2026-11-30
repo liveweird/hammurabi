@@ -143,9 +143,11 @@ class ToadieBootTest {
 
     @Test
     fun `a mail origin too long for Toadie's url bound refuses startup when enabled`() {
-        // The rule's url is appUrl + "/adrs/" + an id of up to ten digits, and Toadie accepts at most 2000 characters.
-        val longest = "https://" + "h".repeat(2000 - "https://".length - "/adrs/".length - 10)
-        assertEquals(2000 - 16, longest.length)
+        // The rule's url is appUrl + "/adrs/" + an id of up to ten digits, a waiver's also "/waivers/" and a waiver id of up to ten
+        // digits, and Toadie accepts at most 2000 characters of either.
+        val tail = "/adrs/".length + 10 + "/waivers/".length + 10
+        val longest = "https://" + "h".repeat(2000 - "https://".length - tail)
+        assertEquals(2000 - 35, longest.length)
         assertNotNull(read(mailAppUrl = longest).connection, "exactly at the bound")
         val message = refusal(mailAppUrl = longest + "h")
         assertTrue("mail.appUrl" in message && "2000" in message, message)

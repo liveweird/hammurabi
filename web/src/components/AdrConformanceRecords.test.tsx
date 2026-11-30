@@ -129,7 +129,8 @@ describe("AdrConformanceRecords (under the summary)", () => {
             recordFixture({
               entity: { id: 1, blueprint: "<i>bp</i>", identifier: "<script>alert(1)</script>", title: "<img src=x onerror=alert(1)>", team: `<b>${"T".repeat(300)}</b>` },
               latest: { verdict: "<u>PASS</u>", checkedAt: Date.UTC(2026, 10, 1), reporter: `<a href="javascript:alert(1)">${"R".repeat(300)}</a>`, evidenceUrl: "javascript:alert(1)" },
-              waiver: { reason: "SECRET-WAIVER" },
+              // The server now cuts a waiver to waiverId and until; a stale or hostile server may still send more, and it must never show.
+              waiver: { reason: "SECRET-WAIVER" } as unknown as { until?: string },
             }),
           ])
         : summaryAnswer(),

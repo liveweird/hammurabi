@@ -79,13 +79,15 @@ class AdrWaiverService(
     /** `TOADIE_ENABLED`: a waiver is only worth something to Toadie, so a deployment without it takes none. */
     private val integrationEnabled: Boolean,
     private val clock: Clock = Clock.systemUTC(),
+    /** The length of the configured `mail.appUrl`: the link of every entry of the set Toadie is sent starts with it (the size estimate). */
+    private val appUrlLength: Int = DEFAULT_APP_URL_LENGTH,
 ) {
     object AdrWaivers : UIntIdTable("adr_waivers"), SoftDeletable {
         val adrId = reference("adr_id", AdrService.Adrs)
         val blueprint = varchar("blueprint", length = 100)
         val identifier = varchar("identifier", length = 200)
 
-        /** [waiverEntityKey]: written by the service only, the case-insensitive identity the unique index judges. */
+        /** [waiverEntityKey] (PostgreSQL's `lower()`): written by the service only; the identity the unique index judges. */
         val entityKey = text("entity_key")
         val entityTitle = varchar("entity_title", length = MAX_WAIVER_TITLE_LENGTH).nullable()
         val reason = text("reason")
@@ -231,11 +233,11 @@ class AdrWaiverService(
     suspend fun request(adrId: UInt, caller: CallerPrincipal, raw: WaiverCreateRequest): WaiverRequested {
         val request = normalizedWaiverRequest(raw)
         requireNotPast(request.requestedUntil, today(), "requestedUntil")
-        val key = waiverEntityKey(request.entity)
         return suspendTransaction(database) {
             events.reserveNotices(caller.userId, adrId) // the budget row before the ADR row
             val adr = lockedAdr(adrId)
             requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled)
+            val key = waiverEntityKey(request.entity)
             val pending = waivers.select(waivers.id).where {
                 (waivers.adrId eq adrId) and (waivers.entityKey eq key) and
                     (waivers.state eq WaiverState.REQUESTED.name) and waivers.active()
@@ -267,8 +269,9 @@ class AdrWaiverService(
      * reject or withdraw it), the move map (409 `waiver-settled`; the state the waiver is already in, with the same `until`, is a no-op:
      * null, nothing written), and for an approval the window (409 `waiver-closed`, also an expiry date already before today: the sweep
      * has not yet run), the day's bounds against the locked rows (400: today <= until <= the requested day and the ADR's expiry date),
-     * then one in force per asset (409 `waiver-duplicate`) and at most [MAX_WAIVERS_IN_FORCE] in force on the ADR
-     * (a plain 409). **In force** means `APPROVED` and `until` not before today: an approval whose day has passed but which the sweep
+     * then one in force per asset (409 `waiver-duplicate`), at most [MAX_WAIVERS_IN_FORCE] in force on the ADR (a plain 409) and a set
+     * that still fits Toadie's 4 MiB ([estimatedWaiverSetBytes], a plain 409).
+     * **In force** means `APPROVED` and `until` not before today: an approval whose day has passed but which the sweep
      * has not yet marked `EXPIRED` is NOT in force, so it blocks neither a new approval of its
      * asset nor the cap (it is left to the sweep, which writes its `WAIVER_EXPIRED` event). Then the decision (who, when, the note), its
      * history event and, when the set Toadie holds changes (an approval, or a revocation while the ADR is `ACTIVE`), the set's revision
@@ -319,7 +322,7 @@ class AdrWaiverService(
 
     /**
      * The approval's checks under the lock, in order: the window (409, an expired date included), the day (400), one in force for the
-     * asset (409), the cap (409).
+     * asset (409), the cap (409), the size of the set (409).
      */
     private suspend fun requireApprovable(adrId: UInt, adr: WaiverAdr, row: ResultRow, until: String) {
         requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled)
@@ -332,6 +335,9 @@ class AdrWaiverService(
         }
         if (inForce.size >= MAX_WAIVERS_IN_FORCE) {
             throw ConflictException("An ADR holds at most $MAX_WAIVERS_IN_FORCE waivers in force")
+        }
+        if (!fitsWaiverSetBudget(estimatedWaiverSetBytes(adrId, today, row[waivers.id].value, appUrlLength))) {
+            throw ConflictException("The ADR's waivers would exceed what Toadie accepts")
         }
     }
 

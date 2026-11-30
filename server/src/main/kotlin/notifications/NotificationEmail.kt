@@ -4,6 +4,7 @@ import ch.nokillswit.adrs.AdrRole
 import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.adrs.words
 import ch.nokillswit.infra.mail.LocalizedText
+import ch.nokillswit.infra.validation.isBidiMark
 import java.text.Normalizer
 import java.util.Locale
 
@@ -167,7 +168,7 @@ private fun countPhrase(count: Int, language: String): String {
 internal fun plainName(text: String): String = buildString {
     for (c in text) {
         when {
-            c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' || c == '\u200E' || c == '\u200F' || c == '\u061C' -> Unit
+            c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' || isBidiMark(c) -> Unit
             Character.isISOControl(c) || c == '\u2028' || c == '\u2029' -> append(' ')
             else -> append(c)
         }

@@ -126,6 +126,14 @@ class HttpToadieClient internal constructor(
         )
     }
 
+    override suspend fun putWaivers(key: String, document: WaiverSetDocument, priority: ToadiePriority): ToadieResult<WaiversResponse> {
+        if (!RULE_KEY.matches(key)) return ToadieResult.Failed(ToadieFailure.BAD_REQUEST)
+        return call(
+            HttpMethod.Put, "/rules/$key/waivers", WaiversResponse.serializer(), priority,
+            body = ToadieJson.encodeToString(WaiverSetDocument.serializer(), document),
+        )
+    }
+
     override suspend fun getSummary(key: String, priority: ToadiePriority): ToadieResult<SummaryResponse> {
         if (!RULE_KEY.matches(key)) return ToadieResult.Failed(ToadieFailure.BAD_REQUEST)
         return call(HttpMethod.Get, "/rules/$key/summary", SummaryResponse.serializer(), priority)

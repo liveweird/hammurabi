@@ -15,6 +15,7 @@ import ch.nokillswit.adrs.AdrOverviewServiceKey
 import ch.nokillswit.adrs.AdrConformanceService
 import ch.nokillswit.adrs.AdrConformanceServiceKey
 import ch.nokillswit.adrs.AdrRuleReader
+import ch.nokillswit.adrs.AdrWaiverReader
 import ch.nokillswit.adrs.AdrParticipantService
 import ch.nokillswit.adrs.AdrService
 import ch.nokillswit.adrs.AdrServiceKey
@@ -22,6 +23,7 @@ import ch.nokillswit.adrs.AdrSuccessorService
 import ch.nokillswit.adrs.AdrTagService
 import ch.nokillswit.adrs.AdrWaiverService
 import ch.nokillswit.adrs.AdrWaiverServiceKey
+import ch.nokillswit.adrs.DEFAULT_APP_URL_LENGTH
 import ch.nokillswit.adrs.OVERVIEW_EXPIRING_DAYS_MAX
 import ch.nokillswit.auth.PasswordResetService
 import ch.nokillswit.auth.PasswordResetServiceKey
@@ -29,6 +31,7 @@ import ch.nokillswit.auth.TokenBlocklistService
 import ch.nokillswit.auth.TokenBlocklistServiceKey
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.config.requireConfigLong
+import ch.nokillswit.infra.mail.mailAppUrl
 import ch.nokillswit.lenses.LensService
 import ch.nokillswit.lenses.LensServiceKey
 import ch.nokillswit.notifications.MAX_EMAIL_BUDGET_PER_ACTOR
@@ -42,6 +45,7 @@ import ch.nokillswit.teams.TeamService
 import ch.nokillswit.teams.TeamServiceKey
 import ch.nokillswit.toadie.RuleDeliveredKey
 import ch.nokillswit.toadie.RuleSourceKey
+import ch.nokillswit.toadie.WaiverSourceKey
 import ch.nokillswit.toadie.ToadieClientKey
 import ch.nokillswit.toadie.ToadieConfigKey
 import ch.nokillswit.users.UserService
@@ -316,12 +320,18 @@ suspend fun Application.configureDatabase() {
     val adrService = AdrService(database, adrParticipants, adrEvents, adrDiscussion, adrTags, adrSuccessors, conformance)
     attributes.put(AdrServiceKey, adrService)
     // The waivers (V26, 1.7.0): a deployment without the integration takes none.
-    attributes.put(AdrWaiverServiceKey, AdrWaiverService(database, adrParticipants, adrEvents, toadieConfig.enabled))
+    attributes.put(
+        AdrWaiverServiceKey,
+        AdrWaiverService(
+            database, adrParticipants, adrEvents, toadieConfig.enabled, appUrlLength = mailAppUrl()?.length ?: DEFAULT_APP_URL_LENGTH,
+        ),
+    )
     // The proxies of Toadie's summary, records and preview (1.4.0): they hold the 60 s summary cache the push's delivery invalidates.
     val conformanceService = AdrConformanceService(adrService)
     attributes.put(AdrConformanceServiceKey, conformanceService)
     // What the Toadie outbox sweep reads of an ADR (`toadie/`'s view over `adrs/`'s reader), and the cache drop a delivered push owes.
     attributes.put(RuleSourceKey, ToadieRuleSource(AdrRuleReader(adrService)))
+    attributes.put(WaiverSourceKey, ToadieWaiverSource(AdrWaiverReader(database)))
     val onRuleDelivered: (Long) -> Unit = { adrId -> conformanceService.invalidate(adrId.toUInt()) }
     attributes.put(RuleDeliveredKey, onRuleDelivered)
     // The list and the full-text search (V15) under their own deadline and concurrency cap; the saved filters (V16, `lenses/`).

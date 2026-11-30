@@ -397,7 +397,7 @@ class AdrConformanceRoutesTest {
     }
 
     @Test
-    fun `a record's waiver is carried opaque and its evidence link only when it is a web address`() = testApplication {
+    fun `a record's waiver is kept only as its id and day and its evidence link only when it is a web address`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake, EVIDENCE_HOSTS to "ci.example.com")
             val adr = adrCast().scoped()
@@ -406,12 +406,13 @@ class AdrConformanceRoutesTest {
                     """"status":"EXEMPT","mode":"MANUAL","enteredAt":5,""" +
                     """"latest":{"verdict":"PASS","checkedAt":6,"evidenceUrl":"$evidence"},""" +
                     """"freshUntil":null,"dueOn":"2027-01-02","waiver":$waiver}"""
-            val legacy = row("""{"reason":"legacy","until":"2027-06-01"}""", "javascript:alert(1)")
+            val waiver = """{"waiverId":5,"reason":"legacy","until":"2027-06-01","approvedBy":"Ada","url":"https://h.example/x"}"""
+            val legacy = row(waiver, "javascript:alert(1)")
             fake.rawBody = """{"items":[$legacy,${row("\"text\"", "HTTPS://ci.example.com/1")},""" +
                 """${row("null", "data:text/html,x")}],"page":1,"pageSize":20,"total":3}"""
             val page = adrActor("wv").client.get("$CF_ADRS/${adr.id}/conformance/records").jsonBody()
             val items = page.getValue("items").jsonArray.map { it.jsonObject }
-            assertEquals(Json.parseToJsonElement("""{"reason":"legacy","until":"2027-06-01"}"""), items[0]["waiver"])
+            assertEquals(Json.parseToJsonElement("""{"waiverId":5,"until":"2027-06-01"}"""), items[0]["waiver"], "Toadie's text is cut")
             assertEquals(JsonNull, items[1]["waiver"], "only an object is a waiver")
             assertEquals(JsonNull, items[2]["waiver"])
             val evidence = items.map { it.getValue("latest").jsonObject["evidenceUrl"] }

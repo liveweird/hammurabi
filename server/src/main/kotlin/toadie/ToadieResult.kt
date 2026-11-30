@@ -18,7 +18,10 @@ enum class ToadieFailure {
     /** `403`: the key's scope does not include `rules`. */
     FORBIDDEN,
 
-    /** `404`: no such rule (never pushed), or Toadie answers `404` while its integration is disabled. */
+    /**
+     * `404`: no such rule (never pushed; for the waivers PUT only that, CR-C), or Toadie answers `404` while its integration is
+     * disabled.
+     */
     NOT_FOUND,
 
     /** Any other `4xx` (a `400` among them): the request itself is refused, so a retry of the same bytes will not help. */
@@ -79,7 +82,7 @@ sealed interface ToadieResult<out T> {
  */
 enum class ToadiePriority { INTERACTIVE, BACKGROUND }
 
-/** The four calls P1 makes to Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.6, 6.7); [ToadiePriority.INTERACTIVE] unless said. */
+/** The calls Hammurabi makes to Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.5, 6.6, 6.7); [ToadiePriority.INTERACTIVE] unless said. */
 interface ToadieClient {
     suspend fun preview(
         query: String,
@@ -88,6 +91,13 @@ interface ToadieClient {
     ): ToadieResult<PreviewResponse>
 
     suspend fun putRule(document: RuleDocument, priority: ToadiePriority = ToadiePriority.INTERACTIVE): ToadieResult<RuleResponse>
+
+    /** 6.5: replaces the whole waiver set of rule [key] (`ADR-0042`); `404` only while no rule was ever pushed under it. */
+    suspend fun putWaivers(
+        key: String,
+        document: WaiverSetDocument,
+        priority: ToadiePriority = ToadiePriority.INTERACTIVE,
+    ): ToadieResult<WaiversResponse>
 
     suspend fun getSummary(key: String, priority: ToadiePriority = ToadiePriority.INTERACTIVE): ToadieResult<SummaryResponse>
 
@@ -108,6 +118,8 @@ object DisabledToadieClient : ToadieClient {
     override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = disabled
 
     override suspend fun putRule(document: RuleDocument, priority: ToadiePriority) = disabled
+
+    override suspend fun putWaivers(key: String, document: WaiverSetDocument, priority: ToadiePriority) = disabled
 
     override suspend fun getSummary(key: String, priority: ToadiePriority) = disabled
 

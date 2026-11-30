@@ -17,6 +17,9 @@ import ch.nokillswit.toadie.RuleScope
 import ch.nokillswit.toadie.SummaryResponse
 import ch.nokillswit.toadie.ToadieJson
 import ch.nokillswit.toadie.ToadieResult
+import ch.nokillswit.toadie.WaiverEntry
+import ch.nokillswit.toadie.WaiverSetDocument
+import ch.nokillswit.toadie.WaiversResponse
 import ch.nokillswit.toadie.buildGuardedToadieHttpClient
 import io.ktor.client.HttpClient
 import kotlin.test.AfterTest
@@ -84,6 +87,21 @@ class ToadieClientContractTest {
         ),
     )
 
+    /** The 6.5 example, built from the typed wire classes. */
+    private fun waiverSet() = WaiverSetDocument(
+        revision = 12,
+        waivers = listOf(
+            WaiverEntry(
+                waiverId = 5,
+                entity = EntityIdentity("service", "legacy-billing"),
+                until = "2027-06-30",
+                reason = "Replaced by billing-v2 in Q2",
+                approvedBy = "Ada Lovelace",
+                url = "https://hammurabi.example.com/adrs/42/waivers/5",
+            ),
+        ),
+    )
+
     private fun encoded(document: RuleDocument): JsonElement = ToadieJson.encodeToJsonElement(RuleDocument.serializer(), document)
 
     // --- 6.3 ---
@@ -147,6 +165,53 @@ class ToadieClientContractTest {
         assertEquals(json("rule-deleted.json"), Json.parseToJsonElement(fake.requests.last().body))
     }
 
+    // --- 6.5 ---
+
+    @Test
+    fun `the waiver set serialises JSON-equal to waivers json, and the empty set is a valid body`() {
+        assertEquals(json("waivers.json"), ToadieJson.encodeToJsonElement(WaiverSetDocument.serializer(), waiverSet()))
+        assertEquals(
+            waiverSet(), ToadieJson.decodeFromString(WaiverSetDocument.serializer(), ConformanceContract.text("waivers.json")),
+            "the fixture reads back into the same document",
+        )
+        val empty = ToadieJson.encodeToString(WaiverSetDocument.serializer(), WaiverSetDocument(13, emptyList()))
+        assertEquals("""{"revision":13,"waivers":[]}""", empty)
+    }
+
+    @Test
+    fun `putWaivers sends the set to the rule's own waivers path and parses the answer`() = runBlocking {
+        val result = client.putWaivers("ADR-0042", waiverSet())
+        val seen = fake.requests.single()
+        assertEquals("PUT", seen.method)
+        assertEquals("/integration/conformance/v1/rules/ADR-0042/waivers", seen.path)
+        assertEquals(json("waivers.json"), Json.parseToJsonElement(seen.body), "the body is the fixture, as parsed JSON")
+        assertTrue(seen.contentType.orEmpty().startsWith("application/json"), seen.contentType)
+        assertEquals("Bearer $KEY", seen.authorization)
+        assertEquals(ToadieResult.Ok(WaiversResponse("ADR-0042", 12, applied = true)), result)
+        // The answer follows the rule asked for and the revision sent (the fake echoes them, the fixture is the shape).
+        assertEquals(
+            ToadieResult.Ok(WaiversResponse("ADR-0050", 13, applied = true)),
+            client.putWaivers("ADR-0050", WaiverSetDocument(13, emptyList())),
+        )
+        fake.waiversStored = 20
+        assertEquals(ToadieResult.Ok(WaiversResponse("ADR-0042", 20, applied = false)), client.putWaivers("ADR-0042", waiverSet()))
+    }
+
+    @Test
+    fun `the fake answers 413 to a waivers body over 4 MiB, as Toadie does (T-CR-7) - and takes exactly 4 MiB`() = runBlocking {
+        fun sized(bytes: Int): WaiverSetDocument {
+            val base = waiverSet()
+            val empty = base.copy(waivers = listOf(base.waivers.single().copy(reason = "")))
+            val room = bytes - ToadieJson.encodeToString(WaiverSetDocument.serializer(), empty).toByteArray().size
+            return base.copy(waivers = listOf(base.waivers.single().copy(reason = "r".repeat(room))))
+        }
+        val limit = 4 * 1024 * 1024
+        assertEquals(limit, ToadieJson.encodeToString(WaiverSetDocument.serializer(), sized(limit)).toByteArray().size)
+        assertEquals(ToadieResult.Ok(WaiversResponse("ADR-0042", 12, applied = true)), client.putWaivers("ADR-0042", sized(limit)))
+        assertEquals(ToadieResult.Failed(ch.nokillswit.toadie.ToadieFailure.BAD_REQUEST), client.putWaivers("ADR-0042", sized(limit + 1)))
+        assertEquals(2, fake.requests.size, "both were sent: the refusal is the far end's")
+    }
+
     // --- 6.6 and 6.7 ---
 
     @Test
@@ -181,6 +246,10 @@ class ToadieClientContractTest {
     fun `every response fixture parses with the contract's types, and an unknown key is tolerated`() {
         ToadieJson.decodeFromString(PreviewResponse.serializer(), ConformanceContract.text("preview-response.json"))
         ToadieJson.decodeFromString(RuleResponse.serializer(), ConformanceContract.text("rule-response.json"))
+        assertEquals(
+            WaiversResponse("ADR-0042", 12, applied = true),
+            ToadieJson.decodeFromString(WaiversResponse.serializer(), ConformanceContract.text("waivers-response.json")),
+        )
         ToadieJson.decodeFromString(SummaryResponse.serializer(), ConformanceContract.text("summary.json"))
         val page = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page.json"))
         assertEquals("payments-api", page.items.single().entity.identifier)
@@ -192,6 +261,22 @@ class ToadieClientContractTest {
         assertNull(manual.freshUntil)
         assertNull(manual.latest?.evidenceUrl)
         assertEquals("Alex Reviewer", manual.latest?.reporter)
+        // T-CR-6: an EXEMPT row keeps its mode, has neither freshness nor due day, and carries the 6.5 waiver without its entity.
+        val exempt = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page-exempt.json"))
+        val row = exempt.items.single()
+        assertEquals(1, exempt.total)
+        assertEquals(50, exempt.pageSize)
+        assertEquals("legacy-billing", row.entity.identifier)
+        assertEquals(312, row.entity.id)
+        assertEquals("EXEMPT", row.status)
+        assertEquals("MANUAL", row.mode)
+        assertNull(row.latest)
+        assertNull(row.freshUntil)
+        assertNull(row.dueOn)
+        val waiver = row.waiver?.jsonObject
+        assertEquals(setOf("waiverId", "until", "reason", "approvedBy", "url"), waiver?.keys, "the waiver without its entity")
+        assertEquals("2027-06-30", waiver?.getValue("until")?.jsonPrimitive?.content)
+        assertEquals("Ada Lovelace", waiver?.getValue("approvedBy")?.jsonPrimitive?.content)
         val withWaiver = ConformanceContract.text("records-page.json")
             .replace("\"waiver\": null", "\"waiver\": {\"waiverId\": 5, \"until\": \"2027-06-30\"}, \"added\": 1")
         val opaque = ToadieJson.decodeFromString(RecordsPage.serializer(), withWaiver).items.single().waiver

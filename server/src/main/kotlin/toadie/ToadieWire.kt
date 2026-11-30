@@ -107,6 +107,35 @@ data class RuleDocument(
 @Serializable
 data class RuleResponse(val key: String, val revision: Long, val applied: Boolean, val scopeHealth: String? = null)
 
+/**
+ * One waiver of the 6.5 set, in the fixture's field order (`waivers.json`). [until] is the LAST exempt day (UTC); [reason] and
+ * [approvedBy] are one clean line each (the builder, `ToadieWaiverDocument.kt`, judges every bound) and [url] is the waiver's page in
+ * Hammurabi.
+ */
+@Serializable
+data class WaiverEntry(
+    val waiverId: Long,
+    val entity: EntityIdentity,
+    val until: String,
+    val reason: String,
+    val approvedBy: String,
+    val url: String,
+) {
+    /** The id only: the reason, the name, the asset and the link are text a log line must never carry. */
+    override fun toString() = "WaiverEntry(waiverId=$waiverId)"
+}
+
+/** The 6.5 body: a whole-set replace carrying the set's own revision (`adrs.waiver_revision`); `[]` is valid and closes the set. */
+@Serializable
+data class WaiverSetDocument(val revision: Long, val waivers: List<WaiverEntry>) {
+    /** The revision and a count only, like [WaiverEntry]. */
+    override fun toString() = "WaiverSetDocument(revision=$revision, waivers=${waivers.size})"
+}
+
+/** The 6.5 answer (H-CR-3): [revision] is the waiver-set revision Toadie holds AFTER the call, so with `applied` false the stored one. */
+@Serializable
+data class WaiversResponse(val key: String, val revision: Long, val applied: Boolean)
+
 @Serializable
 data class TeamSummary(val team: String?, val total: Int, val byStatus: Map<String, Int>)
 
@@ -125,7 +154,10 @@ data class SummaryResponse(
 @Serializable
 data class LatestResult(val verdict: String, val checkedAt: Long, val evidenceUrl: String? = null, val reporter: String? = null)
 
-/** One 6.7 row. [waiver] is opaque in P1 (a later phase reads it, so it is any JSON value): carried, never interpreted. */
+/**
+ * One 6.7 row. [waiver] is any JSON value: on an `EXEMPT` row Toadie sends the 6.5 waiver without its entity (T-CR-6, including its
+ * `reason`, `approvedBy` and `url`), and the gateway (`ToadieConformanceGateway`) keeps only its `waiverId` and `until` for the SPA.
+ */
 @Serializable
 data class ConformanceRecord(
     val entity: EntitySample,

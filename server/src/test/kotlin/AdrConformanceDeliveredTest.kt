@@ -6,6 +6,8 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -87,6 +89,53 @@ class AdrConformanceDeliveredTest {
             } finally {
                 warnings.detach()
             }
+        }
+    }
+
+    @Test
+    fun `a delivered waiver set drops the ADR's cached summary and records too`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            clearOutbox()
+            val cast = adrCast()
+            val rig = sweepRig()
+            val active = cast.deliveredRule(rig)
+            suspend fun read() = cast.stranger.client.get("/api/v1/adrs/${active.id}/conformance")
+            suspend fun records() = cast.stranger.client.get("/api/v1/adrs/${active.id}/conformance/records")
+            assertEquals(HttpStatusCode.OK, read().status)
+            assertEquals(HttpStatusCode.OK, records().status)
+            fake.requests.clear()
+            assertEquals(HttpStatusCode.OK, read().status)
+            assertEquals(HttpStatusCode.OK, records().status)
+            assertTrue(fake.requests.isEmpty(), "both came from memory")
+
+            cast.approvedWaiver(active.id, "legacy-billing")
+            rig.delivered.clear()
+            assertEquals(1, rig.sweep.tick().delivered)
+            assertEquals(listOf(active.id.toLong()), rig.delivered, "the set's delivery is a delivery")
+            fake.requests.clear()
+            assertEquals(HttpStatusCode.OK, read().status)
+            assertEquals(HttpStatusCode.OK, records().status)
+            assertEquals(2, fake.requests.size, "the waiver set invalidated both entries: Toadie is asked again")
+        }
+    }
+
+    @Test
+    fun `an EXEMPT row's waiver reaches the browser as its id and day only, never Toadie's reason, approver or link`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            clearOutbox()
+            val cast = adrCast()
+            val active = cast.activeRule()
+            fake.recordsFixture = "records-page-exempt.json"
+            val response = cast.stranger.client.get("/api/v1/adrs/${active.id}/conformance/records")
+            assertEquals(HttpStatusCode.OK, response.status)
+            val row = response.jsonBody().getValue("items").jsonArray.single().jsonObject
+            assertEquals("EXEMPT", row.getValue("status").jsonPrimitive.content)
+            assertEquals(setOf("waiverId", "until"), row.getValue("waiver").jsonObject.keys)
+            assertEquals("2027-06-30", row.getValue("waiver").jsonObject.getValue("until").jsonPrimitive.content)
+            val text = row.toString()
+            assertTrue(listOf("Ada Lovelace", "billing-v2", "hammurabi.example.com").none { it in text }, text)
         }
     }
 

@@ -4,6 +4,7 @@ import ch.nokillswit.adrs.AdrEventService
 import ch.nokillswit.adrs.AdrExpirySweep
 import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.adrs.DiscussionKind
+import ch.nokillswit.toadie.OUTBOX_LEASE_MILLIS
 import io.ktor.client.request.delete
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
@@ -146,6 +147,45 @@ class ToadieOutboxTest {
             assertEquals(2, assertNotNull(rawOutbox(active.id)).generation)
         }
     }
+
+    @Test
+    fun `the lease serves both kinds - changes first, oldest due, a rule before a set at one moment, resyncs last - and no other`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                clearOutbox()
+                val cast = adrCast()
+                val ids = List(5) { cast.raise(complete = true).id }
+                val rig = sweepRig()
+                val now = rig.now
+                forceEnqueue(ids[0], kind = "WAIVERS", nextAttemptAt = now - 100)
+                forceEnqueue(ids[1], kind = "RULE", nextAttemptAt = now - 100)
+                forceEnqueue(ids[1], kind = "WAIVERS", nextAttemptAt = now - 100)
+                forceEnqueue(ids[2], kind = "WAIVERS", nextAttemptAt = now - 200)
+                forceEnqueue(ids[3], kind = "RULE", resync = true, nextAttemptAt = now - 300)
+                forceEnqueue(ids[3], kind = "WAIVERS", resync = true, nextAttemptAt = now - 300)
+                forceEnqueue(ids[4], kind = "OTHER", nextAttemptAt = now - 400)
+                assertEquals(6L, rig.outbox.pending(), "the gauge counts both kinds and nothing else")
+
+                val leased = rig.outbox.lease(now, 20, OUTBOX_LEASE_MILLIS)
+                val order = leased.map { (it.adrId.toUInt() to it.kind) }
+                assertEquals(
+                    listOf(
+                        ids[2] to "WAIVERS", // the oldest real change
+                        ids[1] to "RULE", // the same moment: the rule before the sets
+                        ids[0] to "WAIVERS", // then by row id
+                        ids[1] to "WAIVERS",
+                        ids[3] to "RULE", // the resync's rows come last, the rule first
+                        ids[3] to "WAIVERS",
+                    ),
+                    order,
+                )
+                assertTrue(leased.take(4).none { it.resync } && leased.drop(4).all { it.resync })
+                assertEquals(now + OUTBOX_LEASE_MILLIS, assertNotNull(waiversOutbox(ids[2])).nextAttemptAt, "leased")
+                val other = assertNotNull(rawOutbox(ids[4], "OTHER"))
+                assertEquals(now - 400, other.nextAttemptAt, "a kind this build does not send is left alone")
+            }
+        }
 
     @Test
     fun `a soft delete bumps the revision and owes the delete - a rule that was never pushed owes nothing`() = testApplication {

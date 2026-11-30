@@ -8,6 +8,10 @@ import ch.nokillswit.toadie.RuleDocument
 import ch.nokillswit.toadie.RuleResponse
 import ch.nokillswit.toadie.RuleSource
 import ch.nokillswit.toadie.RuleSourceKey
+import ch.nokillswit.toadie.WaiverSetDocument
+import ch.nokillswit.toadie.WaiverSource
+import ch.nokillswit.toadie.WaiverSourceKey
+import ch.nokillswit.toadie.WaiversResponse
 import ch.nokillswit.toadie.ToadieClient
 import ch.nokillswit.toadie.ToadiePriority
 import ch.nokillswit.toadie.ToadieResult
@@ -20,6 +24,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** One `toadie_outbox` row as stored (the table is read straight, never through the code under test). */
@@ -89,9 +94,15 @@ suspend fun AdrCast.activeRule(scope: String = SCOPE): AdrResponse {
     return driver.client.getAdr(adr.id)
 }
 
-/** The rule pushes the fake saw (`PUT .../rules/{key}`), their bodies parsed. */
+/** The rule pushes the fake saw (`PUT .../rules/{key}`), their bodies parsed (the waiver sets are [waiverPushes]). */
 fun FakeToadie.pushes(): List<JsonObject> =
-    requests.filter { it.method == "PUT" && "/rules/" in it.path }.map { Json.parseToJsonElement(it.body).jsonObject }
+    requests.filter { it.method == "PUT" && "/rules/" in it.path && !it.path.endsWith("/waivers") }
+        .map { Json.parseToJsonElement(it.body).jsonObject }
+
+/** The waiver sets the fake saw (`PUT .../rules/{key}/waivers`), as (the rule key in the path, the body parsed). */
+fun FakeToadie.waiverPushes(): List<Pair<String, JsonObject>> =
+    requests.filter { it.method == "PUT" && it.path.endsWith("/waivers") }
+        .map { it.path.removeSuffix("/waivers").substringAfterLast('/') to Json.parseToJsonElement(it.body).jsonObject }
 
 fun JsonObject.revision(): Long = getValue("revision").jsonPrimitive.content.toLong()
 
@@ -107,15 +118,18 @@ internal class SweepRig(
     client: ToadieClient? = null,
     deliveredTo: ((Long) -> Unit)? = null,
     source: RuleSource? = null,
+    waivers: WaiverSource? = null,
+    outboxDatabase: R2dbcDatabase? = null,
 ) {
     var now: Long = System.currentTimeMillis() + TEN_MINUTES
     val delivered = CopyOnWriteArrayList<Long>()
     val stats = OutboundStats()
-    val outbox = ToadieOutbox(sharedDatabaseForTests())
+    val outbox = ToadieOutbox(outboxDatabase ?: sharedDatabaseForTests())
     val sweep = ToadieSweep(
         outbox = outbox,
         client = client ?: app.attributes[ToadieClientKey],
         source = source ?: app.attributes[RuleSourceKey],
+        waivers = waivers ?: app.attributes[WaiverSourceKey],
         appUrl = "https://localhost:8090",
         stats = stats,
         onDelivered = { id ->
@@ -131,27 +145,50 @@ internal class SweepRig(
     }
 }
 
-internal fun ApplicationTestBuilder.sweepRig(client: ToadieClient? = null, source: RuleSource? = null): SweepRig =
-    SweepRig(application, client, source = source)
+internal fun ApplicationTestBuilder.sweepRig(
+    client: ToadieClient? = null,
+    source: RuleSource? = null,
+    waivers: WaiverSource? = null,
+): SweepRig = SweepRig(application, client, source = source, waivers = waivers)
 
-/** Owes the rule of [adrId] straight in the table (a row the API would not write: a resync's, or one for an ADR a test closed first). */
-fun forceEnqueue(adrId: UInt, resync: Boolean = false, nextAttemptAt: Long = 0) {
+/**
+ * Owes the rule (or, with [kind] `WAIVERS`, the waiver set) of [adrId] straight in the table (a row the API would not write: a resync's,
+ * or one for an ADR a test closed first).
+ */
+fun forceEnqueue(adrId: UInt, resync: Boolean = false, nextAttemptAt: Long = 0, kind: String = "RULE") {
     PostgresTestSupport.connect().use { c ->
         c.prepareStatement(
-            "INSERT INTO toadie_outbox (adr_id, kind, enqueued_at, next_attempt_at, resync) VALUES (?, 'RULE', 1, ?, ?) " +
+            "INSERT INTO toadie_outbox (adr_id, kind, enqueued_at, next_attempt_at, resync) VALUES (?, ?, 1, ?, ?) " +
                 "ON CONFLICT (adr_id, kind) DO NOTHING",
         ).use { st ->
             st.setInt(1, adrId.toInt())
-            st.setLong(2, nextAttemptAt)
-            st.setBoolean(3, resync)
+            st.setString(2, kind)
+            st.setLong(3, nextAttemptAt)
+            st.setBoolean(4, resync)
             st.executeUpdate()
         }
     }
 }
 
-/** A client that answers every push from [answer] and every other call as disabled: a Toadie that does what the test says. */
-internal class StubToadie(private val answer: (RuleDocument) -> ToadieResult<RuleResponse>) : ToadieClient {
+/**
+ * A client that answers every rule push from [answer], every waivers push from [waiversAnswer] (`{key, revision, applied}` echoing the
+ * set it was sent unless the test says otherwise) and every other call as disabled: a Toadie that does what the test says.
+ */
+internal class StubToadie(
+    private val waiversAnswer: (String, WaiverSetDocument) -> ToadieResult<WaiversResponse> = { key, set ->
+        ToadieResult.Ok(WaiversResponse(key, set.revision, applied = true))
+    },
+    private val answer: (RuleDocument) -> ToadieResult<RuleResponse>,
+) : ToadieClient {
     val pushed = CopyOnWriteArrayList<RuleDocument>()
+
+    /** The waiver sets pushed, each with the rule key it went under. */
+    val pushedWaivers = CopyOnWriteArrayList<Pair<String, WaiverSetDocument>>()
+
+    override suspend fun putWaivers(key: String, document: WaiverSetDocument, priority: ToadiePriority): ToadieResult<WaiversResponse> {
+        pushedWaivers += key to document
+        return waiversAnswer(key, document)
+    }
 
     override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> {
         pushed += document

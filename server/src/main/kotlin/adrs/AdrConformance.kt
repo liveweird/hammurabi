@@ -102,7 +102,8 @@ data class ConformanceLatest(
 )
 
 /**
- * One row of the records page (6.7). The [waiver] is opaque (a later phase reads it): any object, carried and never interpreted.
+ * One row of the records page (6.7). The [waiver] is opaque (any object, never interpreted) and the gateway has already cut it to its
+ * `waiverId` and `until`: Toadie's `reason`, `approvedBy` and `url` of an `EXEMPT` row (T-CR-6) never reach the SPA.
  * [entityUrl] is the asset's page in Toadie's web app, built here from `TOADIE_BROWSER_URL` and `entity.id` (null: none configured).
  */
 @Serializable

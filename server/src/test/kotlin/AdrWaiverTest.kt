@@ -243,6 +243,10 @@ class AdrWaiverTest {
                 "reason with a line break" to waiverRequest(reason = "first\nsecond"),
                 "reason with a control character" to waiverRequest(reason = "bell\u0007"),
                 "reason with a hidden direction character" to waiverRequest(reason = "bidi‮text"),
+                // Toadie refuses these three in what it stores; the shared predicate leaves them to RTL names: the reason says no.
+                "reason with the Arabic letter mark" to waiverRequest(reason = "mark\u061Ctext"),
+                "reason with the left-to-right mark" to waiverRequest(reason = "mark\u200Etext"),
+                "reason with the right-to-left mark" to waiverRequest(reason = "mark\u200Ftext"),
                 "title of 201 units" to waiverRequest(entityTitle = "t".repeat(MAX_WAIVER_TITLE_LENGTH + 1)),
                 "title with a line break" to waiverRequest(entityTitle = "one\ntwo"),
                 "a day that is not a date" to waiverRequest(requestedUntil = "tomorrow"),
@@ -443,6 +447,46 @@ class AdrWaiverTest {
             assertEquals(HttpStatusCode.NotFound, cast.stranger.client.get("$WAIVERS_BASE/${adr.id}/waivers").status)
             assertEquals(HttpStatusCode.NotFound, cast.stranger.client.requestWaiver(adr.id).status)
             assertEquals(HttpStatusCode.NotFound, cast.stranger.client.deleteWaiver(adr.id, waiver.id).status)
+        }
+    }
+
+    @Test
+    fun `spellings PostgreSQL's lower folds together are ONE asset - Greek final sigma, dotted capital I - at request and approval`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                // Kotlin's lowercase() writes the final sigma and "i" plus a dot; lower() writes "σ" and "i": Toadie keeps its
+                // "one waiver per asset" by lower(), so these pairs are one asset there (a 400 for good if we sent both).
+                val pairs = listOf("Σ-ΟΣ" to "σ-οσ", "İ-key" to "i-key")
+                for ((one, two) in pairs) {
+                    val first = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest(one))
+                    val clash = cast.informed.client.requestWaiver(adr.id, waiverRequest(two))
+                    assertEquals(HttpStatusCode.Conflict, clash.status, "$one / $two")
+                    assertEquals(ProblemTypes.WAIVER_DUPLICATE, clash.body<ProblemDetail>().type)
+                    assertEquals(dbLower(two), storedKey(first.id).substringAfter(' '), "the stored key is the database's own folding")
+                    // Approved, the asset is in force: its other spelling may be asked for, but never approved beside it.
+                    assertEquals(HttpStatusCode.OK, cast.approver.client.approveWaiver(adr.id, first.id).status)
+                    val again = cast.informed.client.requestWaiverOk(adr.id, waiverRequest(two))
+                    val refused = cast.approver.client.approveWaiver(adr.id, again.id)
+                    assertEquals(HttpStatusCode.Conflict, refused.status, "$one / $two")
+                    assertEquals(ProblemTypes.WAIVER_DUPLICATE, refused.body<ProblemDetail>().type)
+                }
+            }
+        }
+
+    private fun dbLower(text: String): String = PostgresTestSupport.connect().use { c ->
+        c.prepareStatement("SELECT lower(CAST(? AS varchar))").use { st ->
+            st.setString(1, text)
+            st.executeQuery().use { rs -> check(rs.next()); rs.getString(1) }
+        }
+    }
+
+    private fun storedKey(id: UInt): String = PostgresTestSupport.connect().use { c ->
+        c.prepareStatement("SELECT entity_key FROM adr_waivers WHERE id = ?").use { st ->
+            st.setLong(1, id.toLong())
+            st.executeQuery().use { rs -> check(rs.next()); rs.getString(1) }
         }
     }
 }

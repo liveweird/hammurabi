@@ -21,9 +21,12 @@ private const val MAX_API_KEY_LENGTH = 512
 private const val HTTPS_PORT = 443
 private const val HTTP_PORT = 80
 
-/** Toadie's bound on a rule's `url` (6.4), and the longest tail the link adds to the origin: `/adrs/` and an id of up to ten digits. */
+/**
+ * Toadie's bound on a rule's `url` (6.4) and on a waiver's (6.5), and the longest tail a link adds to the origin: `/adrs/` and an id of
+ * up to ten digits, and for a waiver's link also `/waivers/` and a waiver id of up to ten digits.
+ */
 internal const val MAX_RULE_URL_LENGTH = 2000
-private val RULE_LINK_TAIL_LENGTH = "/adrs/".length + 10
+private val LINK_TAIL_LENGTH = "/adrs/".length + 10 + "/waivers/".length + 10
 
 /** Printable ASCII, no whitespace: a bearer value that can never split or smuggle a header. */
 private val API_KEY_SHAPE = Regex("[\\u0021-\\u007E]+")
@@ -78,7 +81,8 @@ class ToadieConfig(
  * code), and so must a non-blank `toadie.browserUrl` (the origin the browser reaches Toadie's web app at, for links only) and a
  * well-formed `toadie.evidenceHosts` (at most 50 hosts or `*.` hosts: the only evidence addresses drawn as links).
  * When [enabled] the configuration must also be complete, or startup is refused with a message that never echoes the key:
- * a missing URL or key, a blank [mailAppUrl] (the rule's `url` is built from it) and, in production, a host that is not a DNS name.
+ * a missing URL or key, a blank [mailAppUrl] (the rule's and the waivers' `url` are built from it) and, in production, a host that is
+ * not a DNS name.
  * The host is exactly the base URL's host; `toadie.allowedCidrs` is parsed with it (the private ranges that host may resolve to).
  */
 fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAppUrl: String?): ToadieConfig {
@@ -108,8 +112,9 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     check(!mailAppUrl.isNullOrBlank()) {
         "toadie.enabled requires MAIL_APP_URL (mail.appUrl): the rule's link back to the ADR is built from it"
     }
-    check(mailAppUrl.length + RULE_LINK_TAIL_LENGTH <= MAX_RULE_URL_LENGTH) {
-        "mail.appUrl is too long for the rule's link back to the ADR (Toadie accepts a url of at most $MAX_RULE_URL_LENGTH characters)"
+    check(mailAppUrl.length + LINK_TAIL_LENGTH <= MAX_RULE_URL_LENGTH) {
+        "mail.appUrl is too long for the rule's and the waivers' link back to the ADR " +
+            "(Toadie accepts a url of at most $MAX_RULE_URL_LENGTH characters)"
     }
     val connection = ToadieConnection(baseUrl, originOf(baseUrl), apiKey, hosts)
     return ToadieConfig(connection, resync, outboxEnabled, outboxInterval, browserUrl, evidenceHosts)

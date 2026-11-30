@@ -18,9 +18,12 @@ import ch.nokillswit.toadie.SummaryResponse
 import ch.nokillswit.toadie.TeamCount
 import ch.nokillswit.toadie.TeamSummary
 import ch.nokillswit.toadie.ToadieClient
+import ch.nokillswit.toadie.ToadieJson
 import ch.nokillswit.toadie.ToadieFailure
 import ch.nokillswit.toadie.ToadiePriority
 import ch.nokillswit.toadie.ToadieResult
+import ch.nokillswit.toadie.WaiverSetDocument
+import ch.nokillswit.toadie.WaiversResponse
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -47,6 +50,8 @@ class ConformanceBoundsTest {
         object : ToadieClient {
             override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = preview
             override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> = error("not used")
+            override suspend fun putWaivers(key: String, document: WaiverSetDocument, priority: ToadiePriority):
+                ToadieResult<WaiversResponse> = error("not used")
             override suspend fun getSummary(key: String, priority: ToadiePriority): ToadieResult<SummaryResponse> {
                 summaryPriorities += priority
                 return summary
@@ -252,10 +257,40 @@ class ConformanceBoundsTest {
     }
 
     @Test
-    fun `a waiver is kept only as an object`() = runBlocking {
-        val object1 = JsonObject(mapOf("reason" to JsonPrimitive("legacy")))
-        records = ToadieResult.Ok(pageOf(listOf(row().copy(waiver = object1), row(n = 2).copy(waiver = JsonPrimitive("text")))))
-        assertEquals(listOf(object1, null), gateway.records("ADR-0042", null, null, 1, 20).value()!!.items.map { it.waiver })
+    fun `a waiver is kept only as an object, cut to its id and its day - Toadie's reason, approver and link never pass`() = runBlocking {
+        val page = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page-exempt.json"))
+        val fixtureRow = page.items.single()
+        records = ToadieResult.Ok(
+            pageOf(
+                listOf(
+                    fixtureRow, // T-CR-6: the whole 6.5 waiver without its entity
+                    row(n = 2).copy(waiver = JsonObject(mapOf("reason" to JsonPrimitive("legacy")))),
+                    row(n = 3).copy(waiver = JsonPrimitive("text")),
+                    row(n = 4).copy(waiver = JsonObject(mapOf("waiverId" to JsonPrimitive("5"), "until" to JsonPrimitive("soon")))),
+                    row(n = 5).copy(waiver = JsonObject(mapOf("waiverId" to JsonPrimitive(0), "until" to JsonPrimitive("2027-02-30")))),
+                    row(n = 6).copy(
+                        waiver = JsonObject(mapOf("waiverId" to JsonPrimitive(2_147_483_648L), "until" to JsonPrimitive("2027-06-30"))),
+                    ),
+                    row(n = 7).copy(
+                        waiver = JsonObject(mapOf("waiverId" to JsonPrimitive(2_147_483_647L), "until" to JsonPrimitive("2027-13-01"))),
+                    ),
+                    row(n = 8).copy(waiver = JsonObject(mapOf("waiverId" to JsonPrimitive(1), "until" to JsonPrimitive("2028-02-29")))),
+                ),
+            ),
+        )
+        val kept = gateway.records("ADR-0042", null, null, 1, 20).value()!!.items.map { it.waiver }
+        assertEquals(JsonObject(mapOf("waiverId" to JsonPrimitive(5), "until" to JsonPrimitive("2027-06-30"))), kept[0])
+        assertNull(kept[1], "an object without either member is none, never {}")
+        assertNull(kept[2], "anything but an object is none")
+        assertNull(kept[3], "a waiverId that is a string, an until that is no day: dropped, and with nothing left it is none")
+        assertNull(kept[4], "a waiverId of 0 and a day that does not exist: none")
+        assertEquals(JsonObject(mapOf("until" to JsonPrimitive("2027-06-30"))), kept[5], "a waiverId above 2^31-1 is dropped, the day kept")
+        assertEquals(JsonObject(mapOf("waiverId" to JsonPrimitive(2_147_483_647L))), kept[6], "2^31-1 is kept, a month 13 is not a day")
+        assertEquals(
+            JsonObject(mapOf("waiverId" to JsonPrimitive(1), "until" to JsonPrimitive("2028-02-29"))), kept[7], "a leap day is a real day",
+        )
+        val text = kept.joinToString()
+        assertTrue("Ada Lovelace" !in text && "billing-v2" !in text && "hammurabi.example.com" !in text, text)
     }
 
     @Test

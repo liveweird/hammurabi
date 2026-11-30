@@ -1055,7 +1055,9 @@ export interface paths {
          *     `status` or `mode` that is not one of ours or a negative `total` is `503`, names cut at 300 characters. Cached 10 seconds per
          *     ADR, page, page size, status and team (dropped with the summary).
          *
-         *     The `waiver` of a row is opaque here: an object Toadie owns, or null. Its latest result carries the evidence
+         *     The `waiver` of a row is null, or on an `EXEMPT` row an object holding at most `waiverId` and `until` (null when neither is in range) (Toadie sends
+         *     more, its reason, the approver's name and a link; none of that is passed on, the waivers of an ADR are
+         *     `GET /adrs/{id}/waivers`). Its latest result carries the evidence
          *     as `evidenceHost` (the host of an address that is https - http in development -, ASCII, at most 2000 characters, without credentials,
          *     with a DNS host name; anything else is null) and as `evidenceUrl` only when that host is listed in the deployment's
          *     `TOADIE_EVIDENCE_HOSTS` (unset: never). The limits are those of `GET .../conformance`: the per-user
@@ -1354,8 +1356,12 @@ export interface paths {
          *     `urn:hammurabi:problem:waiver-closed`. One request per asset may be pending on an ADR at a time, the asset compared
          *     case-insensitively: another is `409` `urn:hammurabi:problem:waiver-duplicate`. The asset is `entity` (`blueprint` + `identifier`,
          *     Toadie's identity grammar; a repository is not accepted), `entityTitle` an optional label of at most 200 characters (a snapshot the
-         *     requester supplied: never trusted, never matched on), `reason` one line of 1 to 2,000 characters and `requestedUntil` a real
-         *     calendar day (UTC) that is not in the past; anything else is `400`. Records a `WAIVER_REQUESTED` event in the ADR's history
+         *     requester supplied: never trusted, never matched on), `reason` one line of 1 to 2,000 characters (no control character, line or
+         *     paragraph separator or bidirectional control, the three bidirectional marks U+061C, U+200E and U+200F included: Toadie refuses them)
+         *     and `requestedUntil` a real calendar day (UTC) that is not in the past; anything else is `400`. **An approved reason leaves this
+         *     application:** it is sent to Toadie, stored there and shown to its users, so write it for readers beyond this ADR. The asset is
+         *     compared by PostgreSQL's `lower()`, the folding Toadie keeps its one-waiver-per-asset rule by (a Greek final sigma and a dotted
+         *     capital I fold as Toadie folds them). Records a `WAIVER_REQUESTED` event in the ADR's history
          *     (never the reason or the title). Guard order: the ADR must exist (`404`), then the body (`400`), then under the ADR lock the
          *     window (`409`) and the duplicate (`409`). There is no revision header: a request changes nothing a stale reader holds.
          */
@@ -1426,7 +1432,10 @@ export interface paths {
          *     `urn:hammurabi:problem:waiver-closed`; an ADR whose expiry date is already before today, the sweep not having run yet, is
          *     closed too), `until` against today, the requested day and the ADR's expiry date (`400`: not in the past,
          *     not after either), one waiver in force for the asset (`409` `urn:hammurabi:problem:waiver-duplicate`: an approval whose last day has
-         *     passed is not in force, whatever the sweep has done yet) and at most 1,000 in force on the ADR (a plain `409`). Records a
+         *     passed is not in force, whatever the sweep has done yet), at most 1,000 in force on the ADR (a plain `409`) and a set that still fits
+         *     what Toadie accepts (a plain `409`, "The ADR's waivers would exceed what Toadie accepts": the encoded set is ESTIMATED from the texts
+         *     of the waivers in force and this one, each with a fixed overhead, and must stay under 4 MiB less a 256 KiB margin; revoke a waiver
+         *     to make room). Records a
          *     `WAIVER_APPROVED`, `WAIVER_REJECTED` or `WAIVER_REVOKED` event (never the reason or the note); an approval, and a revocation while the
          *     ADR is `ACTIVE`, also move the ADR's waiver-set revision and owe Toadie the set. There is no revision header: the move map is the
          *     concurrency guard. The ADR's `revision` never moves. Answers the waiver.
@@ -2557,9 +2566,12 @@ export interface components {
             freshUntil: number | null;
             /** @description `YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones. */
             dueOn: string | null;
-            /** @description Opaque here: Toadie's waiver, carried and never interpreted. Null = none. */
+            /** @description Null = none; on an EXEMPT row at most `waiverId` (integer, 1 to 2147483647) and `until` (a real `YYYY-MM-DD` day), never Toadie's reason, approver or link; null when neither is in range. */
             waiver: {
-                [key: string]: unknown;
+                /** Format: int32 */
+                waiverId?: number;
+                /** @description `YYYY-MM-DD` (UTC): the last exempt day. */
+                until?: string;
             } | null;
             /** @description The asset's page in Toadie's web app, built by this server from its own `TOADIE_BROWSER_URL` and `entity.id`. Null when the deployment sets no such address or the id is not positive. Never taken from Toadie. */
             entityUrl: string | null;
@@ -2810,7 +2822,7 @@ export interface components {
             entity: components["schemas"]["AdrEntityRef"];
             /** @description An optional label of the asset (what the records list showed); blank = none. A snapshot the requester supplied, never used to match. */
             entityTitle?: string | null;
-            /** @description One line (no line breaks or control characters). */
+            /** @description One line (no line breaks, control characters or bidirectional controls, U+061C, U+200E and U+200F among them). An approved reason is sent to, stored by and shown in Toadie: write it for readers beyond Hammurabi. */
             reason: string;
             /** @description The last day (UTC) the exemption is asked for: a real calendar day, today or later. */
             requestedUntil: string;

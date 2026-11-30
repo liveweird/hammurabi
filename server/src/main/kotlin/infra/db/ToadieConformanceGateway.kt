@@ -29,9 +29,13 @@ import ch.nokillswit.toadie.ToadieFailure
 import ch.nokillswit.toadie.ToadiePriority
 import ch.nokillswit.toadie.ToadieResult
 import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /**
  * The composition root's adapter between two sides that may not name each other (`PackageBoundaryTest`: `adrs/` never names `toadie/`
@@ -207,7 +211,7 @@ private fun ConformanceRecord.toResponse(links: Links): ConformanceRecordRow {
         },
         freshUntil = freshUntil,
         dueOn = dueOn?.takeIf { ISO_DAY.matches(it) },
-        waiver = waiver as? JsonObject,
+        waiver = waiver.keptWaiver(),
         entityUrl = entityUrl(links.browserUrl, entity.id),
     )
 }
@@ -234,4 +238,30 @@ internal fun webAddress(raw: String?, developmentMode: Boolean = false): Evidenc
     val schemeAllowed = scheme == "https" || (developmentMode && scheme == "http")
     val named = host != null && '.' in host && isDnsName(host)
     return if (schemeAllowed && named && uri.userInfo == null) EvidenceAddress(raw, host.orEmpty()) else null
+}
+
+/**
+ * What the SPA may see of Toadie's `waiver` (6.7, T-CR-6: an `EXEMPT` row carries `waiverId`, `until`, `reason`, `approvedBy` and `url`):
+ * ONLY `waiverId` (an integer of 1 to 2^31-1, the range of our own ids) and `until` (a REAL `YYYY-MM-DD` day), each when it has that
+ * shape. The reason, the approver's name and the link are text Toadie hands back, which this server never passes on (the SPA draws a
+ * waiver from its own `adr_waivers` read, not from Toadie's copy). Anything that is not an object, or that has neither member in
+ * range, is null (never `{}`).
+ */
+internal fun JsonElement?.keptWaiver(): JsonObject? {
+    val waiver = this as? JsonObject ?: return null
+    val id = (waiver["waiverId"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()?.takeIf { it in 1..Int.MAX_VALUE }
+    val until = (waiver["until"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(::isRealDay)
+    val kept = buildMap {
+        id?.let { put("waiverId", JsonPrimitive(it)) }
+        until?.let { put("until", JsonPrimitive(it)) }
+    }
+    return kept.takeIf { it.isNotEmpty() }?.let(::JsonObject)
+}
+
+/** A canonical `YYYY-MM-DD` that is a calendar day (`2026-02-30` is not). */
+private fun isRealDay(text: String): Boolean = ISO_DAY.matches(text) && try {
+    LocalDate.parse(text)
+    true
+} catch (_: DateTimeParseException) {
+    false
 }

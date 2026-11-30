@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.5.0",
+    date: "2026-11-30",
+    en: `**Hammurabi 1.5.0 — Manual conformance.**
+
+- Under an ADR's **Conformance** panel there is now the list of the assets in its scope, worst first, which you can filter by status and by team. Each asset shows its latest review: the verdict, who gave it, when, and when the next review is due. A manual review that is past its date reads **Review overdue**.
+- Links are optional. When an administrator sets \`TOADIE_BROWSER_URL\`, each asset and the rule link straight into Toadie's pages. A review's evidence is a link only when its host is on the \`TOADIE_EVIDENCE_HOSTS\` list; otherwise you see the host as plain text.
+- **A weekly conformance report.** Every Monday (UTC), the Driver and the Approver of each decision in force that has a rule are told how many of its assets are non-compliant and how many reviews are overdue, in the bell and in the email digest, for example "ADR-0042: 9 non-compliant, 6 overdue". Nothing is sent when there is nothing to report. A new switch in your notification preferences covers it, and it is shown when the integration is on. \`CONFORMANCE_REPORT_INTERVAL_SECONDS\` sets the period, and 0 turns the report off.
+- The integration is still off until an administrator switches it on, and nothing changes before that. With it on, the first report can arrive within minutes of the upgrade (a decision not yet reported is due at once), then weekly on Mondays.
+- **For operators:** the review details and the report need Toadie 2.40.0 or later; against 2.39.0 the review cells show a dash and no report is sent. The upgrade is additive, so rolling back to 1.4.x is possible, but read the rollback note first: a report opt-out saved on 1.5.0 is erased when someone saves their notification preferences on 1.4.x.`,
+    pl: `**Hammurabi 1.5.0 — ręczna zgodność.**
+
+- W panelu **Zgodność** ADR-a jest teraz lista zasobów objętych jego zakresem, od najgorszych, którą można filtrować według statusu i zespołu. Każdy zasób pokazuje swój ostatni przegląd: wynik, kto go wystawił, kiedy oraz kiedy przypada następny. Ręczny przegląd po terminie jest oznaczony jako **Przegląd spóźniony**.
+- Odnośniki są opcjonalne. Gdy administrator/ka ustawi \`TOADIE_BROWSER_URL\`, każdy zasób i reguła prowadzą wprost do stron Toadie. Dowód z przeglądu jest odnośnikiem tylko wtedy, gdy jego host znajduje się na liście \`TOADIE_EVIDENCE_HOSTS\`; w przeciwnym razie widać sam host, jako zwykły tekst.
+- **Cotygodniowy raport zgodności.** W każdy poniedziałek (UTC) osoba prowadząca i osoba zatwierdzająca każdej obowiązującej decyzji, która ma regułę, dowiadują się, ile jej zasobów jest niezgodnych i ile przeglądów jest spóźnionych, w dzwonku i w e-mailowym podsumowaniu, na przykład „ADR-0042: niezgodne: 9, zaległe: 6”. Gdy nie ma nic do zgłoszenia, nic nie jest wysyłane. Nowy przełącznik w ustawieniach powiadomień obejmuje ten raport i jest widoczny, gdy integracja jest włączona. Okres raportu ustawia \`CONFORMANCE_REPORT_INTERVAL_SECONDS\`, a wartość 0 wyłącza raport.
+- Integracja nadal jest wyłączona, dopóki administrator/ka jej nie włączy, a do tego czasu nic się nie zmienia. Po jej włączeniu pierwszy raport może dotrzeć w ciągu kilku minut od aktualizacji (decyzja, o której jeszcze nie raportowano, ma raport do wysłania od razu), a potem co tydzień w poniedziałki.
+- **Dla osób obsługujących wdrożenie:** szczegóły przeglądów i raport wymagają Toadie w wersji 2.40.0 lub nowszej; z wersją 2.39.0 komórki przeglądu pokazują myślnik, a raport nie jest wysyłany. Aktualizacja jest addytywna, więc powrót do wersji 1.4.x jest możliwy, ale najpierw przeczytaj notatkę o wycofaniu: rezygnacja z raportu zapisana w wersji 1.5.0 jest usuwana, gdy ktoś zapisze ustawienia powiadomień w wersji 1.4.x.`,
+  },
+  {
     version: "1.4.0",
     date: "2026-11-29",
     en: `**Hammurabi 1.4.0 — Applies to.**

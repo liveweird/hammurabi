@@ -92,7 +92,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.4.0** (Applies to; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.5.0** (Manual conformance; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -110,6 +110,7 @@ Each increment is built and gated on its own. **Current version: 1.4.0** (Applie
 | **1.2.0 Safety net** (the user's "1.2.0 = 1–3", 2026-11-21) | C-SEC-4: the per-actor mail budget (V21, 200 notices a UTC day, system notices charged to the Approver) and the `adr-write` bucket (120/min); the `PREDECESSOR_ENDED` event and notice for a pending successor whose predecessor ends unreplaced; C-ARCH-2: `db-backup.sh`/`db-restore.sh` (Adder's), the drill and the runbook, released |
 | **1.3.0 My work** | Personal landing page at `/my-work`, one DACI role filter, actionable and watch items, seven days of activity, and the caller's open ADRs. The capped read is `GET /adrs/my-work`. |
 | **1.4.0 Applies to** (conformance P1 with Toadie) | An ADR says what it applies to (a Toadie scope query, an automated or manual check, a comply-by date, per-asset overrides through the API), a live scope preview, the review gate, the Approver's whole-scope view, the rule pushed to Toadie through an outbox (V23, V24), the Conformance panel and the ADMIN outbound telemetry; off by default (`TOADIE_ENABLED`). Compliance results come with Toadie's later releases. |
+| **1.5.0 Manual conformance** (conformance P2 with Toadie) | Under the Conformance panel, the list of the assets in scope (worst first, filtered by status and team) with each asset's latest review: verdict, who, when and when the next is due (a manual review past its date reads "Review overdue"); optional links into Toadie (`TOADIE_BROWSER_URL`) and to evidence on `TOADIE_EVIDENCE_HOSTS` only; the weekly conformance report to the Driver and Approver of each decision in force with a rule, in the bell and the email digest (V25, `CONFORMANCE_REPORT_INTERVAL_SECONDS`, its own preference switch, sent only when something is non-compliant or overdue). Needs Toadie 2.40.0 or later; off by default (`TOADIE_ENABLED`). |
 
 ## Donors
 
@@ -134,6 +135,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.5.0 — Manual conformance (2026-11-30)
+
+Under an ADR's Conformance panel there is now the list of the assets in its scope, worst first (Toadie's own order), 10 a page and filterable by status and team. Each asset shows its latest review: the verdict, who gave it, when, and when the next review is due; a manual review past its date reads "Review overdue". Links are optional: with `TOADIE_BROWSER_URL` set each asset and the rule link into Toadie's pages, and a review's evidence is a link only for a host on `TOADIE_EVIDENCE_HOSTS` (otherwise its host shows as text); unset means no links. **The weekly conformance report:** every week (Monday, UTC; `CONFORMANCE_REPORT_INTERVAL_SECONDS`, `0` = off) each in-force decision with a rule tells its Driver and Approver how many assets are non-compliant and how many reviews are overdue, in the bell and the email digest ("ADR-0042: 9 non-compliant, 6 overdue"); it is sent only when there is something to report, and a new switch in the notification preferences covers it (shown when the integration is on). The statuses need Toadie 2.40.0 or later: against 2.39.0 the review cells read a dash and no report is ever sent (`adr-model.md` "Applies to and enforcement"). Migration V25, additive. **Upgrade:** (1) still off by default (`TOADIE_ENABLED=false`); nothing changes until it is switched on. (2) With the integration on, the first report can arrive within minutes of the upgrade (an ADR not yet reported is due at once), then weekly on Mondays. (3) The two new optional settings (`TOADIE_BROWSER_URL`, `TOADIE_EVIDENCE_HOSTS`) leave the links off when unset. (4) V25 is additive, so rolling back to 1.4.x is possible; read the 1.5.0 rollback note in `persistence.md`: an opt-out of the report saved on 1.5.0 is erased by a 1.4.x notification-preferences save.
 
 ### v1.4.0 — Applies to (2026-11-29)
 

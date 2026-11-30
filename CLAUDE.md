@@ -11,8 +11,8 @@ Responsibility follows **DACI**: one Driver, one Approver, any number of Contrib
 ADRs are tagged, searchable by several criteria, discussed before they are active (comments/questions) and challenged after (issues/escalations).
 My work (`/my-work`) is the user's personal ADR workspace.
 
-**Roadmap:** 0.1.0 = the foundation (Flow's generic core: auth + MFA, users, flags, teams, EN/PL, themes, telemetry panel, brand). 0.2.0 = the ADR core
-(ids, lifecycle, DACI, history, expiry), 0.3.0 = discussion, 0.4.0 = tags and successors, 0.5.0 = find, 0.6.0 = notify, 0.7.0 = send back and withdraw, 0.8.0 = Markdown export, 0.9.0 = Decision log, 1.0.0 = checkup, 1.1.0 = visual editor and Lifecycle tab, 1.2.x = safety net, 1.3.x = My work. **1.4.0 (current release) = Applies to** (scope, review gate, rules pushed to Toadie).
+**Roadmap:** 0.1.0 = the foundation (Flow's generic core, see "Architecture"). 0.2.0 = the ADR core
+(ids, lifecycle, DACI, history, expiry), 0.3.0 = discussion, 0.4.0 = tags and successors, 0.5.0 = find, 0.6.0 = notify, 0.7.0 = send back and withdraw, 0.8.0 = Markdown export, 0.9.0 = Decision log, 1.0.0 = checkup, 1.1.0 = visual editor and Lifecycle tab, 1.2.x = safety net, 1.3.x = My work, 1.4.0 = Applies to. **1.5.0 (current release) = Manual conformance** (the assets' reviews, the weekly report).
 Per-version scope, decisions, assumptions: `.claude/docs/product.md`; the domain model: `.claude/docs/adr-model.md`. Open items: `BACKLOG.md`.
 
 Brand: lapis lazuli indigo (the `hammurabi` colour tuple in `web/src/theme.ts`, `primaryShade: { light: 7, dark: 8 }`, dark accent ink shade 3); the logo

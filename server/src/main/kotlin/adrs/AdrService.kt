@@ -381,6 +381,7 @@ class AdrService(
             it[updatedAt] = stamp
         }
         if (row[Adrs.ruleActivatedAt] != null) AdrRuleOutbox.enqueue(id, stamp)
+        AdrWaiverOutbox.close(id, stamp) // a waiver set Toadie holds is closed too (`[]`), only when this ADR ever had one
         moved
     }
 }

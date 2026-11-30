@@ -3,6 +3,7 @@ package ch.nokillswit.adrs
 import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.IntegerColumnType
 import org.jetbrains.exposed.v1.core.LongColumnType
+import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
@@ -17,27 +18,28 @@ import org.jetbrains.exposed.v1.r2dbc.update
  * root adapts [AdrRuleReader] to it (`infra/db/ToadieRuleSource.kt`).
  */
 
-/** `toadie_outbox.kind` of a rule push (a later phase adds WAIVERS). */
+/** `toadie_outbox.kind` of a rule push; [WAIVERS_KIND] (`AdrWaiverPush.kt`) is the other, and both share the statements below. */
 internal const val RULE_KIND = "RULE"
 
 /**
- * Owes Toadie ADR `adr_id`'s rule: a new row, or - when one is already waiting - its generation +1 with the attempts reset and the
- * next attempt now, so a re-enqueue while a send is in flight survives that send's settle (`DELETE ... WHERE generation = ?`). The first
- * `enqueued_at` is kept (the age of the oldest owed change), and the row stops being a resync's.
+ * Owes Toadie ADR `adr_id`'s push of one `kind` (the rule, or its waivers): a new row, or - when one is already waiting - its generation
+ * +1 with the attempts reset and the next attempt now, so a re-enqueue while a send is in flight survives that send's settle
+ * (`DELETE ... WHERE generation = ?`). The first `enqueued_at` is kept (the age of the oldest owed change), and the row stops being a
+ * resync's.
  */
 private const val ENQUEUE = """
 INSERT INTO toadie_outbox (adr_id, kind, generation, enqueued_at, attempts, next_attempt_at)
-VALUES (CAST(? AS int4), '$RULE_KIND', 1, CAST(? AS int8), 0, CAST(? AS int8))
+VALUES (CAST(? AS int4), CAST(? AS varchar), 1, CAST(? AS int8), 0, CAST(? AS int8))
 ON CONFLICT (adr_id, kind) DO UPDATE SET generation = toadie_outbox.generation + 1, attempts = 0,
     next_attempt_at = EXCLUDED.next_attempt_at, last_error = NULL, resync = false"""
 
 /**
- * Owes Toadie ADR `adr_id`'s rule again UNLESS it is already waiting (a rule Toadie lost: queued once, a row in its backoff stays).
- * The row is a real change's (`resync` false): its turn is before the resync's.
+ * Owes Toadie ADR `adr_id`'s push of one `kind` again UNLESS it is already waiting (a rule Toadie lost: queued once, a row in its
+ * backoff stays). The row is a real change's (`resync` false): its turn is before the resync's.
  */
 private const val REQUEUE = """
 INSERT INTO toadie_outbox (adr_id, kind, generation, enqueued_at, attempts, next_attempt_at)
-VALUES (CAST(? AS int4), '$RULE_KIND', 1, CAST(? AS int8), 0, CAST(? AS int8))
+VALUES (CAST(? AS int4), CAST(? AS varchar), 1, CAST(? AS int8), 0, CAST(? AS int8))
 ON CONFLICT (adr_id, kind) DO NOTHING"""
 
 /** The reader's statements run under this `queryTimeout` (the only way a statement timeout is set). */
@@ -49,10 +51,11 @@ UPDATE adrs SET rule_delivered_revision = GREATEST(COALESCE(rule_delivered_revis
 
 /** The outbox as an ADR write uses it: every function runs in the CALLER's transaction, so a push commits or rolls back with its change. */
 internal object AdrRuleOutbox {
-    /** Owes Toadie this ADR's rule (see [ENQUEUE]); [stamp] is the write's own instant. */
-    suspend fun enqueue(adrId: UInt, stamp: Long) {
+    /** Owes Toadie this ADR's push of [kind] (see [ENQUEUE]; the rule by default); [stamp] is the write's own instant. */
+    suspend fun enqueue(adrId: UInt, stamp: Long, kind: String = RULE_KIND) {
         TransactionManager.current().exec(
-            ENQUEUE, listOf(IntegerColumnType() to adrId.toInt(), LongColumnType() to stamp, LongColumnType() to stamp),
+            ENQUEUE,
+            listOf(IntegerColumnType() to adrId.toInt(), TextColumnType() to kind, LongColumnType() to stamp, LongColumnType() to stamp),
         )
     }
 
@@ -61,7 +64,11 @@ internal object AdrRuleOutbox {
         suspendTransaction(database) {
             queryTimeout = READER_STATEMENT_TIMEOUT_SECONDS
             TransactionManager.current().exec(
-                REQUEUE, listOf(IntegerColumnType() to adrId.toInt(), LongColumnType() to stamp, LongColumnType() to stamp),
+                REQUEUE,
+                listOf(
+                    IntegerColumnType() to adrId.toInt(), TextColumnType() to RULE_KIND, LongColumnType() to stamp,
+                    LongColumnType() to stamp,
+                ),
             )
         }
     }

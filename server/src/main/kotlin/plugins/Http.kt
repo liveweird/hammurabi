@@ -101,9 +101,15 @@ private fun discussionBodyLimit(method: HttpMethod, path: String): Long? = when 
  */
 private val WAIVER_REQUEST_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers$")
 
+/** A waiver decision: `PUT .../waivers/{waiverId}/state`, `{state, until?, note?}` with a note of at most 2,000 (about 12 KB escaped). */
+private val WAIVER_STATE_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers/[0-9]+/state$")
+
 /** The waiver writes' ceilings (a separate function keeps [requestBodyLimit] flat); null = not a waiver write. */
-private fun waiverBodyLimit(method: HttpMethod, path: String): Long? =
-    if (method == HttpMethod.Post && WAIVER_REQUEST_PATH.matches(path)) MAX_SMALL_REQUEST_BODY_BYTES else null
+private fun waiverBodyLimit(method: HttpMethod, path: String): Long? = when {
+    method == HttpMethod.Post && WAIVER_REQUEST_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
+    method == HttpMethod.Put && WAIVER_STATE_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
+    else -> null
+}
 
 /**
  * The path as ROUTING sees it, which is what the ceilings must match: the raw request path split on `/`, empty segments dropped (routing

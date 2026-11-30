@@ -94,6 +94,8 @@ suspend fun AdrService.transition(
         events.record(id, caller.userId, adrTransitionedEvent(before.status, to, note), stamp)
         // Toadie sees the move of a rule it holds, and an activation with a scope is where the rule is first owed to it.
         AdrRuleOutbox.announce(id, before.ruleActivatedAt, to == AdrStatus.ACTIVE && before.scopeQuery != null, stamp)
+        // Every move out of ACTIVE (withdrawn here) closes the waiver set Toadie holds, when this ADR ever had one.
+        if (before.status == AdrStatus.ACTIVE) AdrWaiverOutbox.close(id, stamp)
         if (to.endedUnreplaced) successors.recordPredecessorEnded(before.refAs(to), caller.userId, stamp)
         val superseded = predecessor?.let { supersede(it, AdrRef(id, adrKey(before.number), before.name, to), caller.userId, stamp) }
         AdrTransitionOutcome(id, before.number, revision, before.status, to, superseded, note != null)
@@ -105,6 +107,7 @@ private suspend fun AdrService.supersede(predecessor: AdrRef, successor: AdrRef,
     val row = AdrService.Adrs.selectAll().where { AdrService.Adrs.id eq predecessor.id }.toList().single()
     val revision = bumpRevision(predecessor.id, row[AdrService.Adrs.revision], stamp, moveTo = AdrStatus.SUPERSEDED)
     AdrRuleOutbox.announce(predecessor.id, row[AdrService.Adrs.ruleActivatedAt], nowActiveWithScope = false, stamp = stamp)
+    AdrWaiverOutbox.close(predecessor.id, stamp) // the superseded ADR leaves ACTIVE: its waiver set is closed
     events.record(predecessor.id, byUserId, adrSupersededEvent(successor), stamp)
     events.record(successor.id, byUserId, adrSuccessorActivatedEvent(predecessor), stamp)
     return AdrSuperseded(predecessor.id, row[AdrService.Adrs.number], revision)

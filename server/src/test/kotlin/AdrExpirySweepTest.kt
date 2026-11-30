@@ -6,6 +6,7 @@ import ch.nokillswit.adrs.AdrExpiryConfig
 import ch.nokillswit.adrs.AdrExpirySweep
 import ch.nokillswit.adrs.AdrExpirySweepKey
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.WaiverState
 import ch.nokillswit.adrs.readAdrExpiryConfig
 import ch.nokillswit.notifications.NotificationType
 import io.ktor.client.request.delete
@@ -134,6 +135,30 @@ class AdrExpirySweepTest {
         assertEquals(AdrStatus.EXPIRED.name, ended.params["status"])
         assertEquals(1, cast.driver.client.noticesOf(NotificationType.PREDECESSOR_ENDED, successor.id).size)
         assertNull(cast.admin.client.getAdr(adr.id).supersededBy, "an expired ADR no longer lists its pending successor")
+    }
+
+    @Test
+    fun `the real module's loop also expires the lapsed waivers of an ACTIVE ADR, in the same pass as the ADRs`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, "adrs.expiry.enabled" to "true", "adrs.expiry.intervalSeconds" to "1")
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val asked = cast.stranger.client.requestWaiverOk(adr.id)
+            cast.approver.client.approveWaiver(adr.id, asked.id, waiverDay(2)).waiverOk()
+            val due = cast.raise(complete = true)
+            forceAdrStatus(due.id, AdrStatus.ACTIVE)
+            forceWaiverState(asked.id, WaiverState.APPROVED, until = "2001-01-01", decidedBy = cast.approver.id)
+            forceAdrExpiry(due.id, "2001-01-01")
+            withTimeout(30_000) {
+                while (rawWaiverState(asked.id) != WaiverState.EXPIRED.name ||
+                    cast.admin.client.getAdr(due.id).status != AdrStatus.EXPIRED
+                ) {
+                    delay(200)
+                }
+            }
+            assertEquals(2, rawWaiverRevision(adr.id), "one bump for the pass")
+            assertEquals(1, cast.driver.client.waiverEvents(adr.id).count { it.type == AdrEventType.WAIVER_EXPIRED })
+        }
     }
 
     @Test

@@ -20,6 +20,7 @@ import io.ktor.server.resources.delete
 import io.ktor.server.resources.get
 import io.ktor.server.resources.href
 import io.ktor.server.resources.post
+import io.ktor.server.resources.put
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -32,9 +33,10 @@ private val WAIVER_DEFAULT_SORT = listOf(SortField("id", descending = true))
  * The waiver surface (`/api/v1/adrs/{id}/waivers`, `.claude/docs/adr-model.md` "Waivers", `authorization.md`). Reads and requests are
  * any-authenticated (an open decision log: a missing ADR or waiver is a plain 404 before anything else, and a request has no guard, so no
  * 403). A withdrawal resolves the waiver (404), runs the guard (403) and only then the service judges the state under the ADR row lock
- * (409 `waiver-settled`); a request judges the body (400) before the window and the duplicate under the lock (409). Both writes ride the
- * per-user `adr-write` bucket, before every guard. Every mutation audits after its commit, ids only: never the asset, the title or the
- * reason. A denial is the generic `authz.denied`.
+ * (409 `waiver-settled`); a request judges the body (400) before the window and the duplicate under the lock (409); a decision resolves
+ * the waiver (404), runs the coarse guard (403, the Approver or ADMIN) BEFORE the body (400) and judges the rest under the lock. All
+ * three writes ride the per-user `adr-write` bucket, before every guard. Every mutation audits after its commit, ids only: never the
+ * asset, the title, the reason or the note. A denial is the generic `authz.denied`.
  */
 fun Application.configureAdrWaiverRoutes() {
     val adrService = attributes[AdrServiceKey]
@@ -46,6 +48,7 @@ fun Application.configureAdrWaiverRoutes() {
             rateLimit(RateLimitName(RateLimits.ADR_WRITE)) {
                 waiverRequest(adrService, waivers)
                 waiverDelete(waivers)
+                waiverDecision(waivers)
             }
         }
     }
@@ -95,7 +98,7 @@ private fun Route.waiverDelete(waivers: AdrWaiverService) {
     delete<AdrsRoute.Id.Waivers.Waiver> { route ->
         val adrId = route.parent.parent.id
         val caller = call.caller()
-        val target = waivers.target(adrId, route.waiverId)
+        val target = waivers.target(adrId, route.waiverId, caller)
         requireMayDeleteWaiver(caller, target.requestedById)
         val deleted = waivers.delete(adrId, route.waiverId, caller)
         audit(
@@ -107,5 +110,32 @@ private fun Route.waiverDelete(waivers: AdrWaiverService) {
             "byAdmin" to deleted.byAdmin,
         )
         call.respond(HttpStatusCode.NoContent)
+    }
+}
+
+/** The Approver's (or an ADMIN's) decision: approve with `until`, reject, or revoke; idempotent on the state it already has. */
+private fun Route.waiverDecision(waivers: AdrWaiverService) {
+    put<AdrsRoute.Id.Waivers.Waiver.State> { route ->
+        val adrId = route.parent.parent.parent.id
+        val waiverId = route.parent.waiverId
+        val caller = call.caller()
+        val target = waivers.target(adrId, waiverId, caller)
+        requireMayDecideWaiver(target.standing)
+        val request = normalizedWaiverDecision(call.receive())
+        val decided = waivers.decide(adrId, waiverId, caller, request)
+        if (decided != null) {
+            audit(
+                "adr.waiver_decided",
+                "byUserId" to caller.userId.toLong(),
+                "adrId" to adrId.toLong(),
+                "number" to decided.number,
+                "waiverId" to waiverId.toLong(),
+                "from" to decided.from.name,
+                "to" to decided.to.name,
+                "until" to decided.until,
+                "waiverRevision" to decided.waiverRevision,
+            )
+        }
+        call.respond(HttpStatusCode.OK, waivers.read(adrId, waiverId, caller).orNotFound("Waiver"))
     }
 }

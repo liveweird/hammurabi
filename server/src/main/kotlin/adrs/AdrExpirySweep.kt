@@ -105,6 +105,7 @@ class AdrExpirySweep(
             }
             events.record(id, null, adrExpiredEvent(expiresOn), stamp)
             AdrRuleOutbox.announce(id, row[adrs.ruleActivatedAt], nowActiveWithScope = false, stamp = stamp)
+            AdrWaiverOutbox.close(id, stamp) // the ADR leaves ACTIVE: its waiver set is closed
             successors.recordPredecessorEnded(AdrRef(id, adrKey(row[adrs.number]), row[adrs.name], AdrStatus.EXPIRED), null, stamp)
             row[adrs.number] to expiresOn
         } ?: return false
@@ -127,6 +128,20 @@ fun readAdrExpiryConfig(config: ApplicationConfig): AdrExpiryConfig {
 val AdrExpirySweepKey = AttributeKey<AdrExpirySweep>("AdrExpirySweep")
 
 /**
+ * One pass of the loop beside the ADR sweep: the approved waivers past their day ([AdrWaiverExpiry]), in its OWN try/catch so a failed
+ * ADR sweep never skips it and a failed waiver pass never skips the next ADR sweep.
+ */
+private suspend fun sweepWaivers(waiverExpiry: AdrWaiverExpiry) {
+    try {
+        waiverExpiry.sweep()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.warn("The waiver expiry pass failed: {}", failure.javaClass.name)
+    }
+}
+
+/**
  * The sweep's module: `adrs.expiry.enabled` (env `ADRS_EXPIRY_ENABLED`, default true; the suite sets it false) and
  * `adrs.expiry.intervalSeconds` (env `ADRS_EXPIRY_INTERVAL_SECONDS`, default 3600, 1..86400). The loop starts on [ApplicationStarted] on
  * the ONE background scope (`infra/BackgroundScope.kt`: cancelled and joined on `ApplicationStopping`, before the pool is disposed),
@@ -140,6 +155,7 @@ fun Application.configureAdrExpirySweep() {
             app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey], successors = app.attributes[AdrServiceKey].successors,
         )
         app.attributes.put(AdrExpirySweepKey, sweep)
+        val waiverExpiry = AdrWaiverExpiry(app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey])
         app.backgroundScope("hammurabi-adr-expiry").launch {
             while (isActive) {
                 try {
@@ -149,6 +165,7 @@ fun Application.configureAdrExpirySweep() {
                 } catch (failure: Exception) {
                     log.warn("The ADR expiry sweep failed: {}", failure.javaClass.name)
                 }
+                sweepWaivers(waiverExpiry)
                 delay(config.intervalSeconds * 1000)
             }
         }

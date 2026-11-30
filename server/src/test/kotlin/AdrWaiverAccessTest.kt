@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * Who may do what with a waiver (`authorization.md`, `adr-model.md` "Waivers"): everyone signed in reads and requests - no role is
- * asked - and a pending request is withdrawn by its requester or an ADMIN, nobody else, not even the Driver or the Approver.
+ * asked - a pending request is withdrawn by its requester or an ADMIN, nobody else, not even the Driver or the Approver, and the ADR's
+ * Approver or an ADMIN decides (approves, rejects, revokes).
  */
 class AdrWaiverAccessTest {
 
@@ -72,6 +73,44 @@ class AdrWaiverAccessTest {
             val requester = cast.stranger.client.deleteWaiver(adr.id, waiver.id)
             assertEquals(HttpStatusCode.Conflict, requester.status, "the requester learns it is settled")
             assertFalse(cast.stranger.client.waiver(adr.id, waiver.id).canDelete)
+        }
+    }
+
+    @Test
+    fun `only the Approver or an ADMIN decides - every other role is 403 on each of the three decisions, and the verdicts say so`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                for ((role, actor) in cast.everyone) {
+                    val decides = role == "approver" || role == "admin"
+                    // A fresh request by someone who may not decide it themselves, so self-approval never muddies the row.
+                    val toApprove = cast.contributor.client.requestWaiverOk(adr.id, waiverRequest("approve-$role"))
+                    val toReject = cast.contributor.client.requestWaiverOk(adr.id, waiverRequest("reject-$role"))
+                    val toRevoke = cast.contributor.client.requestWaiverOk(adr.id, waiverRequest("revoke-$role"))
+                    cast.approver.client.approveWaiver(adr.id, toRevoke.id).waiverOk()
+                    val approve = actor.client.approveWaiver(adr.id, toApprove.id)
+                    val reject = actor.client.rejectWaiver(adr.id, toReject.id)
+                    val revoke = actor.client.revokeWaiver(adr.id, toRevoke.id)
+                    val expected = if (decides) HttpStatusCode.OK else HttpStatusCode.Forbidden
+                    assertEquals(listOf(expected, expected, expected), listOf(approve.status, reject.status, revoke.status), role)
+                    assertEquals(decides, cast.stranger.client.waiver(adr.id, toApprove.id).state == WaiverState.APPROVED, role)
+                }
+            }
+        }
+
+    @Test
+    fun `the Approver of ANOTHER ADR does not decide this one - the role is read per ADR, in the database`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val waiver = cast.stranger.client.requestWaiverOk(adr.id)
+            val elsewhere = adrCast()
+            assertEquals(HttpStatusCode.Forbidden, elsewhere.approver.client.approveWaiver(adr.id, waiver.id).status)
+            assertEquals(HttpStatusCode.Forbidden, elsewhere.approver.client.rejectWaiver(adr.id, waiver.id).status)
+            assertFalse(elsewhere.approver.client.waiver(adr.id, waiver.id).canApprove)
         }
     }
 }

@@ -99,7 +99,12 @@ class AdrsRoute {
         class Waivers(val parent: Id) {
             @Serializable
             @Resource("{waiverId}")
-            class Waiver(val parent: Waivers, val waiverId: UInt)
+            class Waiver(val parent: Waivers, val waiverId: UInt) {
+                /** `PUT .../waivers/{waiverId}/state` (1.7.0): the Approver's decision. */
+                @Serializable
+                @Resource("state")
+                class State(val parent: Waiver)
+            }
         }
     }
 }

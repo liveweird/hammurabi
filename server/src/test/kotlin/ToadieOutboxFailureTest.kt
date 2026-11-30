@@ -337,7 +337,7 @@ class ToadieOutboxFailureTest {
     }
 
     private fun rawOutboxResync(adrId: UInt): Boolean = PostgresTestSupport.connect().use { c ->
-        c.prepareStatement("SELECT resync FROM toadie_outbox WHERE adr_id = ?").use { st ->
+        c.prepareStatement("SELECT resync FROM toadie_outbox WHERE adr_id = ? AND kind = 'RULE'").use { st ->
             st.setInt(1, adrId.toInt())
             st.executeQuery().use { rs ->
                 check(rs.next()) { "no outbox row for $adrId" }

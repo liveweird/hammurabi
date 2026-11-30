@@ -8,7 +8,8 @@ import ch.nokillswit.infra.ProblemTypes
 
 /**
  * The waiver verdicts (`.claude/docs/adr-model.md` "Waivers"). Pure, like `AdrDiscussionAccess.kt`. Anyone signed in reads and requests (an
- * open decision log: no guard on a request); the requester or an ADMIN withdraws a request that is still pending.
+ * open decision log: no guard on a request); the requester or an ADMIN withdraws a request that is still pending; the ADR's Approver or an
+ * ADMIN decides (approves, rejects, revokes), and only an ADMIN approves a request of their own.
  */
 
 /**
@@ -19,11 +20,12 @@ import ch.nokillswit.infra.ProblemTypes
 fun waiverWindowOpen(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean): Boolean =
     integrationEnabled && hasScope && status == AdrStatus.ACTIVE
 
-/** The typed `waiver-closed` 409 for a request the ADR does not take (judged under the ADR row lock). */
+/** The typed `waiver-closed` 409 for a request or an approval the ADR does not take (judged under the ADR row lock). */
 fun requireWaiverWindow(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean) {
     if (!waiverWindowOpen(status, hasScope, integrationEnabled)) {
         throw ConflictException(
-            "A waiver can be requested only while the ADR is ${AdrStatus.ACTIVE}, has a scope, and the conformance integration is on",
+            "A waiver can be requested or approved only while the ADR is ${AdrStatus.ACTIVE}, has a scope, " +
+                "and the conformance integration is on",
             ProblemTypes.WAIVER_CLOSED,
         )
     }
@@ -38,4 +40,21 @@ fun requireMayDeleteWaiver(caller: CallerPrincipal, requesterId: UInt) {
     if (!mayDeleteWaiver(caller, requesterId)) {
         throw ForbiddenException("Only the requester or an administrator may withdraw this waiver request")
     }
+}
+
+/** The Approver or an ADMIN decides a waiver (approves, rejects, revokes): the verdict behind the `403` and `canReject` / `canRevoke`. */
+fun mayDecideWaiver(standing: AdrStanding): Boolean = standing.holds(AdrRole.APPROVER)
+
+fun requireMayDecideWaiver(standing: AdrStanding) {
+    if (!mayDecideWaiver(standing)) throw ForbiddenException("Only the Approver or an administrator may decide a waiver")
+}
+
+/**
+ * No self-approval: a non-ADMIN may not APPROVE a request they filed themselves (they may still reject or withdraw it, and an ADMIN may
+ * approve their own). Judged under the lock, after the guard.
+ */
+fun mayApproveWaiverOf(standing: AdrStanding, requesterId: UInt): Boolean = standing.isAdmin || !isRequester(standing.caller, requesterId)
+
+fun requireMayApproveWaiverOf(standing: AdrStanding, requesterId: UInt) {
+    if (!mayApproveWaiverOf(standing, requesterId)) throw ForbiddenException("Only an administrator may approve their own waiver request")
 }

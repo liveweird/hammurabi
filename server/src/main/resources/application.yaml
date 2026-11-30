@@ -232,7 +232,8 @@ telemetry:
 
 adrs:
   # The expiry sweep (adrs/AdrExpirySweep.kt, `.claude/docs/adr-model.md` "Expiry"): moves every ACTIVE ADR whose expiry date is before
-  # today (UTC) to EXPIRED. Validated on every boot, enabled or not: `intervalSeconds` is 1..86400.
+  # today (UTC) to EXPIRED. Validated on every boot, enabled or not: `intervalSeconds` is 1..86400. The same loop also runs the WAIVER
+  # expiry pass (adrs/AdrWaiverExpiry.kt, marks approved waivers past their `until` EXPIRED), so `enabled: false` stops that too.
   expiry:
     enabled: "$ADRS_EXPIRY_ENABLED:true"
     intervalSeconds: "$ADRS_EXPIRY_INTERVAL_SECONDS:3600"

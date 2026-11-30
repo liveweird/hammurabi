@@ -35,8 +35,9 @@ data class WaiverCreateRequest(
 )
 
 /**
- * One waiver as the API shows it. `canDelete` is THIS caller's verdict now and `inForce` the server's judgement (`APPROVED` and its
- * `until` not passed), so the SPA never re-derives either from its own clock or its own roles.
+ * One waiver as the API shows it. `inForce` is the server's judgement (`APPROVED`, its `until` not passed and the ADR still `ACTIVE`) and
+ * `canDelete`, `canApprove`, `canReject` and `canRevoke` are THIS caller's verdicts now, so the SPA never re-derives any of them from its
+ * own clock or its own roles.
  */
 @Serializable
 data class WaiverResponse(
@@ -62,6 +63,15 @@ data class WaiverResponse(
     val until: String?,
     val inForce: Boolean,
     val canDelete: Boolean,
+    /**
+     * The caller may approve it now: still `REQUESTED`, they decide (Approver or ADMIN, never their own request unless ADMIN), a day is
+     * left to grant (today <= the requested day and the ADR's expiry date) and the window is open.
+     */
+    val canApprove: Boolean,
+    /** The caller may reject it now: still `REQUESTED` and they decide. */
+    val canReject: Boolean,
+    /** The caller may revoke it now: `APPROVED` (a lapsed one the sweep has not marked yet included) and they decide. */
+    val canRevoke: Boolean,
 )
 
 typealias WaiverPageResponse = PageResponse<WaiverResponse>

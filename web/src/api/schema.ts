@@ -1339,7 +1339,8 @@ export interface paths {
         /**
          * An ADR's waivers
          * @description Any authenticated user, in EVERY ADR status (the requests stay readable forever). The live waivers of the ADR (a withdrawn
-         *     request is gone: `404`), newest first. Each waiver carries THIS caller's verdict (`canDelete`) and the server's `inForce`.
+         *     request is gone: `404`), newest first. Each waiver carries THIS caller's verdicts (`canDelete`, `canApprove`, `canReject`, `canRevoke`)
+         *     and the server's `inForce`.
          *
          *     - Sortable fields: `id`, `requestedAt`. The default sort is `id` descending (newest first); `id` ascending is always appended.
          *     - Filter (optional, whitelisted): `state` - one state (`REQUESTED`, `APPROVED`, `REJECTED`, `REVOKED`, `EXPIRED`); repeated or unknown is `400`.
@@ -1392,6 +1393,47 @@ export interface paths {
          *     state (`409`). Audit-only, not a history event.
          */
         delete: operations["deleteAdrWaiver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adrs/{id}/waivers/{waiverId}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+                waiverId: components["parameters"]["WaiverId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve, reject or revoke a waiver
+         * @description Sets the waiver's state (idempotent): `APPROVED` (a `REQUESTED` waiver, with `until`, the LAST exempt day, UTC), `REJECTED` (a
+         *     `REQUESTED` one) or `REVOKED` (an `APPROVED` one); any other `state` (`REQUESTED`, `EXPIRED`) is `400`, `EXPIRED` being the sweep's.
+         *     `until` is required with `APPROVED` and refused with the others; the optional `note` is at most 2,000 characters and replaces the
+         *     waiver's decision note (a revocation overwrites the approval's; the history keeps who approved and when). **Who:** the ADR's Approver
+         *     or an `ADMIN` (`403` before the body is read); a non-`ADMIN` may not APPROVE a waiver they requested themselves (`403`, the generic
+         *     denial: they may still reject it or withdraw it with `DELETE`), an `ADMIN` may. Rejecting and revoking are open in every ADR status;
+         *     approving needs the window of a request (the ADR `ACTIVE`, with a scope, the integration on). **Order:** the per-user `adr-write`
+         *     bucket (`429`) -> the ADR and the waiver (`404`) -> the coarse guard (`403`) -> the body (`400`) -> under the ADR lock, after the
+         *     actor's mail-budget row: the guard again (`403`), no self-approval (`403`), the move map (`409`
+         *     `urn:hammurabi:problem:waiver-settled`: a waiver that is final, or that the move does not lead to; the state it already has, with
+         *     the same `until`, is a no-op `200` that writes nothing) -> for an approval only: the window (`409`
+         *     `urn:hammurabi:problem:waiver-closed`; an ADR whose expiry date is already before today, the sweep not having run yet, is
+         *     closed too), `until` against today, the requested day and the ADR's expiry date (`400`: not in the past,
+         *     not after either), one waiver in force for the asset (`409` `urn:hammurabi:problem:waiver-duplicate`: an approval whose last day has
+         *     passed is not in force, whatever the sweep has done yet) and at most 1,000 in force on the ADR (a plain `409`). Records a
+         *     `WAIVER_APPROVED`, `WAIVER_REJECTED` or `WAIVER_REVOKED` event (never the reason or the note); an approval, and a revocation while the
+         *     ADR is `ACTIVE`, also move the ADR's waiver-set revision and owe Toadie the set. There is no revision header: the move map is the
+         *     concurrency guard. The ADR's `revision` never moves. Answers the waiver.
+         */
+        put: operations["decideAdrWaiver"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2773,6 +2815,13 @@ export interface components {
             /** @description The last day (UTC) the exemption is asked for: a real calendar day, today or later. */
             requestedUntil: string;
         };
+        WaiverStateRequest: {
+            state: components["schemas"]["WaiverState"];
+            /** @description The LAST exempt day (UTC) of an approval: required with `APPROVED`, refused with any other state; a real day, today or later, not after the waiver's `requestedUntil` and, when the ADR has one, its `expiresOn`. */
+            until?: string | null;
+            /** @description An optional note of the decision (multi-line text; blank = none); it replaces the waiver's decision note. */
+            note?: string | null;
+        };
         Waiver: {
             /** Format: int32 */
             id: number;
@@ -2815,10 +2864,16 @@ export interface components {
             decisionNote: string | null;
             /** @description The last exempt day (UTC, `YYYY-MM-DD`) an approval granted; null until a waiver is approved. */
             until: string | null;
-            /** @description The waiver is `APPROVED` and its `until` has not passed (the server's clock, UTC). The sweep may not have marked a passed one `EXPIRED` yet; this is the truth. */
+            /** @description The waiver is `APPROVED`, its `until` has not passed (the server's clock, UTC) and the ADR is still `ACTIVE` (Toadie is told `[]` when it leaves). The sweep may not have marked a passed one `EXPIRED` yet; this is the truth. */
             inForce: boolean;
             /** @description This caller may withdraw it now: it is still `REQUESTED` and the caller is the requester or an ADMIN. */
             canDelete: boolean;
+            /** @description This caller may approve it now: it is still `REQUESTED`, they are the ADR's Approver or an ADMIN (a non-ADMIN never their own request), a day is left to grant (today or later, not after `requestedUntil` or the ADR's `expiresOn`) and the ADR is `ACTIVE` with a scope and the integration on. */
+            canApprove: boolean;
+            /** @description This caller may reject it now: it is still `REQUESTED` and they are the ADR's Approver or an ADMIN. */
+            canReject: boolean;
+            /** @description This caller may revoke it now: it is `APPROVED` (one past its day that the sweep has not yet marked `EXPIRED` included) and they are the ADR's Approver or an ADMIN. */
+            canRevoke: boolean;
         };
         WaiverPage: {
             items: components["schemas"]["Waiver"][];
@@ -2845,9 +2900,9 @@ export interface components {
              *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
              *     - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
-             *     - `urn:hammurabi:problem:waiver-closed` (409): a waiver request the ADR does not take - it is not `ACTIVE`, has no scope, or the conformance integration is off (the waiver routes have no `503`).
-             *     - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending on this ADR (compared case-insensitively).
-             *     - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first.
+             *     - `urn:hammurabi:problem:waiver-closed` (409): a waiver request or approval the ADR does not take - it is not `ACTIVE`, has no scope, the conformance integration is off (the waiver routes have no `503`), or (an approval) its expiry date is already before today.
+             *     - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending, or an approved waiver in force, on this ADR (compared case-insensitively).
+             *     - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final).
              * @default about:blank
              */
             type: string;
@@ -3193,7 +3248,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 16 ADR, discussion and waiver writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
+        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 17 ADR, discussion and waiver writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
         TooManyRequests: {
             headers: {
                 [name: string]: unknown;
@@ -5239,6 +5294,43 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    decideAdrWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+                waiverId: components["parameters"]["WaiverId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiverStateRequest"];
+            };
+        };
+        responses: {
+            /** @description The waiver in its (new) state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Waiver"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };

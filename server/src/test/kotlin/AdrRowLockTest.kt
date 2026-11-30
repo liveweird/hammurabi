@@ -138,4 +138,41 @@ class AdrRowLockTest {
             }
         }
     }
+
+    @Test
+    fun `a waiver decision takes the same lock - free beside a key-share, queued behind a writer, judged after it`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val ids = (1..4).map { cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("decide-$it")).id }
+            OpenTransaction().use { fk ->
+                fk.execute("SELECT id FROM adrs WHERE id = ${adr.id} FOR KEY SHARE")
+                val approved = promptly { cast.approver.client.approveWaiver(adr.id, ids[0]) }
+                assertEquals(HttpStatusCode.OK, approved.status, "an approval beside a key-share")
+                val rejected = promptly { cast.approver.client.rejectWaiver(adr.id, ids[1]) }
+                assertEquals(HttpStatusCode.OK, rejected.status, "a rejection beside a key-share")
+            }
+            OpenTransaction().use { writer ->
+                writer.execute("SELECT id FROM adrs WHERE id = ${adr.id} FOR NO KEY UPDATE")
+                coroutineScope {
+                    val pending = async(Dispatchers.Default) { cast.approver.client.approveWaiver(adr.id, ids[2]) }
+                    awaitLockWait("adrs")
+                    assertFalse(pending.isCompleted, "the decision waits while a lifecycle move may be in flight")
+                    writer.close()
+                    assertEquals(HttpStatusCode.OK, promptly { pending.await() }.status)
+                }
+            }
+            // And the window is judged AFTER the lock: an ADR that stopped being ACTIVE while the approval waited refuses it.
+            OpenTransaction().use { writer ->
+                writer.execute("UPDATE adrs SET status = 'WITHDRAWN' WHERE id = ${adr.id}")
+                coroutineScope {
+                    val pending = async(Dispatchers.Default) { cast.approver.client.approveWaiver(adr.id, ids[3]) }
+                    awaitLockWait("adrs")
+                    writer.execute("COMMIT")
+                    assertEquals(HttpStatusCode.Conflict, promptly { pending.await() }.status, "the window is judged under the lock")
+                }
+            }
+        }
+    }
 }

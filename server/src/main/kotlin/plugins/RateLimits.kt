@@ -120,9 +120,9 @@ object RateLimits {
      */
     const val PASSWORD_CHANGE = "password-change"
     /**
-     * The 16 writes under `/api/v1/adrs` (checkup C-SEC-4; the document PUT and DELETE, the creation, the transitions, the participants,
-     * tags, enforcement and successor writes, the four discussion writes and the waiver request and withdrawal) share ONE per-USER
-     * bucket, 120/min in every mode (the [DIRECTORY] idiom).
+     * The 17 writes under `/api/v1/adrs` (checkup C-SEC-4; the document PUT and DELETE, the creation, the transitions, the participants,
+     * tags, enforcement and successor writes, the four discussion writes and the waiver request, withdrawal and decision) share ONE
+     * per-USER bucket, 120/min in every mode (the [DIRECTORY] idiom).
      * A person drafts, moves and discusses a few times a minute; the bound is for a runaway client or a script, since every write takes the
      * ADR's row lock and a pooled connection and makes history rows and notices. It sits INSIDE `authenticate {}` and BEFORE every guard,
      * so a refused or invalid write spends a token too; reads stay outside it.

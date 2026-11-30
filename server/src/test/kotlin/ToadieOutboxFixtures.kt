@@ -30,23 +30,26 @@ fun clearOutbox() {
     PostgresTestSupport.connect().use { c -> c.createStatement().use { it.executeUpdate("DELETE FROM toadie_outbox") } }
 }
 
-fun rawOutbox(adrId: UInt): OutboxRow? = PostgresTestSupport.connect().use { c ->
-    val sql = "SELECT generation, attempts, enqueued_at, next_attempt_at, last_error FROM toadie_outbox WHERE adr_id = ?"
+/** The ADR's row of one [kind] (`RULE`, or `WAIVERS` since 1.7.0: `UNIQUE (adr_id, kind)`). */
+fun rawOutbox(adrId: UInt, kind: String = "RULE"): OutboxRow? = PostgresTestSupport.connect().use { c ->
+    val sql = "SELECT generation, attempts, enqueued_at, next_attempt_at, last_error FROM toadie_outbox WHERE adr_id = ? AND kind = ?"
     c.prepareStatement(sql).use { st ->
         st.setInt(1, adrId.toInt())
+        st.setString(2, kind)
         st.executeQuery().use { rs ->
             if (rs.next()) OutboxRow(rs.getLong(1), rs.getInt(2), rs.getLong(3), rs.getLong(4), rs.getString(5)) else null
         }
     }
 }
 
-/** Sets the stored attempts and due time of an ADR's row (a state a test starts from). */
-fun forceOutbox(adrId: UInt, attempts: Int, nextAttemptAt: Long) {
+/** Sets the stored attempts and due time of an ADR's row of one [kind] (a state a test starts from). */
+fun forceOutbox(adrId: UInt, attempts: Int, nextAttemptAt: Long, kind: String = "RULE") {
     PostgresTestSupport.connect().use { c ->
-        c.prepareStatement("UPDATE toadie_outbox SET attempts = ?, next_attempt_at = ? WHERE adr_id = ?").use { st ->
+        c.prepareStatement("UPDATE toadie_outbox SET attempts = ?, next_attempt_at = ? WHERE adr_id = ? AND kind = ?").use { st ->
             st.setInt(1, attempts)
             st.setLong(2, nextAttemptAt)
             st.setInt(3, adrId.toInt())
+            st.setString(4, kind)
             st.executeUpdate()
         }
     }

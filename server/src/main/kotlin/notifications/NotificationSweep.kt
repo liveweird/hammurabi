@@ -1,5 +1,6 @@
 package ch.nokillswit.notifications
 
+import ch.nokillswit.adrs.AdrServiceKey
 import ch.nokillswit.infra.backgroundScope
 import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.config.requireConfigInt
@@ -40,7 +41,8 @@ internal const val MAX_REMINDER_DAYS = 365
 internal val NotificationSweepKey = AttributeKey<Deferred<Int?>>("NotificationSweep")
 
 /**
- * The notifications' periodic work (`adr-model.md` "Notifications"): every tick runs the email digest; then, at most once an hour
+ * The notifications' periodic work (`adr-model.md` "Notifications"): every tick runs the email digest and then the conformance report
+ * pass ([report]: at most ten ADRs a tick, the first tick included); then, at most once an hour
  * ([HOUSEKEEPING_EVERY_MILLIS], whatever the tick interval) and on the first tick, the expiry reminders ([remind]) and the retention of
  * notices (a notice older than [retentionMillis] is deleted), in the sweep's OWN scope and transactions, never inside an ADR write. Each
  * step's failure is logged (class names and the SQLSTATE only, [scrubbedSummary]: a database message can echo a bound value) and never
@@ -53,6 +55,8 @@ internal class NotificationSweep(
     private val purge: suspend (cutoffMillis: Long) -> Int,
     /** The email digest's run ([NotificationDigest.run]), every tick; a no-op where nothing mails (a test, mail disabled). */
     private val digest: suspend () -> Unit = {},
+    /** The weekly conformance report pass ([ConformanceReports.run]), every tick after the digest; a no-op by default. */
+    private val report: suspend () -> Unit = {},
     /** The expiry reminder pass ([ExpiryReminders.run]); a no-op by default. */
     private val remind: suspend () -> Unit = {},
 ) {
@@ -66,6 +70,7 @@ internal class NotificationSweep(
      */
     suspend fun tick(): Int? {
         catchingFailures(block = { digest() }, onFailure = { e -> log.warn("notification email digest failed: {}", e.scrubbedSummary()) })
+        catchingFailures(block = { report() }, onFailure = { e -> log.warn("conformance reports failed: {}", e.scrubbedSummary()) })
         val now = clock()
         val last = lastHousekeepingAt
         if (last != null && now - last < HOUSEKEEPING_EVERY_MILLIS) return null
@@ -86,12 +91,12 @@ internal class NotificationSweep(
 }
 
 /**
- * The sweep's module: `notifications.*` and `adrs.expiry.reminderDays` are validated on every boot, enabled or not; the sweep itself starts
- * on [ApplicationStarted] in its own scope when `notifications.sweepEnabled` is true (the test harness turns it off, so no booted app
- * purges the shared database, mails a notice or reminds about an ADR) and is cancelled and joined on `ApplicationStopping`, before the pool
- * is disposed. Each tick also runs the email digest ([NotificationDigest]); with `mail.transport=disabled` there is no mailer, the digest
- * does nothing and logs it once, and startup is never refused for it (the bell works without a mailer). `mail.appUrl` (the origin the
- * password reset uses) builds the digest's links.
+ * The sweep's module: `notifications.*` (the report period included) and `adrs.expiry.reminderDays` are validated on every boot, enabled
+ * or not; the sweep itself starts on [ApplicationStarted] in its own scope when `notifications.sweepEnabled` is true (the test harness
+ * turns it off, so no booted app purges the shared database, mails a notice or reminds about an ADR) and is cancelled and joined on
+ * `ApplicationStopping`, before the pool is disposed. Each tick also runs the email digest ([NotificationDigest]); with
+ * `mail.transport=disabled` there is no mailer, the digest does nothing and logs it once, and startup is never refused for it (the bell
+ * works without a mailer). `mail.appUrl` (the origin the password reset uses) builds the digest's links.
  */
 fun Application.configureNotificationSweep() {
     val config = environment.config
@@ -102,6 +107,7 @@ fun Application.configureNotificationSweep() {
     // The most mails one run sends: the digest shares the Mailer with MFA codes and password resets, and this budget is what protects them.
     val maxPerRun = requireConfigInt(config, "notifications.email.maxPerRun", min = 1, max = MAX_EMAIL_PER_RUN)
     val reminderDays = requireConfigInt(config, "adrs.expiry.reminderDays", min = 0, max = MAX_REMINDER_DAYS)
+    val reportIntervalSeconds = conformanceReportIntervalSeconds(config)
     // A notice is mailed only inside [delay, a day): a delay or a spacing that, with one tick, reaches a day makes every notice either
     // too young or too old, and the digest would silently mail nothing.
     check(maxOf(delaySeconds, minIntervalSeconds) + intervalSeconds < MAX_EMAIL_SECONDS) {
@@ -125,10 +131,14 @@ fun Application.configureNotificationSweep() {
         )
         val reminders = ExpiryReminders(database, service, reminderDays)
         app.attributes.put(ExpiryRemindersKey, reminders)
+        // `notifications/` never names `toadie/`: whether the integration is on is what `adrs/`'s gateway says.
+        val reports = ConformanceReports(database, service, app.attributes[AdrServiceKey].conformance, reportIntervalSeconds)
+        app.attributes.put(ConformanceReportsKey, reports)
         val sweep = NotificationSweep(
             retentionDays * MILLIS_PER_DAY,
             purge = { service.purgeOlderThan(it) },
             digest = { digest.run() },
+            report = { reports.run() },
             remind = { reminders.run() },
         )
         val scope = app.backgroundScope("hammurabi-notification-sweep")

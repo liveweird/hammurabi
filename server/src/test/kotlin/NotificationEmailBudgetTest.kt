@@ -9,6 +9,7 @@ import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.adrs.DiscussionKind
 import ch.nokillswit.adrs.DiscussionState
 import ch.nokillswit.notifications.Audience
+import ch.nokillswit.notifications.ConformanceReports
 import ch.nokillswit.notifications.ExpiryReminders
 import ch.nokillswit.notifications.NoticePlan
 import ch.nokillswit.notifications.NotificationEmailBudget
@@ -450,6 +451,14 @@ class NotificationEmailBudgetTest {
             forceAdrExpiry(adr.id, window.plusDays(2).toString())
             val clock = Clock.fixed(window.atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
             ExpiryReminders(sharedDatabaseForTests(), newNotificationService(), 14, clock).run()
+            // The third system pass, the weekly conformance report (1.5.0): its notice is charged to the Approver, reserved first.
+            forceRuleDelivered(adr.id)
+            val reportAt = REPORT_MONDAY + 9 * 3_600_000L
+            parkOtherReports(listOf(adr.id), reportAt)
+            val toadie = answering(summaryOf(1, 1))
+            ConformanceReports(sharedDatabaseForTests(), newNotificationService(), toadie, REPORT_WEEK_SECONDS, { reportAt }).run()
+            val reported = cast.driver.client.noticesOf(NotificationType.CONFORMANCE_REPORT, adr.id)
+            assertEquals(1, reported.size, "the report pass reached the ADR")
             val later = Clock.fixed(window.plusDays(5).atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
             AdrExpirySweep(sharedDatabaseForTests(), AdrEventService(sharedDatabaseForTests(), newNotificationService()), later).sweep()
             assertEquals("EXPIRED", rawAdrStatus(adr.id), "the sweep reached the ADR")
@@ -494,6 +503,42 @@ class NotificationEmailBudgetTest {
         forceAdrExpiry(adr.id, today.plusDays(5).toString())
         reminders.run()
         assertEquals(2, cast.driver.client.noticesOf(NotificationType.EXPIRY_REMINDER, adr.id).size, "and not again the same day")
+    }
+
+    @Test
+    fun `a conformance report is charged to the Approver, and withheld past the budget`() = testApplication {
+        usePostgresTestcontainer()
+        val cast = adrCast()
+        val adr = cast.raise(complete = true)
+        cast.activate(adr)
+        forceRuleDelivered(adr.id)
+        val now = REPORT_MONDAY + 9 * 3_600_000L
+        parkOtherReports(listOf(adr.id), now)
+        val used = admittedToday(cast.approver.id)
+        val reports = ConformanceReports(
+            sharedDatabaseForTests(), service(perDay = used + 1), answering(summaryOf(2, 0)), REPORT_WEEK_SECONDS, { now },
+        )
+        assertEquals(1, reports.run())
+        assertEquals(used + 1, admittedToday(cast.approver.id), "the report's two notices spent the Approver's one remaining notice")
+        val notices = listOf(cast.driver, cast.approver)
+            .map { rawNotices(it.id).single { n -> n.type == "CONFORMANCE_REPORT" && n.adrId == adr.id } }
+        assertEquals(1, notices.count { it.emailedAt == null }, "one stays eligible, the other is withheld")
+        assertTrue(notices.all { it.actorId == null }, "the system's")
+    }
+
+    @Test
+    fun `a report with nothing owed spends no budget`() = testApplication {
+        usePostgresTestcontainer()
+        val cast = adrCast()
+        val adr = cast.raise(complete = true)
+        cast.activate(adr)
+        forceRuleDelivered(adr.id)
+        val now = REPORT_MONDAY + 9 * 3_600_000L
+        parkOtherReports(listOf(adr.id), now)
+        val used = admittedToday(cast.approver.id)
+        assertEquals(1, ConformanceReports(sharedDatabaseForTests(), service(perDay = used + 1), answering(summaryOf(0, 0)),
+            REPORT_WEEK_SECONDS, { now }).run())
+        assertEquals(used, admittedToday(cast.approver.id))
     }
 
     @Test

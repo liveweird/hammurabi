@@ -29,8 +29,11 @@ interface ConformanceGateway {
     /** The preview proxy (6.3): the counts and a sample of what [query] matches, its diagnostics passed through as data. */
     suspend fun preview(query: String, sampleSize: Int): ConformanceAnswer<ScopePreviewResponse>
 
-    /** The summary proxy (6.6) of the rule [key]: `Ok(null)` is Toadie's 404, a rule never pushed. */
-    suspend fun summary(key: String): ConformanceAnswer<ConformanceSummary?>
+    /**
+     * The summary proxy (6.6) of the rule [key]: `Ok(null)` is Toadie's 404, a rule never pushed. [background] is the weekly report pass
+     * (nobody waits: the client's BACKGROUND priority, which may hold both of its slots); a person's read is interactive.
+     */
+    suspend fun summary(key: String, background: Boolean = false): ConformanceAnswer<ConformanceSummary?>
 
     /**
      * The rule [key]'s page in Toadie's web app (6.12), or null: no `TOADIE_BROWSER_URL`, or a [key] that is not one of our own ADR keys.

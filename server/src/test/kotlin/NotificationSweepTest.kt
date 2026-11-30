@@ -1,5 +1,6 @@
 package ch.nokillswit
 
+import ch.nokillswit.notifications.ConformanceReportsKey
 import ch.nokillswit.notifications.ExpiryRemindersKey
 import ch.nokillswit.notifications.NotificationSweep
 import ch.nokillswit.notifications.NotificationSweepKey
@@ -17,41 +18,49 @@ import kotlin.test.assertTrue
 class NotificationSweepTest {
 
     @Test
-    fun `the digest runs every tick, the reminders and the purge once an hour and on the first tick`() = runBlocking {
+    fun `the digest and the report run every tick, the reminders and the purge once an hour and on the first tick`() = runBlocking {
         var now = 1_000_000_000L
         var digests = 0
         var reminders = 0
+        var reports = 0
         val cutoffs = mutableListOf<Long>()
         val sweep = NotificationSweep(
             retentionMillis = 90 * 86_400_000L,
             clock = { now },
             purge = { cutoffs += it; 7 },
             digest = { digests++ },
+            report = { reports++ },
             remind = { reminders++ },
         )
         assertEquals(7, sweep.tick())
         assertEquals(1 to 1, digests to reminders)
+        assertEquals(1, reports)
         now += 60_000
         assertNull(sweep.tick(), "no housekeeping inside the hour")
         assertEquals(2 to 1, digests to reminders)
+        assertEquals(2, reports, "the report pass is not hourly: it has its own pacing")
         now += 3_600_000
         assertEquals(7, sweep.tick())
         assertEquals(3 to 2, digests to reminders)
+        assertEquals(3, reports)
         assertEquals(listOf(1_000_000_000L - 90 * 86_400_000L, now - 90 * 86_400_000L), cutoffs)
     }
 
     @Test
-    fun `a failing digest or reminder pass never stops the purge, and a failing purge answers null`() = runBlocking {
+    fun `a failing digest, report or reminder pass never stops the next, and a failing purge answers null`() = runBlocking {
         var purged = 0
+        var reminded = 0
         val sweep = NotificationSweep(
             retentionMillis = 1,
             clock = { 5L },
             purge = { purged++; 0 },
             digest = { error("smtp down") },
-            remind = { error("db down") },
+            report = { error("toadie down") },
+            remind = { reminded++; error("db down") },
         )
         assertEquals(0, sweep.tick())
         assertEquals(1, purged)
+        assertEquals(1, reminded, "the reminders ran after the failed report")
         val failing = NotificationSweep(retentionMillis = 1, clock = { 5L }, purge = { error("db down") })
         assertNull(failing.tick())
     }
@@ -65,6 +74,8 @@ class NotificationSweepTest {
         assertNotNull(first)
         assertTrue(first >= 0)
         assertNotNull(application.attributes[ExpiryRemindersKey])
+        // The integration is off in a test boot: the report pass is built and asks nothing.
+        assertEquals(0, application.attributes[ConformanceReportsKey].run())
     }
 
     @Test
@@ -76,6 +87,7 @@ class NotificationSweepTest {
             "notifications.email.minIntervalSeconds" to listOf("-1", "86401"),
             "notifications.email.maxPerRun" to listOf("0", "1001"),
             "adrs.expiry.reminderDays" to listOf("-1", "366", "abc"),
+            "notifications.conformanceReport.intervalSeconds" to listOf("-1", "1", "59", "2592001", "abc"),
             "notifications.sweepEnabled" to listOf("maybe"),
         )) {
             for (value in values) {
@@ -91,6 +103,16 @@ class NotificationSweepTest {
     fun `a delay or spacing that with one tick reaches a day is refused - nothing older than a day is mailed`() = testApplication {
         configureApp("notifications.email.delaySeconds" to "86000", "notifications.sweepIntervalSeconds" to "600")
         assertStartupFails("must be under 86400 seconds") { startApplication() }
+    }
+
+    @Test
+    fun `a conformance report interval of zero, a minute, a week and thirty days is accepted`() {
+        for (value in listOf("0", "60", "604800", "2592000")) {
+            testApplication {
+                configureApp("notifications.conformanceReport.intervalSeconds" to value)
+                startApplication()
+            }
+        }
     }
 
     @Test

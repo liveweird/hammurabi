@@ -68,6 +68,35 @@ class NotificationEmailTest {
     }
 
     @Test
+    fun `a conformance report names its two counts in both languages and links to the Applies to tab`() {
+        val report = entry(NotificationType.CONFORMANCE_REPORT, "9,6", actor = null)
+        val en = body("en", report)
+        assertTrue("- ADR-0042: 9 non-compliant, 6 overdue\n  https://h.example/adrs/12#applies-to\n" in en, en)
+        val pl = body("pl", report)
+        assertTrue("- ADR-0042: niezgodne: 9, zaległe: 6\n  https://h.example/adrs/12#applies-to\n" in pl, pl)
+        assertTrue("- ADR-0042: 0 non-compliant, 12 overdue" in body("en", entry(NotificationType.CONFORMANCE_REPORT, "0,12")))
+    }
+
+    @Test
+    fun `a report whose detail is not two counts reads without numbers instead of failing`() {
+        for (detail in listOf(null, "", "9", "9,x", "-1,2", "9,6,1", "1234567890,1", " 9,6", "９,６", ",", "9,")) {
+            val en = body("en", entry(NotificationType.CONFORMANCE_REPORT, detail))
+            assertTrue("- ADR-0042: its conformance needs a look\n" in en, "$detail: $en")
+            assertTrue("- ADR-0042: warto sprawdzić jego zgodność\n" in body("pl", entry(NotificationType.CONFORMANCE_REPORT, detail)))
+        }
+    }
+
+    @Test
+    fun `every kind this build knows composes into a digest in both languages`() {
+        for (type in NotificationType.entries) {
+            for (language in listOf("en", "pl")) {
+                val text = body(language, entry(type, "9,6", other = "ADR-0050"))
+                assertTrue("ADR-0042" in text, "$type/$language: $text")
+            }
+        }
+    }
+
+    @Test
     fun `a changed expiry date is told with its date, a removed one without, in both languages`() {
         val changed = entry(NotificationType.EXPIRY_CHANGED, "2027-03-31")
         val removed = entry(NotificationType.EXPIRY_CHANGED, null)

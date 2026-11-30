@@ -40,11 +40,17 @@ class ConformanceBoundsTest {
     private var summary: ToadieResult<SummaryResponse> = ToadieResult.Ok(summaryOf())
     private var records: ToadieResult<RecordsPage> = ToadieResult.Ok(pageOf(emptyList()))
 
+    /** The priority of every summary call the stub client saw. */
+    private val summaryPriorities = mutableListOf<ToadiePriority>()
+
     private val gatewayClient =
         object : ToadieClient {
             override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority) = preview
             override suspend fun putRule(document: RuleDocument, priority: ToadiePriority): ToadieResult<RuleResponse> = error("not used")
-            override suspend fun getSummary(key: String, priority: ToadiePriority) = summary
+            override suspend fun getSummary(key: String, priority: ToadiePriority): ToadieResult<SummaryResponse> {
+                summaryPriorities += priority
+                return summary
+            }
             override suspend fun getRecords(
                 key: String,
                 status: String?,
@@ -185,6 +191,14 @@ class ConformanceBoundsTest {
         assertEquals(2, answer.byStatus.getValue("STALE"))
         assertEquals((149 downTo 50).toList(), answer.byTeam.map { it.total })
         assertTrue(answer.byTeam.all { it.byStatus.keys == setOf("STALE") })
+    }
+
+    @Test
+    fun `a summary read for the report pass is BACKGROUND at the client, a person's read is INTERACTIVE`() = runBlocking {
+        gateway.summary("ADR-0042", background = true).value()
+        gateway.summary("ADR-0042", background = false).value()
+        gateway.summary("ADR-0042").value()
+        assertEquals(listOf(ToadiePriority.BACKGROUND, ToadiePriority.INTERACTIVE, ToadiePriority.INTERACTIVE), summaryPriorities)
     }
 
     @Test

@@ -29,6 +29,7 @@ const TYPES = [
 function prefs(off: string[] = [], emailAvailable = true): Preferences {
   return {
     emailAvailable,
+    conformanceAvailable: true,
     kinds: TYPES.map((type) => ({ type, inApp: !off.includes(`${type}:inApp`), email: !off.includes(`${type}:email`) })),
   };
 }

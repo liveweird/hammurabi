@@ -36,9 +36,17 @@ internal data class DisabledNotificationPreference(val type: NotificationType, v
 @Serializable
 data class NotificationPreferenceKind(val type: NotificationType, val inApp: Boolean, val email: Boolean)
 
-/** Body of `GET /users/{id}/notification-preferences`. [emailAvailable] is false with no mailer (the email switches then do nothing). */
+/**
+ * Body of `GET /users/{id}/notification-preferences`. [emailAvailable] is false with no mailer (the email switches then do nothing);
+ * [conformanceAvailable] is false without the Toadie integration or with the report period switched off (no `CONFORMANCE_REPORT` is
+ * made then, so a client hides that row; the kind still round-trips).
+ */
 @Serializable
-data class NotificationPreferencesResponse(val emailAvailable: Boolean, val kinds: List<NotificationPreferenceKind>)
+data class NotificationPreferencesResponse(
+    val emailAvailable: Boolean,
+    val conformanceAvailable: Boolean,
+    val kinds: List<NotificationPreferenceKind>,
+)
 
 /**
  * Body of `PUT /users/{id}/notification-preferences`: a wholesale replace, in the shape the GET answers. A kind left out is ON (both of
@@ -67,9 +75,14 @@ internal fun validateNotificationPreferences(requested: List<NotificationPrefere
 }
 
 /** Every kind with its two switches, in enum order: a kind with no stored row is on. */
-internal fun preferencesResponse(disabled: Set<DisabledNotificationPreference>, emailAvailable: Boolean): NotificationPreferencesResponse =
+internal fun preferencesResponse(
+    disabled: Set<DisabledNotificationPreference>,
+    emailAvailable: Boolean,
+    conformanceAvailable: Boolean,
+): NotificationPreferencesResponse =
     NotificationPreferencesResponse(
         emailAvailable,
+        conformanceAvailable,
         NotificationType.entries.map {
             NotificationPreferenceKind(
                 it,

@@ -99,6 +99,10 @@
       "PREDECESSOR_ENDED": {
         "label": "The ADR your successor was to replace has ended",
         "description": "An ADR that a successor you drive or approve was set to replace is cancelled, withdrawn or expires. Remove the link before your ADR is activated."
+      },
+      "CONFORMANCE_REPORT": {
+        "label": "The weekly conformance report of a decision in force",
+        "description": "Once a week, when an ADR in force that you drive or approve has non-compliant records or overdue reviews. Needs the Toadie integration."
       }
     }
   }

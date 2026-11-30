@@ -285,6 +285,12 @@ notifications:
   sweepIntervalSeconds: "$NOTIFICATIONS_SWEEP_INTERVAL_SECONDS:60"
   # Off keeps the sweep from starting (the test harness: no booted app purges or mails from the shared database); the keys are validated either way.
   sweepEnabled: "$NOTIFICATIONS_SWEEP_ENABLED:true"
+  conformanceReport:
+    # The weekly conformance report (`notifications/ConformanceReports.kt`, V25, run by the sweep's tick; 1.5.0): the length of a report period
+    # in seconds, counted in whole periods from a Monday 00:00 UTC (the default is a calendar week). An `ACTIVE` ADR whose rule Toadie holds
+    # is read once per period and, when it has non-compliant or overdue records, tells its Driver and Approver. 0 = off; otherwise 60..2592000
+    # (a short value is for tests and the joint check). Makes no query at all while `toadie.enabled` is false.
+    intervalSeconds: "$CONFORMANCE_REPORT_INTERVAL_SECONDS:604800"
   email:
     # The email digest of unseen notices (`notifications/NotificationDigest.kt`, run by the sweep's tick when a mailer exists; with
     # `mail.transport=disabled` it does nothing and the bell is unaffected). A notice still unseen after this many seconds is mailed:

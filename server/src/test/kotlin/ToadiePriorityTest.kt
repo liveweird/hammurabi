@@ -23,7 +23,8 @@ import kotlin.test.assertIs
 
 /**
  * The client's reserve for each priority (`ToadiePriority`), in both directions: of the 110 calls a minute each priority may use at most
- * 80 of its own kind, so each keeps 30 whatever the other does; a person holds one of the two slots at a time, the outbox may use both.
+ * 80 of its own kind, so each keeps 30 whatever the other does; a person holds one of the two slots at a time, and all background
+ * callers together (the outbox, the report pass) the other.
  */
 class ToadiePriorityTest {
     private fun client(fake: FakeToadie, permitWaitMillis: Long = 150): Pair<HttpToadieClient, AutoCloseable> {
@@ -122,21 +123,33 @@ class ToadiePriorityTest {
     }
 
     @Test
-    fun `two background calls can use both slots at once`() = runBlocking<Unit> {
+    fun `background callers together hold one slot, so two background calls never block a person`() = runBlocking<Unit> {
         FakeToadie().use { fake ->
             val (client, closer) = client(fake)
             closer.use {
                 val latch = CompletableDeferred<Unit>()
                 fake.hold = latch
                 try {
-                    val calls = (1..2).map { async(Dispatchers.Default) { client.getSummary("ADR-000$it", ToadiePriority.BACKGROUND) } }
+                    // The outbox's call is in flight; the report pass's call finds the background slot taken ...
+                    val outbox = async(Dispatchers.Default) { client.getSummary("ADR-0001", ToadiePriority.BACKGROUND) }
+                    withTimeout(15_000) { while (fake.requests.size < 1) delay(10) }
+                    val report = async(Dispatchers.Default) { client.getSummary("ADR-0002", ToadiePriority.BACKGROUND) }
+                    // ... and a person's call, arriving while both wait, is sent at once on the other slot.
+                    val person = async(Dispatchers.Default) { client.getSummary("ADR-0003") }
                     withTimeout(15_000) { while (fake.requests.size < 2) delay(10) }
-                    assertEquals(2, fake.maxInFlight)
+                    val busy = withTimeout(15_000) { report.await() }
+                    assertEquals(ToadieResult.Failed(ToadieFailure.BUSY), busy, "the second background call")
+                    assertEquals(2, fake.maxInFlight, "one background and one person, never two background calls")
+                    assertEquals(2, fake.requests.size)
                     latch.complete(Unit)
-                    calls.forEach { assertIs<ToadieResult.Ok<*>>(withTimeout(15_000) { it.await() }) }
+                    assertIs<ToadieResult.Ok<*>>(withTimeout(15_000) { person.await() })
+                    assertIs<ToadieResult.Ok<*>>(withTimeout(15_000) { outbox.await() })
                 } finally {
                     latch.complete(Unit)
                 }
+                // The background slot came back, and the BUSY one spent nothing of the budgets.
+                fake.hold = null
+                assertIs<ToadieResult.Ok<*>>(client.getSummary("ADR-0004", ToadiePriority.BACKGROUND))
             }
         }
     }

@@ -36,6 +36,13 @@ internal const val TOADIE_MAX_IN_FLIGHT = 2
 internal const val TOADIE_INTERACTIVE_SLOTS = 1
 
 /**
+ * At most this many of the two slots may hold a [ToadiePriority.BACKGROUND] call at a time, ALL background callers together (the outbox
+ * sweep and the conformance report pass): the other stays for a person. Together with [TOADIE_INTERACTIVE_SLOTS] it is
+ * [TOADIE_MAX_IN_FLIGHT], so neither kind can ever wait on the other.
+ */
+internal const val TOADIE_BACKGROUND_SLOTS = 1
+
+/**
  * Each [ToadiePriority] is admitted only while fewer than this many calls OF ITS OWN KIND are in the rolling minute, within the shared
  * [TOADIE_MAX_CALLS_PER_MINUTE]: so each is guaranteed 110 - 80 = 30 whatever the other does.
  */
@@ -79,7 +86,8 @@ private val SUCCESS = 200..299
  * echo them, and the URL is never printed. The answer is read through `prepareRequest {}.execute {}` so the connection is released
  * when the block returns even if the body was never read (a failing status reads none, but for a `400`, whose first 8 KiB may name the
  * registry-full problem), and at most [maxResponseBytes] of a body are read.
- * At most [TOADIE_MAX_IN_FLIGHT] calls run at once; the rest wait up to [permitWaitMillis] for a slot and are then [ToadieFailure.BUSY].
+ * At most [TOADIE_MAX_IN_FLIGHT] calls run at once, one per [ToadiePriority] kind: a second caller of the SAME kind waits up to
+ * [permitWaitMillis] for the slot and is then [ToadieFailure.BUSY], and a caller of the other kind is never held up by it.
  * A body is also scanned for its structural size and depth before it is decoded (`jsonCeilingBreach`): a breach is
  * [ToadieFailure.MALFORMED_RESPONSE].
  */
@@ -98,8 +106,11 @@ class HttpToadieClient internal constructor(
     internal constructor(http: HttpClient, baseUrl: String, apiKey: String, maxResponseBytes: Long) :
         this(http, baseUrl, apiKey, maxResponseBytes, TOADIE_PERMIT_WAIT_MILLIS)
 
-    private val permits = Semaphore(TOADIE_MAX_IN_FLIGHT)
-    private val interactivePermits = Semaphore(TOADIE_INTERACTIVE_SLOTS)
+    // One slot per kind, so the sum is TOADIE_MAX_IN_FLIGHT and a person never waits on background work (nor the reverse).
+    private val slots = mapOf(
+        ToadiePriority.INTERACTIVE to Semaphore(TOADIE_INTERACTIVE_SLOTS),
+        ToadiePriority.BACKGROUND to Semaphore(TOADIE_BACKGROUND_SLOTS),
+    )
     private val apiBase = baseUrl + CONTRACT_PATH
 
     override suspend fun preview(query: String, sampleSize: Int, priority: ToadiePriority): ToadieResult<PreviewResponse> = call(
@@ -169,24 +180,20 @@ class HttpToadieClient internal constructor(
     }
 
     /**
-     * A permit, waited for at most [permitWaitMillis]: a caller that cannot get one is [ToadieFailure.BUSY] with nothing sent, never
-     * parked for as long as the calls ahead of it take (the house pattern of `search-busy` / `export-busy`, with a short wait because
-     * two slots are shared by every signed-in user's preview and the outbox). `held` is set in the same non-suspending step that the
-     * acquire returns in, so a timeout that fires right after the grant cannot leak the permit.
+     * A slot of the caller's own kind, waited for at most [permitWaitMillis]: a caller that cannot get one is [ToadieFailure.BUSY] with
+     * nothing sent, never parked for as long as the calls ahead of it take (the house pattern of `search-busy` / `export-busy`, with a
+     * short wait because the slot is shared by every signed-in user's preview, or by every background caller). Each kind owns exactly one
+     * of the two in-flight slots ([TOADIE_INTERACTIVE_SLOTS], [TOADIE_BACKGROUND_SLOTS]), so the outbox and the report pass together
+     * hold at most one and a person always has the other. `held` is set in the same non-suspending step that the acquire returns in, so a
+     * timeout that fires right after the grant cannot leak the permit.
      */
     private suspend fun <T> withBoundedPermit(priority: ToadiePriority, block: suspend () -> ToadieResult<T>): ToadieResult<T> {
-        val interactive = priority == ToadiePriority.INTERACTIVE
-        // An interactive call holds the (single) interactive slot AND one of the two: the second slot stays for background work.
-        if (interactive && !interactivePermits.acquireWithin()) return ToadieResult.Failed(ToadieFailure.BUSY)
-        if (!permits.acquireWithin()) {
-            if (interactive) interactivePermits.release()
-            return ToadieResult.Failed(ToadieFailure.BUSY)
-        }
+        val slot = checkNotNull(slots[priority])
+        if (!slot.acquireWithin()) return ToadieResult.Failed(ToadieFailure.BUSY)
         try {
             return block()
         } finally {
-            permits.release()
-            if (interactive) interactivePermits.release()
+            slot.release()
         }
     }
 

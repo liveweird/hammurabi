@@ -79,6 +79,7 @@ services:
       NOTIFICATIONS_EMAIL_DELAY_SECONDS: "${NOTIFICATIONS_EMAIL_DELAY_SECONDS:-300}"
       NOTIFICATIONS_EMAIL_MIN_INTERVAL_SECONDS: "${NOTIFICATIONS_EMAIL_MIN_INTERVAL_SECONDS:-900}"
       NOTIFICATIONS_SWEEP_INTERVAL_SECONDS: "${NOTIFICATIONS_SWEEP_INTERVAL_SECONDS:-60}"
+      CONFORMANCE_REPORT_INTERVAL_SECONDS: "${CONFORMANCE_REPORT_INTERVAL_SECONDS:-604800}"
       # The Toadie conformance integration (toadie/, security.md "Outbound HTTP calls"): OFF unless TOADIE_ENABLED=true, then BASE_URL and
       # API_KEY are required and MAIL_APP_URL must be set. The demo runs in development mode, so an http origin works: a Toadie on the host
       # is http://host.docker.internal:<port> (that host skips the address check). The key is a secret: set it in your shell or an .env

@@ -61,13 +61,19 @@ enum class NotificationType {
      * `WITHDRAWN` or `EXPIRED`). The link stays; the successor cannot be activated until its Driver removes it.
      */
     PREDECESSOR_ENDED,
+
+    /**
+     * The weekly conformance report of an `ACTIVE` ADR the recipient drives or approves (1.5.0); a system notice, made only when
+     * something is owed. `detail` is `"<nonCompliant>,<stale>"`: the two counts of Toadie's summary (`STALE` is an overdue review).
+     */
+    CONFORMANCE_REPORT,
 }
 
 /**
  * One notice of the caller, for the bell. The row holds ids only: the actor's name and the ADR's key and name are read when the page is
  * read, so a rename shows at once and nothing stored can outlive a delete (`adr-model.md` "Notifications"). A null [actorId] is the
- * system. [detail] is the one short enum-valued string the kind needs (a role, a status, an entry kind or a date), [otherAdrId] the second
- * ADR of a successor notice.
+ * system. [detail] is the one short string the kind needs (a role, a status, an entry kind or a date; for `CONFORMANCE_REPORT` the two
+ * counts `"<nonCompliant>,<stale>"`), [otherAdrId] the second ADR of a successor notice.
  */
 @Serializable
 data class NotificationResponse(

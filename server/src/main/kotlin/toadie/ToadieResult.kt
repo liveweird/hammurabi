@@ -51,7 +51,10 @@ enum class ToadieFailure {
     /** `TOADIE_ENABLED` is false: no call was made. */
     DISABLED,
 
-    /** Both in-flight slots stayed taken for the bounded wait (2 s); nothing was sent. Transient (a proxy says 429, the outbox retries). */
+    /**
+     * The in-flight slot of the caller's own kind (one for people, one for all background work) stayed taken for the bounded wait (2 s);
+     * nothing was sent. Transient (a proxy says 429, the outbox retries).
+     */
     BUSY,
 }
 
@@ -68,9 +71,11 @@ sealed interface ToadieResult<out T> {
 
 /**
  * Who is asking, for the client's reserve, in both directions: of the 110 calls a minute each priority may use at most 80, so each is
- * guaranteed 30 whatever the other does. An [INTERACTIVE] call (a person waits: the proxies, the review gate, the enforcement PUT) also
- * holds at most one of the two slots at a time; a [BACKGROUND] call (the outbox and the resync) may use both. A burst of people can
- * therefore never starve the push of a rule, and a full-speed drain of the outbox can never starve a person.
+ * guaranteed 30 whatever the other does. The two in-flight slots are split the same way: an [INTERACTIVE] call (a person waits: the
+ * proxies, the review gate, the enforcement PUT) may hold ONE of them, and all [BACKGROUND] callers TOGETHER (the outbox sweep, the
+ * resync and the weekly conformance report pass) may hold the OTHER. A background caller that finds that slot taken is [BUSY] after the
+ * bounded wait (the outbox ends its tick without an attempt, the report pass pauses), and a person is never held up by background work.
+ * A burst of people can therefore never starve the push of a rule, and a full-speed drain of the outbox can never starve a person.
  */
 enum class ToadiePriority { INTERACTIVE, BACKGROUND }
 

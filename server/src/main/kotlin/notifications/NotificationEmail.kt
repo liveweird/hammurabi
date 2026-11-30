@@ -89,6 +89,21 @@ private val PREDECESSOR_ENDED = LocalizedText(
 )
 private val REMINDER = LocalizedText("%s expires on %s (the last day in force)", "%s wygasa %s (ostatni dzie\u0144 obowi\u0105zywania)")
 
+private val REPORT = LocalizedText("%s: %d non-compliant, %d overdue", "%s: niezgodne: %d, zaleg\u0142e: %d")
+
+/** A report whose `detail` is not two counts (a later release's, or damage): the sentence without numbers. */
+private val REPORT_PLAIN = LocalizedText("%s: its conformance needs a look", "%s: warto sprawdzi\u0107 jego zgodno\u015b\u0107")
+
+/** The two counts of a report's `detail` (`"<nonCompliant>,<stale>"`), or null for anything else. */
+private fun reportCounts(detail: String?): Pair<Int, Int>? {
+    val parts = detail?.split(',') ?: return null
+    if (parts.size != 2 || parts.any { it.isEmpty() || it.length > MAX_COUNT_DIGITS || !it.all { c -> c in '0'..'9' } }) return null
+    return parts[0].toInt() to parts[1].toInt()
+}
+
+/** A count has at most this many digits (nine fit an `Int`); a longer one is not ours. */
+private const val MAX_COUNT_DIGITS = 9
+
 /** `String.format` in the root locale: a digit is always an ASCII digit, whatever the server's default locale. */
 private fun fmt(pattern: String, vararg args: Any): String = String.format(Locale.ROOT, pattern, *args)
 
@@ -121,6 +136,9 @@ private fun entryText(entry: DigestEntry, language: String): String {
             if (detail.isNullOrEmpty()) fmt(EXPIRY_REMOVED.of(language), actor, adr)
             else fmt(EXPIRY_CHANGED.of(language), actor, adr, mailSafe(detail))
         NotificationType.EXPIRY_REMINDER -> fmt(REMINDER.of(language), adr, mailSafe(detail.orEmpty()))
+        NotificationType.CONFORMANCE_REPORT -> reportCounts(detail)
+            ?.let { (nonCompliant, overdue) -> fmt(REPORT.of(language), adr, nonCompliant, overdue) }
+            ?: fmt(REPORT_PLAIN.of(language), adr)
     }
 }
 
@@ -241,7 +259,11 @@ internal fun notificationEmail(
         for (entry in entries.take(DIGEST_MAX_ENTRIES)) {
             appendLine("- ${entryText(entry, language)}")
             if (appUrl != null) {
-                val fragment = if (entry.type == NotificationType.EXPIRY_REMINDER) "#validity" else ""
+                val fragment = when (entry.type) {
+                    NotificationType.EXPIRY_REMINDER -> "#validity"
+                    NotificationType.CONFORMANCE_REPORT -> "#applies-to"
+                    else -> ""
+                }
                 appendLine("  $appUrl/adrs/${entry.adrId}$fragment")
             }
         }

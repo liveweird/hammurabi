@@ -195,6 +195,44 @@ class NotificationRoutesTest {
     }
 
     @Test
+    fun `the conformance report is a kind of its own, on by default, and only available with the Toadie integration`() = testApplication {
+        usePostgresTestcontainer()
+        val me = adrActor("dark")
+        val path = "/api/v1/users/${me.id}/notification-preferences"
+        val dark = me.client.get(path).body<NotificationPreferencesResponse>()
+        assertEquals(false, dark.conformanceAvailable, "the integration is off")
+        val kind = dark.kinds.single { it.type == NotificationType.CONFORMANCE_REPORT }
+        assertTrue(kind.inApp && kind.email)
+        assertEquals(NotificationType.CONFORMANCE_REPORT, dark.kinds.last().type, "the newest kind is the last")
+        // The row is hidden by the client but still round-trips: a switch set while it is dark is kept.
+        assertEquals(HttpStatusCode.NoContent, me.client.putJson(path, off(NotificationType.CONFORMANCE_REPORT, email = false)).status)
+        assertEquals(false, me.client.get(path).body<NotificationPreferencesResponse>().kinds
+            .single { it.type == NotificationType.CONFORMANCE_REPORT }.email)
+    }
+
+    @Test
+    fun `the conformance report row is available when the Toadie integration is on`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val me = adrActor("lit")
+            val read = me.client.get("/api/v1/users/${me.id}/notification-preferences").body<NotificationPreferencesResponse>()
+            assertEquals(true, read.conformanceAvailable)
+            assertEquals(NotificationType.entries.size, read.kinds.size)
+        }
+    }
+
+    @Test
+    fun `the conformance report row is not available with the integration on but the report period switched off`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake, "notifications.conformanceReport.intervalSeconds" to "0")
+            val me = adrActor("noperiod")
+            val read = me.client.get("/api/v1/users/${me.id}/notification-preferences").body<NotificationPreferencesResponse>()
+            assertEquals(false, read.conformanceAvailable, "no report is ever made with a period of 0")
+            assertTrue(read.kinds.any { it.type == NotificationType.CONFORMANCE_REPORT }, "the kind is still listed and round-trips")
+        }
+    }
+
+    @Test
     fun `the spec bounds the PUT body at one entry per kind`() {
         val kinds = OpenApiSpec.parsed.components.schemas.getValue("NotificationPreferencesUpdateRequest").properties.getValue("kinds")
         assertEquals(NotificationType.entries.size, kinds.maxItems)

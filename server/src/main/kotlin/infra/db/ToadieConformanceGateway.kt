@@ -26,6 +26,7 @@ import ch.nokillswit.toadie.RecordsPage
 import ch.nokillswit.toadie.SummaryResponse
 import ch.nokillswit.toadie.ToadieClient
 import ch.nokillswit.toadie.ToadieFailure
+import ch.nokillswit.toadie.ToadiePriority
 import ch.nokillswit.toadie.ToadieResult
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.JsonObject
@@ -77,10 +78,11 @@ class ToadieConformanceGateway(
         }
 
     /** Toadie's `404` (the rule was never pushed) is an answer, not a failure: `Ok(null)`. */
-    override suspend fun summary(key: String): ConformanceAnswer<ConformanceSummary?> = when (val result = client.getSummary(key)) {
-        is ToadieResult.Ok -> bounded { result.value.toResponse(key) }
-        is ToadieResult.Failed -> if (result.failure == ToadieFailure.NOT_FOUND) ConformanceAnswer.Ok(null) else result.unavailable()
-    }
+    override suspend fun summary(key: String, background: Boolean): ConformanceAnswer<ConformanceSummary?> =
+        when (val result = client.getSummary(key, if (background) ToadiePriority.BACKGROUND else ToadiePriority.INTERACTIVE)) {
+            is ToadieResult.Ok -> bounded { result.value.toResponse(key) }
+            is ToadieResult.Failed -> if (result.failure == ToadieFailure.NOT_FOUND) ConformanceAnswer.Ok(null) else result.unavailable()
+        }
 
     override suspend fun records(
         key: String,

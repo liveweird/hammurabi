@@ -101,6 +101,10 @@
       "PREDECESSOR_ENDED": {
         "label": "Kończy się poprzednik Twojego ADR-a",
         "description": "ADR, który następca prowadzony lub zatwierdzany przez Ciebie miał zastąpić, zostaje anulowany, wycofany albo wygasa. Usuń powiązanie, zanim Twój ADR zostanie aktywowany."
+      },
+      "CONFORMANCE_REPORT": {
+        "label": "Cotygodniowy raport zgodności obowiązującej decyzji",
+        "description": "Raz w tygodniu, gdy obowiązujący ADR, który prowadzisz lub zatwierdzasz, ma rekordy niezgodne albo zaległe przeglądy. Wymaga integracji z Toadie."
       }
     }
   }

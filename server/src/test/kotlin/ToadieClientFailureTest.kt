@@ -166,8 +166,9 @@ class ToadieClientFailureTest {
         )
         try {
             val busyClient = HttpToadieClient(patient, fake.baseUrl, "test-key", 1L shl 20, 200)
-            // Background calls: the two slots; an interactive call has only the one (`ToadiePriorityTest`).
-            val results = (1..3).map { async { busyClient.getSummary("ADR-0042", ToadiePriority.BACKGROUND) } }.awaitAll()
+            // One slot per kind (`ToadiePriorityTest`): a background and an interactive call take both, the second background call is BUSY.
+            val priorities = listOf(ToadiePriority.BACKGROUND, ToadiePriority.INTERACTIVE, ToadiePriority.BACKGROUND)
+            val results = priorities.map { async { busyClient.getSummary("ADR-0042", it) } }.awaitAll()
             assertEquals(2, results.count { it is ToadieResult.Ok }, results.toString())
             assertEquals(listOf(ToadieResult.Failed(ToadieFailure.BUSY)), results.filterIsInstance<ToadieResult.Failed>())
             assertEquals(2, fake.requests.size, "the refused call never left the process")
@@ -276,7 +277,10 @@ class ToadieClientFailureTest {
     @Test
     fun `at most two calls are in flight at once`() = runBlocking {
         fake.delayMillis = 300
-        val results = (1..6).map { async { client.getSummary("ADR-0042", ToadiePriority.BACKGROUND) } }.awaitAll()
+        // Three of each kind: each kind has one slot, so the calls queue behind their own kind and two are on the wire at most.
+        val results = (1..6).map {
+            async { client.getSummary("ADR-0042", if (it % 2 == 0) ToadiePriority.BACKGROUND else ToadiePriority.INTERACTIVE) }
+        }.awaitAll()
         assertTrue(results.all { it is ToadieResult.Ok }, results.toString())
         assertEquals(6, fake.requests.size)
         assertEquals(2, fake.maxInFlight, "one client never has more than two calls on the wire")

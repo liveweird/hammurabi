@@ -1,5 +1,6 @@
 package ch.nokillswit.notifications
 
+import ch.nokillswit.adrs.AdrServiceKey
 import ch.nokillswit.audit.audit
 import ch.nokillswit.authz.caller
 import ch.nokillswit.authz.orNotFound
@@ -39,13 +40,16 @@ fun Application.configureNotificationPreferenceRoutes() {
     // Built here, not in `Database.kt`: nothing else needs the instance (the digest reads the switches through `emailDisabledKinds`).
     val preferences = NotificationPreferenceService(attributes[R2dbcDatabaseKey])
     val emailAvailable = mailer() != null
+    // Whether the integration is on is what `adrs/`'s gateway says (`notifications/` never names `toadie/`): off, or with the report
+    // period 0, no report is ever made.
+    val conformanceAvailable = attributes[AdrServiceKey].conformance.enabled && conformanceReportIntervalSeconds(environment.config) > 0
     routing {
         authenticate {
             rateLimit(RateLimitName(RateLimits.READ_STATE)) {
                 get<UserNotificationPreferencesRoute> { route ->
                     requireSelfOrAdmin(call.caller(), route.id)
                     val disabled = preferences.read(route.id).orNotFound("User")
-                    call.respond(HttpStatusCode.OK, preferencesResponse(disabled, emailAvailable))
+                    call.respond(HttpStatusCode.OK, preferencesResponse(disabled, emailAvailable, conformanceAvailable))
                 }
                 put<UserNotificationPreferencesRoute> { route ->
                     val caller = call.caller()

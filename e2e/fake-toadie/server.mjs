@@ -1,10 +1,12 @@
 // A fake Toadie for the e2e stack (`docker-compose.yaml`, profile `e2e`): the `conformance/v1` calls Hammurabi makes (scope preview, rule push,
-// rule summary, rule records), answered from the contract fixtures (`server/src/test/resources/conformance-contract/v1/`, mounted read-only,
-// never edited). Node's built-in `http` only: no dependency. The real joint journey runs against the real Toadie, later.
+// waiver push, rule summary, rule records), answered from the contract fixtures (`server/src/test/resources/conformance-contract/v1/`, mounted
+// read-only, never edited). Node's built-in `http` only: no dependency. The real joint journey runs against the real Toadie, later.
 //
 // What it is NOT: a Toadie. It reconciles nothing; the summary counts are the fixtures'. What it
-// DOES keep is the pushed rule per key (last-writer-wins on `revision`, in memory), because the panel's "Toadie holds revision N" and the
-// 404-until-pushed rule are what the specs see. The ONE place it makes data up: a MANUAL rule's records are four rows built from the
+// DOES keep is the pushed rule per key and its waiver set (each last-writer-wins on its own `revision`, in memory), because the panel's
+// "Toadie holds revision N" and the 404-until-pushed rule are what the specs see, and a waiver in force is what turns a row EXEMPT (6.5, 6.7:
+// the row of the asset, under a held ACTIVE rule, whose `until` is today or later; the row's `waiver` object is the contract's T-CR-6 one).
+// A row whose asset has an OVERRIDE in the held rule takes the override's mode. The ONE place it makes data up: a MANUAL rule's records are four rows built from the
 // `records-page-manual.json` row (a NON_COMPLIANT one with evidence, a STALE one three days overdue, an UNKNOWN one never reviewed, and the
 // fixture row verbatim), and an AUTOMATED rule's are four built from the `records-page.json` row (its NON_COMPLIANT one re-dated to now, a STALE
 // one whose result is out of date, an UNKNOWN one whose only report is an ERROR, a COMPLIANT fresh one), every date relative to now so a spec
@@ -35,6 +37,11 @@ import { fileURLToPath } from "node:url";
 
 const CONTRACT = "/integration/conformance/v1";
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_WAIVER_BODY_BYTES = 4 * 1024 * 1024; // 6.5, T-CR-7
+const MAX_WAIVERS = 1000;
+const MAX_WAIVER_ID = 2 ** 31 - 1;
+const MAX_REASON = 2000;
+const MAX_APPROVED_BY = 50;
 const MAX_QUERY_LENGTH = 2000;
 const MAX_URL_LENGTH = 2000;
 const MAX_OVERRIDES = 200;
@@ -55,6 +62,8 @@ const fixture = (name) => JSON.parse(readFileSync(`${fixtureDir.replace(/\/$/, "
 
 /** The pushed rules: rule key -> { revision, doc }. In memory; a restarted fake holds none (as a Toadie with an empty mirror). */
 const rules = new Map();
+/** The pushed waiver sets: rule key -> { revision, waivers }. Only for a key that holds a rule (a rule pushed as deleted keeps its row). */
+const waiverSets = new Map();
 
 // ---- the push validation -------------------------------------------------------------------------------------------------------------------
 
@@ -121,11 +130,7 @@ function modeError(doc, where) {
 
 function complyByError(value) {
   if (value === null) return null;
-  const match = typeof value === "string" ? DAY.exec(value) : null;
-  if (match === null) return "enforcement complyBy is not a date";
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? null : "enforcement complyBy is not a date";
+  return isRealDay(value) ? null : "enforcement complyBy is not a date";
 }
 
 const enforcementError = (enforcement) =>
@@ -189,6 +194,63 @@ const ruleError = (doc, ruleKey) =>
     () => overridesError(doc.overrides),
   );
 
+// ---- the waiver push validation (6.5, CR-C: our reading of the contract) ------------------------------------------------------------------
+
+// Control characters, the line and paragraph separators, the bidirectional embeddings, isolates and marks (U+061C, U+200E, U+200F).
+const FORBIDDEN_TEXT = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u061C\u200E\u200F]/u;
+
+/** One line, already trimmed, of `min` to `max` UTF-16 units, free of control and bidirectional characters. */
+const lineOk = (value, max) => typeof value === "string" && value.length >= 1 && value.length <= max && value === value.trim() && !FORBIDDEN_TEXT.test(value);
+
+function isRealDay(value) {
+  const match = typeof value === "string" ? DAY.exec(value) : null;
+  if (match === null) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Absolute http(s) address of at most 2000 characters with a host and no userinfo. */
+function waiverUrlError(value) {
+  const error = urlError(value);
+  if (error !== null) return error;
+  return new URL(value).hostname === "" ? "url has no host" : null;
+}
+
+/** The identity two waivers (or a waiver and a record) share: the asset's blueprint and identifier, case-insensitively. */
+const assetKey = (entity) => `${entity.blueprint}/${entity.identifier}`.toLowerCase();
+
+const waiverError = (waiver, where) =>
+  firstError(
+    () => shape(waiver, where, ["waiverId", "entity", "until", "reason", "approvedBy", "url"]),
+    () => (isInt(waiver.waiverId, 1, MAX_WAIVER_ID) ? null : `${where} waiverId is out of range`),
+    () => entityError(waiver.entity, `${where}.entity`),
+    // A waiver whose day has passed is ACCEPTED (and ignored when records are derived): a set that crosses midnight UTC in flight is never refused for it.
+    () => (isRealDay(waiver.until) ? null : `${where} until is not a date`),
+    () => (lineOk(waiver.reason, MAX_REASON) ? null : `${where} reason is invalid`),
+    () => (lineOk(waiver.approvedBy, MAX_APPROVED_BY) ? null : `${where} approvedBy is invalid`),
+    () => waiverUrlError(waiver.url),
+  );
+
+/** The 6.5 validation: an error text (a 400) or null. */
+function waiversError(body) {
+  const bad = firstError(
+    () => shape(body, "the waivers", ["revision", "waivers"]),
+    () => (isInt(body.revision, 0, Number.MAX_SAFE_INTEGER) ? null : "revision must be at least 0"),
+    () => (Array.isArray(body.waivers) && body.waivers.length <= MAX_WAIVERS ? null : "waivers must be a list of at most 1000"),
+  );
+  if (bad !== null) return bad;
+  const seen = new Set();
+  for (const [index, waiver] of body.waivers.entries()) {
+    const error = waiverError(waiver, `waivers[${index}]`);
+    if (error !== null) return error;
+    const identity = assetKey(waiver.entity);
+    if (seen.has(identity)) return `waivers[${index}] names an entity twice`;
+    seen.add(identity);
+  }
+  return null;
+}
+
 // ---- the answers ---------------------------------------------------------------------------------------------------------------------------
 
 /**
@@ -212,14 +274,14 @@ function authorized(req) {
   return timingSafeEqual(digest(header.slice("Bearer ".length)), digest(key));
 }
 
-/** The request body as text, at most MAX_BODY_BYTES; `null` after answering 413 (the connection is dropped, nothing more is read). */
-function readBody(req, res) {
+/** The request body as text, at most `limit` bytes; `null` after answering 413 (the connection is dropped, nothing more is read). */
+function readBody(req, res, limit) {
   return new Promise((resolve) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         // Close only once the 413 is out: destroying at once could cut the answer short.
         res.once("finish", () => req.destroy());
         problem(res, 413, "Payload too large");
@@ -233,10 +295,10 @@ function readBody(req, res) {
   });
 }
 
-/** The parsed JSON body, or `undefined` after answering 400 (not JSON) or 415. */
-async function jsonBody(req, res) {
+/** The parsed JSON body, or `undefined` after answering 400 (not JSON), 413 (over `limit` bytes) or 415. */
+async function jsonBody(req, res, limit = MAX_BODY_BYTES) {
   if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return void problem(res, 415, "Unsupported media type");
-  const text = await readBody(req, res);
+  const text = await readBody(req, res, limit);
   if (text === null) return undefined;
   try {
     return JSON.parse(text);
@@ -285,6 +347,23 @@ async function putRule(req, res, ruleKey) {
   if (held !== undefined && doc.revision <= held.revision) return send(res, 200, { key: ruleKey, revision: held.revision, applied: false, scopeHealth: null });
   rules.set(ruleKey, { revision: doc.revision, doc });
   return send(res, 200, { key: ruleKey, revision: doc.revision, applied: true, scopeHealth: null });
+}
+
+/**
+ * The waiver set of a rule (6.5): 400 for a bad key or body, 413 over 4 MiB, 404 when no rule was ever pushed under the key (a rule pushed as
+ * deleted keeps its row, so the closing `[]` is a 200), else last-writer-wins on the set's own `revision`: an equal or lower one changes nothing
+ * and answers with the STORED one (H-CR-3).
+ */
+async function putWaivers(req, res, ruleKey) {
+  if (!RULE_KEY.test(ruleKey)) return problem(res, 400, "The rule key is invalid");
+  const body = await jsonBody(req, res, MAX_WAIVER_BODY_BYTES);
+  if (body === undefined) return;
+  if (waiversError(body) !== null) return problem(res, 400, "The waivers are invalid");
+  if (!rules.has(ruleKey)) return problem(res, 404, "Not found");
+  const held = waiverSets.get(ruleKey);
+  if (held !== undefined && body.revision <= held.revision) return send(res, 200, { key: ruleKey, revision: held.revision, applied: false });
+  waiverSets.set(ruleKey, { revision: body.revision, waivers: body.waivers });
+  return send(res, 200, { key: ruleKey, revision: body.revision, applied: true });
 }
 
 /** A rule's read: the pushed rule, or 404 (answered here) until it is pushed. */
@@ -378,6 +457,46 @@ function automatedRows(fixtureRow) {
   ];
 }
 
+/** Worst first, as 6.7 sorts a rule's records: status severity, then identifier. */
+const SEVERITY = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "COMPLIANT"];
+
+/**
+ * The row of an asset the held rule overrides: the override's mode with the date that mode carries (a manual row a `dueOn`, an automated one a
+ * `freshUntil`), made up from the row's status the way the derived rows are (a stale one is 3 days past, a never-run one has none).
+ */
+function overridden(row, override) {
+  if (override === undefined || override.mode === row.mode) return row;
+  // A stale row is 3 days past its date, one never run (UNKNOWN) has none, any other has one ahead.
+  const days = { STALE: -3, UNKNOWN: null }[row.status];
+  if (override.mode === "MANUAL") {
+    const dueOn = days === null ? null : utcDay(days ?? 60);
+    return { ...row, mode: "MANUAL", freshUntil: null, dueOn };
+  }
+  const freshUntil = days === null ? null : Date.now() + (days ?? 5) * DAY_MILLIS;
+  return { ...row, mode: "AUTOMATED", dueOn: null, freshUntil };
+}
+
+/**
+ * The rows of a held ACTIVE rule as Toadie would show them: each takes its asset's override mode, and an asset with a waiver in force (6.5: `until`
+ * today or later, the asset matched case-insensitively) is EXEMPT carrying the T-CR-6 `waiver` object, its dates null and its mode and latest result
+ * as they were. Re-sorted worst first, Exempt just above Compliant.
+ */
+function withWaiversAndOverrides(rows, held, ruleKey) {
+  const overrides = new Map(held.doc.overrides.map((override) => [assetKey(override.entity), override]));
+  const today = utcDay(0);
+  const inForce = new Map((waiverSets.get(ruleKey)?.waivers ?? []).filter((waiver) => waiver.until >= today).map((waiver) => [assetKey(waiver.entity), waiver]));
+  return rows
+    .map((row) => {
+      const identity = assetKey(row.entity);
+      const derived = overridden(row, overrides.get(identity));
+      const waiver = inForce.get(identity);
+      if (waiver === undefined) return derived;
+      const { waiverId, until, reason, approvedBy, url } = waiver;
+      return { ...derived, status: "EXEMPT", freshUntil: null, dueOn: null, waiver: { waiverId, until, reason, approvedBy, url } };
+    })
+    .sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status) || a.entity.identifier.localeCompare(b.entity.identifier, "en"));
+}
+
 function records(res, ruleKey, params) {
   const held = heldRule(res, ruleKey);
   if (held === undefined) return;
@@ -390,8 +509,8 @@ function records(res, ruleKey, params) {
   const manual = held.doc.enforcement.mode === "MANUAL";
   const answer = fixture(manual ? "records-page-manual.json" : "records-page.json");
   // A rule no longer ACTIVE has closed its records, as its summary's zero counts say.
-  const rows = manual ? manualRows(answer.items[0]) : automatedRows(answer.items[0]);
-  const open = held.doc.status === "ACTIVE" ? rows : [];
+  const derived = manual ? manualRows(answer.items[0]) : automatedRows(answer.items[0]);
+  const open = held.doc.status === "ACTIVE" ? withWaiversAndOverrides(derived, held, ruleKey) : [];
   const team = params.get("team");
   const matching = open.filter((item) => (status === null || item.status === status) && (team === null || item.entity.team === team));
   // Real paging: `total` counts every match, `items` is the requested page of them.
@@ -405,9 +524,10 @@ async function route(req, res) {
   if (!url.pathname.startsWith(`${CONTRACT}/`)) return problem(res, 404, "Not found");
   if (!authorized(req)) return problem(res, 401, "Unauthorized");
   const path = url.pathname.slice(CONTRACT.length);
-  const rule = /^\/rules\/([^/]+)(\/summary|\/records)?$/.exec(path);
+  const rule = /^\/rules\/([^/]+)(\/summary|\/records|\/waivers)?$/.exec(path);
   if (path === "/scope/preview" && req.method === "POST") return preview(req, res);
   if (rule !== null && rule[2] === undefined && req.method === "PUT") return putRule(req, res, rule[1]);
+  if (rule !== null && rule[2] === "/waivers" && req.method === "PUT") return putWaivers(req, res, rule[1]);
   if (rule !== null && rule[2] === "/summary" && req.method === "GET") return summary(res, rule[1]);
   if (rule !== null && rule[2] === "/records" && req.method === "GET") return records(res, rule[1], url.searchParams);
   // `GET /rules/{key}` (the stored document) is not served: the app never reads it back.

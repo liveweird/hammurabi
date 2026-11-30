@@ -107,7 +107,7 @@
 
 ## Not covered here (and why)
 
-- The overrides editor (typed and picked adds, validation, the bounds) and the combined Stale legend of a mixed-mode rule: the web unit tests (`AdrOverridesEditor`, `AdrEnforcementEditor`, `AdrConformanceRecords`); the waiver and override journeys come with the P4 e2e slice.
+- The overrides editor's typed and picked adds, validation and bounds, and the legend of each mode mix: the web unit tests (`AdrOverridesEditor`, `AdrEnforcementEditor`, `AdrConformanceRecords`); the journey that adds an override and reads the combined legend, and the waiver journeys, are `adr-waivers.md`.
 - A broken scope in the report (`SCOPE_INVALID`) and the report's zero-count silence, the once-per-period rule, the retry after a failed
   read and the preference switch: the server suite (`ConformanceReportsTest`) and the web unit tests.
 - Paging past the first page of records: the web unit tests (the fake pages for real, but four rows fit one page of ten).

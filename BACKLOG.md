@@ -23,6 +23,8 @@ The `backlog` mod (`liveweird/claude-mods`) summarises the tags on the status li
 
 - [new] **Toadie on an internal CA** (`TOADIE_CA_BUNDLE`): port Flow's `CaBundle.kt` so a Toadie with an internal-CA certificate works in production without a JVM-wide truststore; until then, a truststore through `JAVA_OPTS` (`-Djavax.net.ssl.trustStore=…`).
 
+- [new] **Don't log a client's cancelled response as an ERROR.** When the browser goes away mid-response (a tab closed while `/logo-light.svg` streams), `ErrorHandling.respondInternalError` logs `Unhandled exception ... Response was cancelled` at ERROR with a stack trace; it is noise that hides real errors. Classify a cancelled or closed response channel as a debug line (seen at sync point S3, 2026-11-30).
+
 ## 1.0.0 checkup follow-ups
 
 Source: `.claude/docs/audit-status.md` (the findings table has the evidence and the proposed fix of every id).

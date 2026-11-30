@@ -1,7 +1,7 @@
 import type { MantineColor } from "@mantine/core";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ParseKeys, TFunction } from "i18next";
-import type { AdrResponse } from "../api/adrs";
+import type { AdrEnforcementMode, AdrResponse } from "../api/adrs";
 import type { components } from "../api/schema";
 import { browserTimeZone, formatDateTime } from "./formatDate";
 
@@ -94,6 +94,20 @@ export const MAX_SCOPE_QUERY_LENGTH = 2000;
 /** Whether the Applies to tab exists: the integration is on, or the ADR holds a scope that a switched-off deployment must let its editors remove. */
 export function hasAppliesToTab(adr: AdrResponse): boolean {
   return adr.conformanceEnabled || adr.scopeQuery !== null;
+}
+
+/** The modes an ADR's rule uses: its own enforcement mode plus the mode of every per-asset override, each once (what its Stale count means). */
+export function enforcementModes(adr: Pick<AdrResponse, "enforcement" | "overrides">): AdrEnforcementMode[] {
+  return [...new Set<AdrEnforcementMode>([...(adr.enforcement ? [adr.enforcement.mode] : []), ...adr.overrides.map((o) => o.mode)])];
+}
+
+/** The one-line legend that says what Stale means for these modes (a manual review overdue, an old automated result, or either), null for none. */
+export function staleLegendKey(modes: readonly AdrEnforcementMode[]): ParseKeys | null {
+  const manual = modes.includes("MANUAL");
+  const automated = modes.includes("AUTOMATED");
+  if (manual && automated) return "conformance.panel.staleLegendBoth";
+  if (manual) return "conformance.panel.staleLegendManual";
+  return automated ? "conformance.panel.staleLegendAutomated" : null;
 }
 
 /** The largest epoch-millisecond value a JavaScript `Date` holds; `Intl.DateTimeFormat` throws a RangeError beyond it. */

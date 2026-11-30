@@ -311,6 +311,17 @@ describe("AdrStatusControl", () => {
       expect(open).toHaveBeenCalledTimes(1);
     });
 
+    test("the notice counts the per-asset overrides, and says nothing of them when there are none", () => {
+      stubFetch(() => null);
+      const override = (identifier: string) => ({ entity: { blueprint: "service", identifier }, mode: "AUTOMATED" as const, automated: { checkId: "tls", freshnessDays: 7 } });
+      const { unmount } = renderWithProviders(<AdrStatusControl adr={adrFixture(REVIEW)} onOpenAppliesTo={() => undefined} />);
+      expect(screen.queryByText("Per-asset overrides:")).not.toBeInTheDocument();
+      unmount();
+      renderWithProviders(<AdrStatusControl adr={adrFixture({ ...REVIEW, overrides: [override("a"), override("b"), override("c")] })} onOpenAppliesTo={() => undefined} />);
+      const line = screen.getByText("Per-asset overrides:").closest("p") as HTMLElement;
+      expect(line).toHaveTextContent("Per-asset overrides: 3");
+    });
+
     test("the whole scope is in the notice, in a scrollable labelled block: a broad clause behind 300 blanks is not hidden; a missing enforcement is said", () => {
       stubFetch(() => null);
       const scope = `FROM service WHERE tier = 'gold'${" ".repeat(300)}OR tier = 'bronze' OR owner IS NOT NULL`;

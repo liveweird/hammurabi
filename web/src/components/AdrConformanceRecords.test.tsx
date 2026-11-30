@@ -32,7 +32,7 @@ function deferred() {
   return { promise, release };
 }
 
-const panel = (mode: "MANUAL" | "AUTOMATED" | null = "MANUAL") => <AdrConformancePanel adrId={1} status="ACTIVE" hasScope mode={mode} />;
+const panel = () => <AdrConformancePanel adrId={1} status="ACTIVE" hasScope modes={["MANUAL"]} />;
 const recordsTable = () => screen.findByRole("table", { name: "Assets in scope with their review" });
 /** A control that rests but keeps the keyboard: `aria-disabled`, never the native `disabled`. */
 const expectInert = (control: HTMLElement) => {
@@ -146,21 +146,6 @@ describe("AdrConformanceRecords (under the summary)", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByText("javascript:alert(1)")).not.toBeInTheDocument();
     expect(screen.queryByText(/SECRET-WAIVER/)).not.toBeInTheDocument();
-  });
-
-  test("the legend that reads Stale is there for a manual rule (an overdue review) and an automated one (an old result), not for an unknown mode", async () => {
-    serve((url) => (isRecordsRequest(url) ? recordsAnswer([]) : summaryAnswer()));
-    const { unmount } = renderWithProviders(panel("MANUAL"));
-    expect(await screen.findByText("Stale: the review is overdue")).toBeInTheDocument();
-    unmount();
-    const automated = renderWithProviders(panel("AUTOMATED"));
-    expect(await screen.findByText("Stale: the newest result is older than the freshness window")).toBeInTheDocument();
-    expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
-    automated.unmount();
-    renderWithProviders(panel(null));
-    await screen.findByRole("table", { name: "Assets by conformance status" });
-    expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
-    expect(screen.queryByText("Stale: the newest result is older than the freshness window")).not.toBeInTheDocument();
   });
 
   test("the status filter asks for one status from page 1, and clearing it asks for all again", async () => {

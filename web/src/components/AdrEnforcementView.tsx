@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Code, Stack, Table, Text } from "@mantine/core";
 import type { AdrEnforcement, AdrOverride, AdrResponse } from "../api/adrs";
+import { entityKey } from "../utils/enforcementForm";
 import classes from "../theme.module.css";
 import ScrollRegion from "./ScrollRegion";
 
@@ -43,24 +44,57 @@ function ModeRows({ enforcement }: { enforcement: AdrEnforcement }) {
   );
 }
 
+/** One override's parameters, as small labelled lines: the check name and freshness, or the cadence and the PLAIN-text instructions. */
+function OverrideParameters({ override }: { override: AdrOverride }) {
+  const { t } = useTranslation();
+  const line = (label: string, value: ReactNode) => (
+    <Text size="xs" component="div" className={classes.breakWord}>
+      <Text span size="xs" c="dimmed">
+        {label}:
+      </Text>{" "}
+      {value}
+    </Text>
+  );
+  // The server stores exactly the body of the mode (the other is null); a document that has neither shows no parameters.
+  if (override.automated) {
+    return (
+      <>
+        {line(t("conformance.view.checkId"), override.automated.checkId)}
+        {line(t("conformance.view.freshnessDays"), override.automated.freshnessDays)}
+      </>
+    );
+  }
+  if (!override.manual) return null;
+  return (
+    <>
+      {line(t("conformance.view.cadenceDays"), override.manual.cadenceDays)}
+      {line(t("conformance.view.instructions"), <span className={classes.preWrap}>{override.manual.instructions}</span>)}
+    </>
+  );
+}
+
 function OverridesTable({ overrides }: { overrides: AdrOverride[] }) {
   const { t } = useTranslation();
   return (
-    <ScrollRegion label={t("conformance.view.overridesAria")} minWidth={420}>
+    <ScrollRegion label={t("conformance.view.overridesAria")} minWidth={620}>
       <Table aria-label={t("conformance.view.overridesAria")}>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t("conformance.view.blueprint")}</Table.Th>
             <Table.Th>{t("conformance.view.identifier")}</Table.Th>
             <Table.Th>{t("conformance.view.overrideMode")}</Table.Th>
+            <Table.Th>{t("conformance.view.overrideParameters")}</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {overrides.map((override) => (
-            <Table.Tr key={`${override.entity.blueprint}/${override.entity.identifier}`}>
+            <Table.Tr key={entityKey(override.entity)} className={classes.topAligned}>
               <Table.Td className={classes.breakWord}>{override.entity.blueprint}</Table.Td>
               <Table.Td className={classes.breakWord}>{override.entity.identifier}</Table.Td>
               <Table.Td>{t(`conformance.mode.${override.mode}`)}</Table.Td>
+              <Table.Td>
+                <OverrideParameters override={override} />
+              </Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

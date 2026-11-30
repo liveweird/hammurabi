@@ -5,6 +5,7 @@ import { IconPencil, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrEnforcement, type AdrResponse } from "../api/adrs";
 import { ADR_APPLIES_TO_ID } from "../utils/adrLinks";
+import { enforcementModes } from "../utils/conformance";
 import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
 import { showSuccessToast } from "../utils/toast";
 import classes from "../theme.module.css";
@@ -84,7 +85,7 @@ export default function AdrAppliesTo({ adr }: { adr: AdrResponse }) {
             </Button>
           )}
           {!enabled && adr.canEditEnforcement && <RemoveScope adr={adr} />}
-          {enabled && <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} mode={adr.enforcement?.mode ?? null} />}
+          {enabled && <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} modes={enforcementModes(adr)} />}
         </>
       )}
     </Stack>

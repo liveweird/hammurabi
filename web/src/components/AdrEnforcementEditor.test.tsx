@@ -17,6 +17,9 @@ function serve(save: () => Response = noContent) {
   return stubFetch((r) => (r.method === "PUT" ? save() : jsonResponse(200, CLEAN_PREVIEW)));
 }
 
+const MANUAL_OVERRIDE = { entity: { blueprint: "service", identifier: "legacy" }, mode: "MANUAL" as const, manual: { cadenceDays: 30, instructions: "Look" } };
+const AUTOMATED_OVERRIDE = { entity: { blueprint: "service", identifier: "modern" }, mode: "AUTOMATED" as const, automated: { checkId: "tls", freshnessDays: 7 } };
+
 const problemBody = (status: number, type = "about:blank", detail = "d") => jsonResponse(status, { type, title: "x", status, detail });
 
 describe("AdrEnforcementEditor", () => {
@@ -65,17 +68,111 @@ describe("AdrEnforcementEditor", () => {
     });
   });
 
-  test("a refetch that advances the revision while the form is open does not turn the save into a lost update; the overrides are echoed untouched", async () => {
-    const override = { entity: { blueprint: "service", identifier: "legacy" }, mode: "MANUAL" as const, manual: { cadenceDays: 30, instructions: "Look" } };
+  test("a refetch that advances the revision while the form is open does not turn the save into a lost update; the overrides it opened on are what is sent", async () => {
     const stub = serve();
     const user = userEvent.setup();
-    const { rerender } = renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ revision: 6, overrides: [override] })} onClose={() => undefined} />);
-    expect(screen.getByText("1 per-asset override stays as it is; this form does not edit it.")).toBeInTheDocument();
+    const { rerender } = renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ revision: 6, overrides: [MANUAL_OVERRIDE] })} onClose={() => undefined} />);
+    expect(screen.getByRole("group", { name: "legacy (service)" })).toBeInTheDocument();
     rerender(<AdrEnforcementEditor adr={adrFixture({ revision: 9, overrides: [] })} onClose={() => undefined} />);
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(stub.find("PUT", PUT)).toBeDefined());
     expect(stub.find("PUT", PUT)?.headers.get("X-Expected-Revision")).toBe("6");
-    expect((stub.find("PUT", PUT)?.body as { overrides: unknown }).overrides).toEqual([override]);
+    expect((stub.find("PUT", PUT)?.body as { overrides: unknown }).overrides).toEqual([MANUAL_OVERRIDE]);
+  });
+
+  test("overrides are edited with the rest: one is added by name, one is changed, one is removed, and the PUT carries them", async () => {
+    const stub = serve();
+    const user = userEvent.setup();
+    renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ overrides: [MANUAL_OVERRIDE, AUTOMATED_OVERRIDE] })} onClose={() => undefined} />);
+    expect(screen.getByText(/^2 of 200 overrides/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove modern (service)" }));
+    const legacy = screen.getByRole("group", { name: "legacy (service)" });
+    await user.clear(within(legacy).getByRole("textbox", { name: /A person checks every/ }));
+    await user.type(within(legacy).getByRole("textbox", { name: /A person checks every/ }), "90");
+    await user.type(screen.getByRole("textbox", { name: "Blueprint" }), "service");
+    await user.type(screen.getByRole("textbox", { name: "Identifier" }), "batch");
+    await user.click(screen.getByRole("button", { name: "Add override" }));
+    const batch = screen.getByRole("group", { name: "batch (service)" });
+    await user.type(within(batch).getByRole("textbox", { name: /A person checks every/ }), "30");
+    await user.type(within(batch).getByRole("textbox", { name: /What the person checks/ }), "Open the dashboard");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(stub.find("PUT", PUT)).toBeDefined());
+    expect((stub.find("PUT", PUT)?.body as { overrides: unknown }).overrides).toEqual([
+      { ...MANUAL_OVERRIDE, manual: { cadenceDays: 90, instructions: "Look" } },
+      { entity: { blueprint: "service", identifier: "batch" }, mode: "MANUAL", manual: { cadenceDays: 30, instructions: "Open the dashboard" } },
+    ]);
+  });
+
+  test("an override that is not complete holds the save back and says so on the list and on the row; Enter in its fields never saves", async () => {
+    const stub = serve();
+    const user = userEvent.setup();
+    renderWithProviders(<AdrEnforcementEditor adr={adrFixture()} onClose={() => undefined} />);
+    await user.type(screen.getByRole("textbox", { name: "Blueprint" }), "service");
+    await user.type(screen.getByRole("textbox", { name: "Identifier" }), "batch{Enter}");
+    expect(screen.getByRole("group", { name: "batch (service)" })).toBeInTheDocument();
+    expect(screen.queryByText("Fix the overrides marked below before saving.")).not.toBeInTheDocument();
+    expect(stub.find("PUT", PUT)).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Fix the overrides marked below before saving.")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "batch (service)" })).getByText("Enter a whole number of days from 7 to 730.")).toBeInTheDocument();
+    expect(stub.find("PUT", PUT)).toBeUndefined();
+  });
+
+  describe("the scope preview's sample", () => {
+    const PREVIEW = {
+      ...CLEAN_PREVIEW,
+      total: 3,
+      sample: [
+        { id: 1, blueprint: "service", identifier: "payments-api", title: "Payments API", team: null },
+        { id: 2, blueprint: "has space", identifier: "x", title: null, team: null },
+        { id: 3, blueprint: "service", identifier: "..", title: null, team: null },
+      ],
+    };
+    test("a row of the sample becomes an override; one already listed (in any case) and names Toadie's grammar refuses are said, not added", async () => {
+      stubFetch(() => jsonResponse(200, PREVIEW));
+      const user = userEvent.setup();
+      const listed = { ...AUTOMATED_OVERRIDE, entity: { blueprint: "Service", identifier: "Payments-API" } };
+      renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ overrides: [listed] })} onClose={() => undefined} />);
+      await user.type(screen.getByRole("textbox", { name: "Scope query" }), "FROM service");
+      await screen.findByRole("table", { name: "Sample of the matches" });
+      // The sample's payments-api is listed already, as Service/Payments-API.
+      await user.click(screen.getByRole("button", { name: "Add override payments-api service" }));
+      expect(screen.getByText("This asset already has an override.")).toBeInTheDocument();
+      expect(screen.queryAllByRole("group", { name: /\(service\)$/ })).toHaveLength(0);
+      await user.click(screen.getByRole("button", { name: "Add override x has space" }));
+      expect(screen.getByText(/The blueprint is 1 to 100 ASCII letters/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add override .. service" }));
+      expect(screen.getByText(/The identifier is 1 to 200 letters/)).toBeInTheDocument();
+      expect(screen.getAllByRole("group")).toHaveLength(1);
+    });
+
+    test("a row that fits is added, and the refusal that was showing goes", async () => {
+      const stub = stubFetch((r) => (r.method === "PUT" ? noContent() : jsonResponse(200, PREVIEW)));
+      const user = userEvent.setup();
+      renderWithProviders(<AdrEnforcementEditor adr={adrFixture()} onClose={() => undefined} />);
+      await user.type(screen.getByRole("textbox", { name: "Scope query" }), "FROM service");
+      await screen.findByRole("table", { name: "Sample of the matches" });
+      await user.click(screen.getByRole("button", { name: "Add override x has space" }));
+      expect(screen.getByText(/The blueprint is 1 to 100 ASCII letters/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add override payments-api service" }));
+      expect(screen.queryByText(/The blueprint is 1 to 100 ASCII letters/)).not.toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "payments-api (service)" })).toBeInTheDocument();
+      expect(stub.find("PUT", PUT)).toBeUndefined();
+    });
+
+    test("typing an override clears a refusal of the sample too", async () => {
+      stubFetch(() => jsonResponse(200, PREVIEW));
+      const user = userEvent.setup();
+      renderWithProviders(<AdrEnforcementEditor adr={adrFixture()} onClose={() => undefined} />);
+      await user.type(screen.getByRole("textbox", { name: "Scope query" }), "FROM service");
+      await screen.findByRole("table", { name: "Sample of the matches" });
+      await user.click(screen.getByRole("button", { name: "Add override x has space" }));
+      expect(screen.getByText(/The blueprint is 1 to 100 ASCII letters/)).toBeInTheDocument();
+      await user.type(screen.getByRole("textbox", { name: "Blueprint" }), "service");
+      await user.type(screen.getByRole("textbox", { name: "Identifier" }), "typed");
+      await user.click(screen.getByRole("button", { name: "Add override" }));
+      expect(screen.queryByText(/The blueprint is 1 to 100 ASCII letters/)).not.toBeInTheDocument();
+    });
   });
 
   test("refuses what the server would refuse and says so beside the field: no PUT", async () => {
@@ -200,13 +297,20 @@ describe("AdrEnforcementEditor", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("the kept overrides are counted in the viewer's plural form", () => {
-    const override = (identifier: string) => ({ entity: { blueprint: "service", identifier }, mode: "MANUAL" as const, manual: { cadenceDays: 30, instructions: "Look" } });
-    serve();
-    const { unmount } = renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ overrides: [override("a"), override("b")] })} onClose={() => undefined} />);
-    expect(screen.getByText("2 per-asset overrides stay as they are; this form does not edit them.")).toBeInTheDocument();
-    unmount();
-    renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ overrides: [override("a")] })} onClose={() => undefined} />);
-    expect(screen.getByText("1 per-asset override stays as it is; this form does not edit it.")).toBeInTheDocument();
+  test("while the save runs the overrides cannot be changed, and the preview's pick is off", async () => {
+    const preview = { ...CLEAN_PREVIEW, total: 1, sample: [{ id: 1, blueprint: "service", identifier: "p", title: null, team: null }] };
+    // The PUT never answers: the form stays in its saving state.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => (init?.method === "PUT" ? new Promise<Response>(() => undefined) : Promise.resolve(jsonResponse(200, preview)))),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AdrEnforcementEditor adr={adrFixture({ overrides: [MANUAL_OVERRIDE] })} onClose={() => undefined} />);
+    await user.type(screen.getByRole("textbox", { name: "Scope query" }), "FROM s");
+    await screen.findByRole("table", { name: "Sample of the matches" });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove legacy (service)" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Add override" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add override p" })).not.toBeInTheDocument();
   });
 });

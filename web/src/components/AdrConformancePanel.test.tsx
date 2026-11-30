@@ -22,6 +22,26 @@ describe("AdrConformancePanel", () => {
     localStorage.clear();
   });
 
+  test.each([
+    ["only a manual mode", ["MANUAL"] as const, "Stale: the review is overdue"],
+    ["only an automated mode", ["AUTOMATED"] as const, "Stale: the newest result is older than the freshness window"],
+    ["both modes", ["AUTOMATED", "MANUAL"] as const, "Stale: an automated check's newest result is older than its freshness window, or a manual review is overdue"],
+    ["no mode", [] as const, null],
+  ])("the Stale legend for %s", async (_name, modes, sentence) => {
+    stubConformance(() => answer());
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope modes={modes} />);
+    await screen.findByRole("table", { name: "Assets by conformance status" });
+    const legends = screen.queryAllByText(/^Stale: /).map((node) => node.textContent);
+    expect(legends).toEqual(sentence === null ? [] : [sentence]);
+  });
+
+  test("the legend defaults to none", async () => {
+    stubConformance(() => answer());
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    await screen.findByRole("table", { name: "Assets by conformance status" });
+    expect(screen.queryByText(/^Stale: /)).not.toBeInTheDocument();
+  });
+
   test("fetches nothing and draws nothing for an ADR without a scope", async () => {
     const stub = stubConformance(() => answer());
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope={false} />);
@@ -222,7 +242,7 @@ describe("AdrConformancePanel", () => {
           ])
         : answer(),
     );
-    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope mode="AUTOMATED" />);
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope modes={["AUTOMATED"]} />);
     const table = await screen.findByRole("table", { name: "Assets in scope with their review" });
     const rowOf = (text: string) => within(table).getByText(text).closest("tr") as HTMLElement;
     expect(rowOf("old")).toHaveTextContent("Passedby ci-archunit, 2026-11-20 09:15Result out of date since 2026-11-27 09:15");

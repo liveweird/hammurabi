@@ -36,6 +36,9 @@ describe("AdrAppliesTo", () => {
     const overrides = screen.getByRole("table", { name: "Per-asset overrides" });
     expect(within(overrides).getByText("legacy-billing")).toBeInTheDocument();
     expect(within(overrides).getByText("Manual check")).toBeInTheDocument();
+    // Its parameters too, the instructions as plain text.
+    expect(within(overrides).getByText("30")).toBeInTheDocument();
+    expect(within(overrides).getByText("Look")).toBeInTheDocument();
     // Read-only for someone the server does not allow.
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Assets by conformance status" })).toBeInTheDocument();
@@ -58,15 +61,29 @@ describe("AdrAppliesTo", () => {
     expect(screen.getByText("No date")).toBeInTheDocument();
   });
 
-  test("the panel gets the ADR's mode: only a manual check explains that Stale means an overdue review", async () => {
+  test("the panel gets the modes of the rule and its overrides: one mode keeps its sentence, both get the combined one", async () => {
     stubFetch((r) => (isRecordsRequest(r.url) ? recordsAnswer([]) : jsonResponse(200, SUMMARY)));
+    const MANUAL_ONLY = "Stale: the review is overdue";
+    const BOTH = "Stale: an automated check's newest result is older than its freshness window, or a manual review is overdue";
     const manual = adrFixture({ status: "ACTIVE", conformanceEnabled: true, scopeQuery: "FROM s", enforcement: { mode: "MANUAL", manual: { cadenceDays: 90, instructions: "Look" }, complyBy: null } });
-    const { unmount } = renderWithProviders(<AdrAppliesTo adr={manual} />);
-    expect(await screen.findByText("Stale: the review is overdue")).toBeInTheDocument();
-    unmount();
-    renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canEditEnforcement: false, ...ENFORCED })} />);
-    expect(await screen.findByRole("table", { name: "Assets by conformance status" })).toBeInTheDocument();
-    expect(screen.queryByText("Stale: the review is overdue")).not.toBeInTheDocument();
+    const first = renderWithProviders(<AdrAppliesTo adr={manual} />);
+    expect(await screen.findByText(MANUAL_ONLY)).toBeInTheDocument();
+    first.unmount();
+    // An automated rule with a manual override: both modes are in use.
+    const second = renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canEditEnforcement: false, ...ENFORCED })} />);
+    expect(await screen.findByText(BOTH)).toBeInTheDocument();
+    expect(screen.queryByText(MANUAL_ONLY)).not.toBeInTheDocument();
+    second.unmount();
+    // A manual rule whose only override is automated: the same.
+    const flipped = adrFixture({
+      status: "ACTIVE",
+      conformanceEnabled: true,
+      scopeQuery: "FROM s",
+      enforcement: manual.enforcement,
+      overrides: [{ entity: { blueprint: "service", identifier: "modern" }, mode: "AUTOMATED", automated: { checkId: "tls", freshnessDays: 7 } }],
+    });
+    renderWithProviders(<AdrAppliesTo adr={flipped} />);
+    expect(await screen.findByText(BOTH)).toBeInTheDocument();
   });
 
   test("an ADR with no scope says it is ordinary and fetches nothing; Edit opens the form for whoever the server allows", async () => {

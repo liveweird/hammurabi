@@ -32,7 +32,16 @@ function announcement(data: { diagnostics: unknown[]; total: number; undetermine
  * for the stored scope when the form opens: the preview starts after the first edit (or a revert of it), or when the user presses
  * "Check scope" (`baseline` is the query the form opened with).
  */
-export default function AdrScopePreview({ query, baseline }: { query: string; baseline: string }) {
+export default function AdrScopePreview({
+  query,
+  baseline,
+  onPickSample,
+}: {
+  query: string;
+  baseline: string;
+  /** When given, each sample row offers "Add override" and calls this with the asset's blueprint and identifier. */
+  onPickSample?: (entity: { blueprint: string; identifier: string }) => void;
+}) {
   const { t } = useTranslation();
   const typed = query.trim();
   // Sticky: once the user edited the query (or asked), the preview follows it, also back to the stored text.
@@ -81,7 +90,7 @@ export default function AdrScopePreview({ query, baseline }: { query: string; ba
     body = (
       // Keyed by the query: a boundary that caught one bad answer starts afresh with the next query instead of staying failed.
       <ErrorBoundary key={settled} fallback={<FormErrorAlert>{t("conformance.preview.crashed")}</FormErrorAlert>}>
-        <AdrScopePreviewResult preview={preview.data} />
+        <AdrScopePreviewResult preview={preview.data} onPick={onPickSample} />
       </ErrorBoundary>
     );
   } else body = <LoadingBlock />;

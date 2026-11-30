@@ -41,7 +41,8 @@
     "overridesAria": "Wyjątki dla pojedynczych zasobów",
     "blueprint": "Szablon",
     "identifier": "Identyfikator",
-    "overrideMode": "Kontrola"
+    "overrideMode": "Kontrola",
+    "overrideParameters": "Parametry"
   },
   "enforcement": {
     "scopeLabel": "Zapytanie zakresu",
@@ -58,16 +59,35 @@
     "cadenceDays": "Osoba sprawdza co (dni)",
     "cadenceInvalid": "Wpisz liczbę całkowitą dni od 7 do 730.",
     "instructions": "Co sprawdza osoba",
-    "instructionsHint": "Zwykły tekst, najwyżej 4000 znaków.",
-    "instructionsInvalid": "Napisz instrukcję (niepustą, najwyżej 4000 znaków).",
+    "instructionsHint": "Zwykły tekst, najwyżej {{instructions, number}} znaków.",
+    "instructionsInvalid": "Napisz instrukcję (niepustą, najwyżej {{instructions, number}} znaków).",
     "complyBy": "Zgodność do",
     "complyByHint": "Do tego dnia niezgodny rekord jest traktowany jako będący we wdrażaniu. Opcjonalne.",
     "complyByInvalid": "Wpisz prawdziwą datę.",
-    "overridesKept_one": "{{count}} wyjątek dla pojedynczego zasobu pozostaje bez zmian; ten formularz go nie edytuje.",
-    "overridesKept_few": "{{count}} wyjątki dla pojedynczych zasobów pozostają bez zmian; ten formularz ich nie edytuje.",
-    "overridesKept_many": "{{count}} wyjątków dla pojedynczych zasobów pozostaje bez zmian; ten formularz ich nie edytuje.",
-    "overridesKept_other": "{{count}} wyjątku dla pojedynczych zasobów pozostaje bez zmian; ten formularz ich nie edytuje.",
     "save": "Zapisz"
+  },
+  "overrides": {
+    "title": "Wyjątki dla pojedynczych zasobów",
+    "intro": "Wyjątek zmienia sposób sprawdzania jednego zasobu, na przykład starszej usługi przeglądanej ręcznie przy regule automatycznej. Dodaj zasób po nazwie albo z próbki w podglądzie zakresu.",
+    "count": "Wyjątków: {{used}} z {{max}}",
+    "instructionsTotal": "instrukcje razem {{current, number}} / {{max, number}}",
+    "none": "Brak wyjątków dla pojedynczych zasobów.",
+    "blueprint": "Szablon",
+    "blueprintHint": "Do 100 znaków ASCII: litery, cyfry lub @ _ . : / = -",
+    "identifier": "Identyfikator",
+    "identifierHint": "Do 200 znaków: litery, cyfry lub @ _ . + : \\ / = ' -",
+    "add": "Dodaj wyjątek",
+    "pick": "Dodaj wyjątek",
+    "pickHead": "Wyjątek",
+    "remove": "Usuń",
+    "modeLabel": "Sposób sprawdzania:",
+    "blueprintInvalid": "Szablon to od 1 do 100 znaków ASCII: liter, cyfr lub @ _ . : / = -",
+    "identifierInvalid": "Identyfikator to od 1 do 200 znaków: liter, cyfr lub @ _ . + : \\ / = ' -; nie może to być samo . ani ..",
+    "alreadyListed": "Ten zasób ma już wyjątek.",
+    "tooMany": "ADR może mieć najwyżej {{overrides, number}} wyjątków.",
+    "duplicate": "Zasób może mieć tylko jeden wyjątek.",
+    "instructionsTooLong": "Instrukcje wszystkich wyjątków razem mają najwyżej {{overrideInstructionsTotal, number}} znaków.",
+    "rowInvalid": "Popraw zaznaczone niżej wyjątki przed zapisem."
   },
   "amend": {
     "title": "Poprawka obowiązującej decyzji",
@@ -142,7 +162,8 @@
     "refresh": "Odśwież",
     "other": "Inne statusy",
     "staleLegendManual": "Nieaktualny: przegląd jest spóźniony",
-    "staleLegendAutomated": "Nieaktualny: najnowszy wynik jest starszy niż okno aktualności"
+    "staleLegendAutomated": "Nieaktualny: najnowszy wynik jest starszy niż okno aktualności",
+    "staleLegendBoth": "Nieaktualny: najnowszy wynik kontroli automatycznej jest starszy niż jej okno aktualności albo przegląd ręczny jest spóźniony"
   },
   "records": {
     "title": "Zasoby i ich przeglądy",
@@ -211,6 +232,7 @@
     "body": "Aktywacja zamienia go w regułę egzekwowaną przez Toadie. Przeczytaj zakres i sposób sprawdzania, zanim zatwierdzisz.",
     "scope": "Zapytanie zakresu:",
     "mode": "Sposób sprawdzania:",
+    "overrides": "Wyjątki dla pojedynczych zasobów:",
     "open": "Otwórz Zakres stosowania",
     "missing": "Nie ustawiono jeszcze egzekwowania.",
     "scopeAria": "Zapytanie zakresu (przewijane)"

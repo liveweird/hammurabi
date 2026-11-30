@@ -7,6 +7,7 @@ import {
   clampText,
   daysUntilDue,
   diagnosticLabel,
+  enforcementModes,
   formatCount,
   hasAppliesToTab,
   healthView,
@@ -15,6 +16,7 @@ import {
   resultFresh,
   reviewDue,
   safeToadieTime,
+  staleLegendKey,
   statusView,
   teamFilterOptions,
   teamStatusParts,
@@ -93,6 +95,29 @@ describe("hasAppliesToTab", () => {
     expect(hasAppliesToTab(adrFixture({ conformanceEnabled: true }))).toBe(true);
     expect(hasAppliesToTab(adrFixture({ conformanceEnabled: false, scopeQuery: "x" }))).toBe(true);
     expect(hasAppliesToTab(adrFixture({ conformanceEnabled: false, scopeQuery: null }))).toBe(false);
+  });
+});
+
+describe("the stale legend follows the modes the rule uses", () => {
+  const manual = { entity: { blueprint: "service", identifier: "a" }, mode: "MANUAL" as const, manual: { cadenceDays: 30, instructions: "Look" } };
+  const automated = { entity: { blueprint: "service", identifier: "b" }, mode: "AUTOMATED" as const, automated: { checkId: "tls", freshnessDays: 7 } };
+  const AUTOMATED_RULE = { mode: "AUTOMATED" as const, automated: { checkId: "tls", freshnessDays: 7 }, complyBy: null };
+  const MANUAL_RULE = { mode: "MANUAL" as const, manual: { cadenceDays: 30, instructions: "Look" }, complyBy: null };
+
+  test("the rule's mode and every override's, each once", () => {
+    expect(enforcementModes({ enforcement: null, overrides: [] })).toEqual([]);
+    expect(enforcementModes({ enforcement: AUTOMATED_RULE, overrides: [] })).toEqual(["AUTOMATED"]);
+    expect(enforcementModes({ enforcement: AUTOMATED_RULE, overrides: [manual, manual, automated] })).toEqual(["AUTOMATED", "MANUAL"]);
+    expect(enforcementModes({ enforcement: null, overrides: [manual] })).toEqual(["MANUAL"]);
+    expect(enforcementModes({ enforcement: MANUAL_RULE, overrides: [manual] })).toEqual(["MANUAL"]);
+  });
+
+  test("one mode keeps its own sentence, both get the combined one, none gets nothing", () => {
+    expect(staleLegendKey(["MANUAL"])).toBe("conformance.panel.staleLegendManual");
+    expect(staleLegendKey(["AUTOMATED"])).toBe("conformance.panel.staleLegendAutomated");
+    expect(staleLegendKey(["AUTOMATED", "MANUAL"])).toBe("conformance.panel.staleLegendBoth");
+    expect(staleLegendKey(["MANUAL", "AUTOMATED"])).toBe("conformance.panel.staleLegendBoth");
+    expect(staleLegendKey([])).toBeNull();
   });
 });
 

@@ -222,6 +222,59 @@ describe("AdrScopePreview", () => {
     expect(screen.queryByText("The preview could not be drawn.")).not.toBeInTheDocument();
   });
 
+  test("without a pick action the sample has no Add override column", async () => {
+    stubFetch(() => jsonResponse(200, PREVIEW));
+    renderWithProviders(<AdrScopePreview query="FROM service" baseline="" />);
+    await screen.findByText("150");
+    expect(screen.queryByRole("button", { name: /Add override/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Override" })).not.toBeInTheDocument();
+  });
+
+  test("with a pick action each sample row offers Add override, named by its own words, the row's identifier and its blueprint, handing over the names as Toadie sent them", async () => {
+    const long = "i".repeat(300);
+    stubFetch(() =>
+      jsonResponse(200, {
+        ...PREVIEW,
+        sample: [
+          { id: 311, blueprint: "service", identifier: "payments-api", title: "Payments API", team: "payments" },
+          { id: 312, blueprint: "service", identifier: long, title: null, team: null },
+        ],
+      }),
+    );
+    const pick = vi.fn();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<AdrScopePreview query="FROM service" baseline="" onPickSample={pick} />);
+    await screen.findByText("150");
+    expect(screen.getByRole("columnheader", { name: "Override" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add override payments-api service" }));
+    expect(pick).toHaveBeenLastCalledWith({ blueprint: "service", identifier: "payments-api" });
+    // The cell shows the clamped text; the pick carries the whole name for the grammar to judge.
+    const buttons = screen.getAllByRole("button", { name: /^Add override/ });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1] as HTMLElement);
+    expect(pick).toHaveBeenLastCalledWith({ blueprint: "service", identifier: long });
+  });
+
+  test("two sample rows with the same identifier and different blueprints get different Add override names", async () => {
+    stubFetch(() =>
+      jsonResponse(200, {
+        ...PREVIEW,
+        sample: [
+          { id: 1, blueprint: "service", identifier: "api", title: null, team: null },
+          { id: 2, blueprint: "library", identifier: "api", title: null, team: null },
+        ],
+      }),
+    );
+    const pick = vi.fn();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<AdrScopePreview query="FROM service" baseline="" onPickSample={pick} />);
+    await screen.findByText("150");
+    await user.click(screen.getByRole("button", { name: "Add override api library" }));
+    expect(pick).toHaveBeenLastCalledWith({ blueprint: "library", identifier: "api" });
+    await user.click(screen.getByRole("button", { name: "Add override api service" }));
+    expect(pick).toHaveBeenLastCalledWith({ blueprint: "service", identifier: "api" });
+  });
+
   test("only a short status is announced to screen readers, not the whole preview", async () => {
     stubFetch(() => jsonResponse(200, PREVIEW));
     renderWithProviders(<AdrScopePreview query="FROM a" baseline="" />);

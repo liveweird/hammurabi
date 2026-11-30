@@ -1,5 +1,6 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge, Group, List, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Button, Group, List, Stack, Table, Text, Title } from "@mantine/core";
 import type { components } from "../api/schema";
 import {
   clampText,
@@ -17,6 +18,8 @@ import ScrollRegion from "./ScrollRegion";
 
 type ScopePreview = components["schemas"]["ScopePreviewResponse"];
 type Diagnostic = components["schemas"]["ConformanceDiagnostic"];
+/** The pick action of a sample row: the asset's blueprint and identifier, as Toadie sent them. */
+type PickSample = (entity: { blueprint: string; identifier: string }) => void;
 
 const SHORT = 100;
 const LONG = 500;
@@ -76,11 +79,26 @@ function CountTable({ label, head, rows }: { label: string; head: string; rows: 
   );
 }
 
-function SampleTable({ sample }: { sample: ScopePreview["sample"] }) {
+/**
+ * One sample row's "Add override": named by its own words, the row's identifier cell and its blueprint cell (`aria-labelledby`: two assets can share an identifier), never by an i18n template, since
+ * the identifier is Toadie's text and must stay a text node. The names go on RAW: the form's grammar gate judges them, not `clampText`.
+ */
+function PickButton({ entity, identifierId, blueprintId, onPick }: { entity: ScopePreview["sample"][number]; identifierId: string; blueprintId: string; onPick: PickSample }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <Button id={id} type="button" size="compact-xs" variant="default" aria-labelledby={`${id} ${identifierId} ${blueprintId}`} onClick={() => onPick({ blueprint: entity.blueprint, identifier: entity.identifier })}>
+      {t("conformance.overrides.pick")}
+    </Button>
+  );
+}
+
+function SampleTable({ sample, onPick }: { sample: ScopePreview["sample"]; onPick?: PickSample }) {
   const { t } = useTranslation();
   const label = t("conformance.preview.sample");
+  const rowId = useId();
   return (
-    <ScrollRegion label={label} minWidth={480}>
+    <ScrollRegion label={label} minWidth={onPick ? 600 : 480}>
       <Table aria-label={label}>
         <Table.Thead>
           <Table.Tr>
@@ -88,15 +106,25 @@ function SampleTable({ sample }: { sample: ScopePreview["sample"] }) {
             <Table.Th>{t("conformance.preview.identifier")}</Table.Th>
             <Table.Th>{t("conformance.preview.assetTitle")}</Table.Th>
             <Table.Th>{t("conformance.preview.team")}</Table.Th>
+            {onPick && <Table.Th>{t("conformance.overrides.pickHead")}</Table.Th>}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {sample.slice(0, MAX_SAMPLE_ROWS).map((entity, index) => (
             <Table.Tr key={`${index}-${entity.id}`}>
-              <Table.Td className={classes.breakWord}>{clampText(entity.blueprint, SHORT)}</Table.Td>
-              <Table.Td className={classes.breakWord}>{clampText(entity.identifier, SHORT)}</Table.Td>
+              <Table.Td className={classes.breakWord} id={`${rowId}-${index}-blueprint`}>
+                {clampText(entity.blueprint, SHORT)}
+              </Table.Td>
+              <Table.Td className={classes.breakWord} id={`${rowId}-${index}`}>
+                {clampText(entity.identifier, SHORT)}
+              </Table.Td>
               <Table.Td className={classes.breakWord}>{clampText(entity.title, SHORT)}</Table.Td>
               <Table.Td className={classes.breakWord}>{clampText(entity.team, SHORT)}</Table.Td>
+              {onPick && (
+                <Table.Td>
+                  <PickButton entity={entity} identifierId={`${rowId}-${index}`} blueprintId={`${rowId}-${index}-blueprint`} onPick={onPick} />
+                </Table.Td>
+              )}
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -105,8 +133,11 @@ function SampleTable({ sample }: { sample: ScopePreview["sample"] }) {
   );
 }
 
-/** Toadie's answer to a scope query: its diagnostics, or the counts, the two breakdowns and a sample - every string clamped, all text. */
-export default function AdrScopePreviewResult({ preview }: { preview: ScopePreview }) {
+/**
+ * Toadie's answer to a scope query: its diagnostics, or the counts, the two breakdowns and a sample - every string clamped, all text. With
+ * `onPick` each sample row also offers "Add override" (the overrides editor's way in from the preview).
+ */
+export default function AdrScopePreviewResult({ preview, onPick }: { preview: ScopePreview; onPick?: PickSample }) {
   const { t } = useTranslation();
   const diagnostics = preview.diagnostics.slice(0, MAX_DIAGNOSTIC_ROWS);
   if (diagnostics.length > 0) {
@@ -163,7 +194,7 @@ export default function AdrScopePreviewResult({ preview }: { preview: ScopePrevi
           <Title order={4} size="h5">
             {t("conformance.preview.sample")}
           </Title>
-          <SampleTable sample={preview.sample} />
+          <SampleTable sample={preview.sample} onPick={onPick} />
         </>
       ) : (
         preview.total === 0 && <Text size="sm" c="dimmed">{t("conformance.preview.sampleNone")}</Text>

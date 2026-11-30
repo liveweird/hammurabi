@@ -41,7 +41,8 @@
     "overridesAria": "Per-asset overrides",
     "blueprint": "Blueprint",
     "identifier": "Identifier",
-    "overrideMode": "Check"
+    "overrideMode": "Check",
+    "overrideParameters": "Parameters"
   },
   "enforcement": {
     "scopeLabel": "Scope query",
@@ -58,14 +59,35 @@
     "cadenceDays": "A person checks every (days)",
     "cadenceInvalid": "Enter a whole number of days from 7 to 730.",
     "instructions": "What the person checks",
-    "instructionsHint": "Plain text, at most 4,000 characters.",
-    "instructionsInvalid": "Write the instructions (not blank, at most 4,000 characters).",
+    "instructionsHint": "Plain text, at most {{instructions, number}} characters.",
+    "instructionsInvalid": "Write the instructions (not blank, at most {{instructions, number}} characters).",
     "complyBy": "Comply by",
     "complyByHint": "Until this day a record that does not comply reads as adopting. Optional.",
     "complyByInvalid": "Enter a real date.",
-    "overridesKept_one": "{{count}} per-asset override stays as it is; this form does not edit it.",
-    "overridesKept_other": "{{count}} per-asset overrides stay as they are; this form does not edit them.",
     "save": "Save"
+  },
+  "overrides": {
+    "title": "Per-asset overrides",
+    "intro": "An override changes how one asset is checked, for example a legacy service reviewed by hand under an automated rule. Add an asset by name or from the sample in the scope preview.",
+    "count": "{{used}} of {{max}} overrides",
+    "instructionsTotal": "instructions together {{current, number}} / {{max, number}}",
+    "none": "No per-asset overrides.",
+    "blueprint": "Blueprint",
+    "blueprintHint": "Up to 100 ASCII letters, digits or @ _ . : / = -",
+    "identifier": "Identifier",
+    "identifierHint": "Up to 200 letters, digits or @ _ . + : \\ / = ' -",
+    "add": "Add override",
+    "pick": "Add override",
+    "pickHead": "Override",
+    "remove": "Remove",
+    "modeLabel": "How it is checked:",
+    "blueprintInvalid": "The blueprint is 1 to 100 ASCII letters, digits or @ _ . : / = -",
+    "identifierInvalid": "The identifier is 1 to 200 letters, digits or @ _ . + : \\ / = ' -, and not just . or ..",
+    "alreadyListed": "This asset already has an override.",
+    "tooMany": "An ADR carries at most {{overrides, number}} overrides.",
+    "duplicate": "An asset can have only one override.",
+    "instructionsTooLong": "The instructions of all overrides together are at most {{overrideInstructionsTotal, number}} characters.",
+    "rowInvalid": "Fix the overrides marked below before saving."
   },
   "amend": {
     "title": "Amending a decision in force",
@@ -140,7 +162,8 @@
     "refresh": "Refresh",
     "other": "Other statuses",
     "staleLegendManual": "Stale: the review is overdue",
-    "staleLegendAutomated": "Stale: the newest result is older than the freshness window"
+    "staleLegendAutomated": "Stale: the newest result is older than the freshness window",
+    "staleLegendBoth": "Stale: an automated check's newest result is older than its freshness window, or a manual review is overdue"
   },
   "records": {
     "title": "Assets and their review",
@@ -203,6 +226,7 @@
     "body": "Activating makes this a rule that Toadie enforces. Read the scope and how it is checked before you approve.",
     "scope": "Scope query:",
     "mode": "How it is checked:",
+    "overrides": "Per-asset overrides:",
     "open": "Open Applies to",
     "missing": "No enforcement is set yet.",
     "scopeAria": "Scope query (scrolls)"

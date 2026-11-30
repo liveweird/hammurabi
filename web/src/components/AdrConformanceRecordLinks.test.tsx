@@ -27,7 +27,7 @@ describe("AdrConformanceRecords links into Toadie", () => {
           ])
         : summaryAnswer(),
     );
-    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope mode="MANUAL" />);
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope modes={["MANUAL"]} />);
     const table = await screen.findByRole("table", { name: "Assets in scope with their review" });
     const links = within(table).getAllByRole("link");
     expect(links).toHaveLength(1);

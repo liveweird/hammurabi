@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AdrEnforcementMode, AdrStatus } from "../api/adrs";
 import { getAdrConformance } from "../api/conformance";
 import type { components } from "../api/schema";
-import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, teamStatusParts, webLink } from "../utils/conformance";
+import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, staleLegendKey, teamStatusParts, webLink } from "../utils/conformance";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
 import AdrConformanceRecords from "./AdrConformanceRecords";
@@ -118,16 +118,17 @@ function SummaryView({
   adrId,
   summary,
   ruleUrl,
-  mode,
+  modes,
   summaryBusy,
 }: {
   adrId: number;
   summary: Summary;
   ruleUrl: string | null | undefined;
-  mode: AdrEnforcementMode | null;
+  modes: readonly AdrEnforcementMode[];
   summaryBusy: boolean;
 }) {
   const { t } = useTranslation();
+  const legend = staleLegendKey(modes);
   // The server's link to the rule's page in Toadie (null when it has no TOADIE_BROWSER_URL), drawn only through the one gate.
   const ruleLink = webLink(ruleUrl);
   const reconciledAt = safeToadieTime(summary.lastReconciledAt);
@@ -153,10 +154,11 @@ function SummaryView({
         {t("conformance.panel.revision", { revision: formatCount(summary.revision) })}
       </Text>
       <SummaryTables summary={summary} />
-      {/* "Stale" means an overdue review for a manual rule and a result older than the freshness window for an automated one. */}
-      {(mode === "MANUAL" || mode === "AUTOMATED") && (
+      {/* "Stale" means an overdue review for a manual rule, a result older than the freshness window for an automated one, and either when the
+          rule and its overrides use both modes (the legend explains the whole rule's count, never just the rows of the page shown). */}
+      {legend !== null && (
         <Text size="xs" c="dimmed">
-          {t(mode === "MANUAL" ? "conformance.panel.staleLegendManual" : "conformance.panel.staleLegendAutomated")}
+          {t(legend)}
         </Text>
       )}
       <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} />
@@ -164,7 +166,7 @@ function SummaryView({
   );
 }
 
-function PanelBody({ adrId, status, mode }: { adrId: number; status: AdrStatus; mode: AdrEnforcementMode | null }) {
+function PanelBody({ adrId, status, modes }: { adrId: number; status: AdrStatus; modes: readonly AdrEnforcementMode[] }) {
   const { t } = useTranslation();
   const summary = useQuery({
     // Outside the `["adrs"]` prefix: an ADR write refreshes that whole area and must not re-ask Toadie on every save.
@@ -208,7 +210,7 @@ function PanelBody({ adrId, status, mode }: { adrId: number; status: AdrStatus; 
         </FormErrorAlert>
       }
     >
-      <SummaryView adrId={adrId} summary={summary.data.summary} ruleUrl={summary.data.ruleUrl} mode={mode} summaryBusy={summary.isFetching} />
+      <SummaryView adrId={adrId} summary={summary.data.summary} ruleUrl={summary.data.ruleUrl} modes={modes} summaryBusy={summary.isFetching} />
     </ErrorBoundary>
   );
 }
@@ -222,13 +224,16 @@ export default function AdrConformancePanel({
   adrId,
   status,
   hasScope,
-  mode = null,
+  modes = [],
 }: {
   adrId: number;
   status: AdrStatus;
   hasScope: boolean;
-  /** The ADR's enforcement mode: a MANUAL one gets the legend that reads STALE as an overdue review, an AUTOMATED one the legend that reads it as an old result. */
-  mode?: AdrEnforcementMode | null;
+  /**
+   * The modes the rule uses (its own and its overrides', `enforcementModes`): only MANUAL gets the legend that reads STALE as an overdue review,
+   * only AUTOMATED the one that reads it as an old result, both a sentence that says either, none no legend.
+   */
+  modes?: readonly AdrEnforcementMode[];
 }) {
   const { t } = useTranslation();
   if (!hasScope) return null;
@@ -238,7 +243,7 @@ export default function AdrConformancePanel({
         {t("conformance.panel.title")}
       </Title>
       <ErrorBoundary fallback={<FormErrorAlert>{t("conformance.panel.crashed")}</FormErrorAlert>}>
-        <PanelBody adrId={adrId} status={status} mode={mode} />
+        <PanelBody adrId={adrId} status={status} modes={modes} />
       </ErrorBoundary>
     </Stack>
   );

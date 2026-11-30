@@ -53,6 +53,11 @@ describe("describeNotification", () => {
     [{ type: "CONFORMANCE_REPORT", detail: "0,12", actorId: null, actorName: null }, "ADR-0042: 0 non-compliant, 12 overdue"],
     [{ type: "CONFORMANCE_REPORT", detail: "007,000000001", actorId: null, actorName: null }, "ADR-0042: 7 non-compliant, 1 overdue"],
     [{ type: "CONFORMANCE_REPORT", detail: "999999999,999999999", actorId: null, actorName: null }, "ADR-0042: 999999999 non-compliant, 999999999 overdue"],
+    [{ type: "WAIVER_REQUESTED" }, "ADR-0042: a waiver was requested"],
+    [{ type: "WAIVER_DECIDED", detail: "APPROVED,2027-06-30" }, "ADR-0042: your waiver was approved until 2027-06-30"],
+    [{ type: "WAIVER_DECIDED", detail: "REJECTED" }, "ADR-0042: your waiver request was rejected"],
+    [{ type: "WAIVER_DECIDED", detail: "REVOKED" }, "ADR-0042: your waiver was revoked"],
+    [{ type: "WAIVER_DECIDED", detail: "EXPIRED,2027-06-30", actorId: null, actorName: null }, "ADR-0042: your waiver expired (its last day was 2027-06-30)"],
   ])("%j reads as one sentence", (over, sentence) => {
     expect(describeNotification(notice(over), t)).toBe(sentence);
   });
@@ -78,6 +83,28 @@ describe("describeNotification", () => {
       expect(describeNotification(notice({ type: "CONFORMANCE_REPORT", detail, actorId: null, actorName: null }), t)).toBe("ADR-0042: its conformance needs a look");
     },
   );
+
+  test.each([null, "", "APPROVED", "APPROVED,", "APPROVED,2027-6-30", "APPROVED,2027-06-30,x", "EXPIRED", "EXPIRED,soon", "REJECTED,2027-06-30", "REVOKED,", "PARKED", "approved,2027-06-30", "APPROVED,２０２７-06-30", "APPROVED,2027-06-30\n"])(
+    "a waiver outcome whose detail is %j reads without a state or a day",
+    (detail) => {
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail }), t)).toBe("ADR-0042: your waiver request was decided");
+    },
+  );
+
+  test("the waiver notices read in Polish as the email does", async () => {
+    await i18n.changeLanguage("pl");
+    try {
+      const pl = i18n.t.bind(i18n);
+      expect(describeNotification(notice({ type: "WAIVER_REQUESTED" }), pl)).toBe("ADR-0042: złożono wniosek o zwolnienie");
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "APPROVED,2027-06-30" }), pl)).toBe("ADR-0042: zatwierdzono Twoje zwolnienie do 2027-06-30");
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "REJECTED" }), pl)).toBe("ADR-0042: odrzucono Twój wniosek o zwolnienie");
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "REVOKED" }), pl)).toBe("ADR-0042: cofnięto Twoje zwolnienie");
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "EXPIRED,2027-06-30" }), pl)).toBe("ADR-0042: Twoje zwolnienie wygasło (ostatni dzień: 2027-06-30)");
+      expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "?" }), pl)).toBe("ADR-0042: rozpatrzono Twój wniosek o zwolnienie");
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
 
   test("the weekly report reads in Polish as the email does", async () => {
     await i18n.changeLanguage("pl");

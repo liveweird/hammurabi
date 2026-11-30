@@ -78,26 +78,31 @@ function renderBell(route = "/teams", queryClient?: QueryClient) {
 const bell = () => screen.findByRole("button", { name: /^Notifications/ });
 const unseenReads = () => calls.filter((call) => call.includes("seen=false")).length;
 
+/** The stubbed API at its defaults, signed in: what every test of this file starts from. */
+function resetApi() {
+  unseenPage = page([], 1);
+  listPage = page([notice(), seenNotice]);
+  listStatus = 200;
+  markAllStatus = 204;
+  seenStatus = 204;
+  unseenStatus = 200;
+  serveListPage = null;
+  calls.length = 0;
+  localStorage.setItem("hammurabi.auth.token", "fake-token");
+  vi.stubGlobal("fetch", vi.fn(api));
+}
+
+async function restoreApi() {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  await i18n.changeLanguage("en");
+}
+
 describe("NotificationsButton", () => {
   usePinnedBrowserTimeZone("America/Los_Angeles");
 
-  beforeEach(() => {
-    unseenPage = page([], 1);
-    listPage = page([notice(), seenNotice]);
-    listStatus = 200;
-    markAllStatus = 204;
-    seenStatus = 204;
-    unseenStatus = 200;
-    serveListPage = null;
-    calls.length = 0;
-    localStorage.setItem("hammurabi.auth.token", "fake-token");
-    vi.stubGlobal("fetch", vi.fn(api));
-  });
-  afterEach(async () => {
-    vi.unstubAllGlobals();
-    localStorage.clear();
-    await i18n.changeLanguage("en");
-  });
+  beforeEach(resetApi);
+  afterEach(restoreApi);
 
   test("the button is labelled with the unseen total, which is also the badge", async () => {
     unseenPage = page([], 3);
@@ -468,5 +473,25 @@ describe("NotificationsButton", () => {
     unseenPage = page([], count);
     renderBell();
     expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+  });
+});
+
+describe("NotificationsButton waiver notices", () => {
+  beforeEach(resetApi);
+  afterEach(restoreApi);
+
+  test("a waiver notice, request or outcome, links to the waivers section of its ADR", async () => {
+    listPage = page([
+      notice({ id: 1, type: "WAIVER_REQUESTED", actorId: 9, actorName: "Eve" }),
+      notice({ id: 2, type: "WAIVER_DECIDED", detail: "APPROVED,2027-06-30", adrId: 43, adrKey: "ADR-0043" }),
+      notice({ id: 3, type: "WAIVER_DECIDED", detail: "damaged", adrId: 44, adrKey: "ADR-0044", actorId: null, actorName: null }),
+    ]);
+    const user = userEvent.setup();
+    renderBell();
+    await user.click(await bell());
+    const drawer = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(await within(drawer).findByRole("link", { name: /ADR-0042: a waiver was requested/ })).toHaveAttribute("href", "/adrs/42#waivers");
+    expect(within(drawer).getByRole("link", { name: /ADR-0043: your waiver was approved until 2027-06-30/ })).toHaveAttribute("href", "/adrs/43#waivers");
+    expect(within(drawer).getByRole("link", { name: /ADR-0044: your waiver request was decided/ })).toHaveAttribute("href", "/adrs/44#waivers");
   });
 });

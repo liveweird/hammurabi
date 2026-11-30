@@ -127,6 +127,52 @@ class NotificationPlanTest {
     }
 
     @Test
+    fun `a waiver request is the leads' notice with no detail - never the asset, the reason or the requester`() {
+        val request = plan(AdrEventType.WAIVER_REQUESTED, "waiverId" to "4", "blueprint" to "service", "identifier" to "legacy-billing")!!
+        assertEquals(NotificationType.WAIVER_REQUESTED, request.type)
+        assertEquals(7u, request.adrId)
+        assertEquals(Audience.Roles(7u, setOf(AdrRole.DRIVER, AdrRole.APPROVER)), request.audience)
+        assertNull(request.detail)
+        assertNull(request.otherAdrId)
+        assertEquals(NotificationType.WAIVER_REQUESTED, plan(AdrEventType.WAIVER_REQUESTED)!!.type, "the leads are named by role")
+    }
+
+    @Test
+    fun `a waiver outcome is the REQUESTER's notice, read from the event, with the state and the day where the event has one`() {
+        val shared = arrayOf("waiverId" to "4", "blueprint" to "service", "identifier" to "legacy-billing", "requesterId" to "12")
+        val approved = plan(AdrEventType.WAIVER_APPROVED, *shared, "until" to "2027-06-30")!!
+        assertEquals(NotificationType.WAIVER_DECIDED, approved.type)
+        assertEquals(Audience.Person(12u), approved.audience)
+        assertEquals("APPROVED,2027-06-30", approved.detail)
+        assertEquals(7u, approved.adrId)
+        assertEquals("REJECTED", plan(AdrEventType.WAIVER_REJECTED, *shared)!!.detail)
+        assertEquals("REVOKED", plan(AdrEventType.WAIVER_REVOKED, *shared)!!.detail)
+        val expired = plan(AdrEventType.WAIVER_EXPIRED, *shared, "until" to "2027-06-30")!!
+        assertEquals("EXPIRED,2027-06-30", expired.detail)
+        assertEquals(Audience.Person(12u), expired.audience)
+        // A rejection and a revocation carry no day, even if a param named one.
+        assertEquals("REJECTED", plan(AdrEventType.WAIVER_REJECTED, *shared, "until" to "2027-06-30")!!.detail)
+        assertEquals("REVOKED", plan(AdrEventType.WAIVER_REVOKED, *shared, "until" to "2027-06-30")!!.detail)
+    }
+
+    @Test
+    fun `a waiver outcome with no requester, or a day that is not a day, never throws - no notice, or the state alone`() {
+        val outcomes = listOf(
+            AdrEventType.WAIVER_APPROVED, AdrEventType.WAIVER_REJECTED, AdrEventType.WAIVER_REVOKED, AdrEventType.WAIVER_EXPIRED,
+        )
+        for (type in outcomes) {
+            assertNull(plan(type, "until" to "2027-06-30"), "$type needs its requester")
+            assertNull(plan(type, "requesterId" to "junk", "until" to "2027-06-30"), "$type: a malformed id")
+            assertNull(plan(type, "requesterId" to "-3"), "$type: a negative id")
+        }
+        for (day in listOf("", "soon", "2027-6-30", "2027-06-30T00:00", "2027-06-30 ", "20270630", "x".repeat(60))) {
+            assertEquals("APPROVED", plan(AdrEventType.WAIVER_APPROVED, "requesterId" to "12", "until" to day)!!.detail, "day [$day]")
+            assertEquals("EXPIRED", plan(AdrEventType.WAIVER_EXPIRED, "requesterId" to "12", "until" to day)!!.detail, "day [$day]")
+        }
+        assertEquals("APPROVED", plan(AdrEventType.WAIVER_APPROVED, "requesterId" to "12")!!.detail, "no day at all")
+    }
+
+    @Test
     fun `events that notify nobody are ignored`() {
         for (type in listOf(AdrEventType.CREATED, AdrEventType.UPDATED, AdrEventType.TAGS_CHANGED, AdrEventType.SUCCESSOR_ACTIVATED)) {
             assertNull(plan(type, "userId" to "1", "predecessorId" to "2"), "$type")

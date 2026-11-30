@@ -38,8 +38,9 @@ internal const val EXPIRY_BATCH = 200
  *
  * **Only live `ACTIVE` ADRs.** An ADR that has left `ACTIVE` was already told `[]` (its set closed), its approved waivers stay as
  * history and are never swept. **One ADR, one transaction (at most [EXPIRY_BATCH] waivers), one bump:** the lock order is the Approver's
- * mail-budget row first (the notices a later commit makes are charged to them; a null actor), then the ADR row `FOR NO KEY UPDATE`; the
- * set's revision moves by ONE for the whole batch and the set is owed to Toadie once ([AdrWaiverOutbox.announce]).
+ * mail-budget row first (the expiry notices, `WAIVER_DECIDED`, are charged to the Approver; the event's actor is null), then the ADR row
+ * `FOR NO KEY UPDATE`; the set's revision moves by ONE for the whole batch and the set is owed to Toadie once
+ * ([AdrWaiverOutbox.announce]).
  */
 class AdrWaiverExpiry(
     private val database: R2dbcDatabase,

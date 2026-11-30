@@ -1595,7 +1595,8 @@ export interface paths {
          * @description Every kind with its two switches: `inApp` (the bell: a switched-off kind makes no notice for the person from then on) and `email`
          *     (the digest: a switched-off kind is never mailed; the bell is unchanged). A kind with no stored row is on. `emailAvailable` is false
          *     on a deployment with no outbound email (the email switches then do nothing; the bell works); `conformanceAvailable` is false on a deployment
-         *     without the Toadie integration or with the report period switched off (the conformance report is never made there). **Target user or ADMIN**: `403`
+         *     without the Toadie integration or with the report period switched off (the conformance report is never made there); `waiversAvailable` is false
+         *     without the Toadie integration (no `WAIVER_REQUESTED` is made there: a request needs it; a decision on an existing request and the expiry pass do not, so `WAIVER_DECIDED` can still arrive). **Target user or ADMIN**: `403`
          *     before anything is read, then `404` for an unknown or soft-deleted user. Rides the per-user `read-state` bucket (`429`).
          */
         get: operations["getNotificationPreferences"];
@@ -2655,10 +2656,10 @@ export interface components {
             canDelete: boolean;
         };
         /**
-         * @description What happened. `ROLE_ASSIGNED` / `ROLE_REMOVED` (`detail` = the DACI role), `STATUS_CHANGED` (`detail` = the new status, or `SENT_BACK` for an in-review ADR returned to draft; every participant, Informed included, never the reason), `DISCUSSION_POSTED` (`detail` = the entry kind; the Driver and the Approver, Contributors too for a comment or a question), `DISCUSSION_SETTLED` (`detail` = the kind; the author of the answered question or resolved issue), `ADR_EXPIRED` (`detail` = the expiry date) and `ADR_SUPERSEDED` (`otherAdr` = the successor) for every participant, `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` (the predecessor's Driver and Approver; `adr` is the predecessor, `otherAdr` the successor) and `EXPIRY_REMINDER` (`detail` = the expiry date; the Driver and the Approver; a system notice) and `EXPIRY_CHANGED` (the expiry date of an `ACTIVE` ADR was changed or removed; `detail` = the new date, null = removed; every participant, the actor excepted) and `SUCCESSOR_ACCEPTED` (the predecessor's Approver accepted a successor: `adr` is the successor, `otherAdr` the predecessor it replaces; the successor's Driver and Approver) and `PREDECESSOR_ENDED` (the ADR a successor was set to replace was cancelled, withdrawn or expired: `adr` is the successor, `otherAdr` the predecessor that ended and `detail` its new status; the successor's Driver and Approver, the actor excepted) and `CONFORMANCE_REPORT` (1.5.0: the weekly report of an `ACTIVE` ADR whose rule Toadie holds and has something owed: `detail` = `"<nonCompliant>,<stale>"`, the two counts of Toadie's summary; the Driver and the Approver; a system notice, only when at least one of the two is above zero). A client treats an unknown value as plain text.
+         * @description What happened. `ROLE_ASSIGNED` / `ROLE_REMOVED` (`detail` = the DACI role), `STATUS_CHANGED` (`detail` = the new status, or `SENT_BACK` for an in-review ADR returned to draft; every participant, Informed included, never the reason), `DISCUSSION_POSTED` (`detail` = the entry kind; the Driver and the Approver, Contributors too for a comment or a question), `DISCUSSION_SETTLED` (`detail` = the kind; the author of the answered question or resolved issue), `ADR_EXPIRED` (`detail` = the expiry date) and `ADR_SUPERSEDED` (`otherAdr` = the successor) for every participant, `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` (the predecessor's Driver and Approver; `adr` is the predecessor, `otherAdr` the successor) and `EXPIRY_REMINDER` (`detail` = the expiry date; the Driver and the Approver; a system notice) and `EXPIRY_CHANGED` (the expiry date of an `ACTIVE` ADR was changed or removed; `detail` = the new date, null = removed; every participant, the actor excepted) and `SUCCESSOR_ACCEPTED` (the predecessor's Approver accepted a successor: `adr` is the successor, `otherAdr` the predecessor it replaces; the successor's Driver and Approver) and `PREDECESSOR_ENDED` (the ADR a successor was set to replace was cancelled, withdrawn or expired: `adr` is the successor, `otherAdr` the predecessor that ended and `detail` its new status; the successor's Driver and Approver, the actor excepted) and `CONFORMANCE_REPORT` (1.5.0: the weekly report of an `ACTIVE` ADR whose rule Toadie holds and has something owed: `detail` = `"<nonCompliant>,<stale>"`, the two counts of Toadie's summary; the Driver and the Approver; a system notice, only when at least one of the two is above zero) and `WAIVER_REQUESTED` (1.7.0: someone asked for a waiver on an ADR; no `detail`, never the asset or the reason; the Driver and the Approver, the requester excepted) and `WAIVER_DECIDED` (1.7.0: the notice of the person who requested a waiver, never of whoever decided: `detail` = the new state, then `,` and its day where there is one, `APPROVED,<last exempt day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day that passed>`; an expiry is a system notice). A client treats an unknown value as plain text.
          * @enum {string}
          */
-        NotificationType: "ROLE_ASSIGNED" | "ROLE_REMOVED" | "STATUS_CHANGED" | "DISCUSSION_POSTED" | "DISCUSSION_SETTLED" | "ADR_EXPIRED" | "ADR_SUPERSEDED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "EXPIRY_REMINDER" | "EXPIRY_CHANGED" | "SUCCESSOR_ACCEPTED" | "PREDECESSOR_ENDED" | "CONFORMANCE_REPORT";
+        NotificationType: "ROLE_ASSIGNED" | "ROLE_REMOVED" | "STATUS_CHANGED" | "DISCUSSION_POSTED" | "DISCUSSION_SETTLED" | "ADR_EXPIRED" | "ADR_SUPERSEDED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "EXPIRY_REMINDER" | "EXPIRY_CHANGED" | "SUCCESSOR_ACCEPTED" | "PREDECESSOR_ENDED" | "CONFORMANCE_REPORT" | "WAIVER_REQUESTED" | "WAIVER_DECIDED";
         Notification: {
             /** Format: int32 */
             id: number;
@@ -2688,7 +2689,7 @@ export interface components {
              */
             otherAdrId: number | null;
             otherAdrKey: string | null;
-            /** @description The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts "<nonCompliant>,<stale>"; null otherwise. */
+            /** @description The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts "<nonCompliant>,<stale>", for WAIVER_DECIDED the state and its day "APPROVED,2027-06-30"; null otherwise. */
             detail: string | null;
         };
         NotificationPage: {
@@ -2713,6 +2714,8 @@ export interface components {
             emailAvailable: boolean;
             /** @description False on a deployment without the Toadie integration, or with the report period switched off: no `CONFORMANCE_REPORT` is ever made there, so a client hides its row (and still sends it back). */
             conformanceAvailable: boolean;
+            /** @description False on a deployment without the Toadie integration: no `WAIVER_REQUESTED` is ever made there (a request needs it), so a client hides that row (and still sends it back). `WAIVER_DECIDED` is not covered: rejecting, revoking and the expiry pass need no integration, so its row is always shown. */
+            waiversAvailable: boolean;
             kinds: components["schemas"]["NotificationPreferenceKind"][];
         };
         NotificationPreferencesUpdateRequest: {

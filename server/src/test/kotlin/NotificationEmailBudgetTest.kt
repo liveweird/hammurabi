@@ -1,13 +1,16 @@
 package ch.nokillswit
 
 import ch.nokillswit.adrs.AdrEventService
+import ch.nokillswit.adrs.AdrEventServiceKey
 import ch.nokillswit.adrs.AdrExpirySweep
 import ch.nokillswit.adrs.AdrParticipantRequest
 import ch.nokillswit.adrs.AdrResponse
 import ch.nokillswit.adrs.AdrRole
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.AdrWaiverExpiry
 import ch.nokillswit.adrs.DiscussionKind
 import ch.nokillswit.adrs.DiscussionState
+import ch.nokillswit.adrs.WaiverState
 import ch.nokillswit.notifications.Audience
 import ch.nokillswit.notifications.ConformanceReports
 import ch.nokillswit.notifications.ExpiryReminders
@@ -469,6 +472,104 @@ class NotificationEmailBudgetTest {
             assertEquals(emptyList(), capture.events.map { it.formattedMessage }, "no path charged the budget without reserving first")
         } finally {
             capture.detach()
+        }
+    }
+
+    /**
+     * Holds the budget row of [owner] for today `FOR UPDATE` while [action] (a write that must reserve it) runs, asserts that the write is
+     * waiting for it and holds NO lock on the ADR row yet (another session takes the row `FOR UPDATE NOWAIT`), then lets it go and answers
+     * what the write answered. The lock order of `AdrEventService.reserveNotices`: budget row first, ADR row second.
+     */
+    private suspend fun <T> whileBudgetRowHeld(owner: UInt, adrId: UInt, action: suspend () -> T): T {
+        val day = (System.currentTimeMillis() / DAY).toInt()
+        PostgresTestSupport.connect().use { c ->
+            c.prepareStatement("INSERT INTO notification_email_budget (actor_id, day) VALUES (?, ?) ON CONFLICT DO NOTHING").use {
+                it.setLong(1, owner.toLong())
+                it.setInt(2, day)
+                it.executeUpdate()
+            }
+        }
+        val holder = PostgresTestSupport.connect()
+        try {
+            holder.autoCommit = false
+            holder.prepareStatement("SELECT 1 FROM notification_email_budget WHERE actor_id = ? AND day = ? FOR UPDATE").use {
+                it.setLong(1, owner.toLong())
+                it.setInt(2, day)
+                it.executeQuery().close()
+            }
+            return coroutineScope {
+                val blocked = async(Dispatchers.IO) { action() }
+                awaitLockWait("notification_email_budget")
+                PostgresTestSupport.connect().use { probe ->
+                    probe.autoCommit = false
+                    probe.prepareStatement("SELECT 1 FROM adrs WHERE id = ? FOR UPDATE NOWAIT").use {
+                        it.setInt(1, adrId.toInt())
+                        it.executeQuery().close() // a lock failure (55P03) here means the write took the ADR row before the budget row
+                    }
+                    probe.rollback()
+                }
+                assertTrue(blocked.isActive, "the write is still waiting for the budget row")
+                holder.rollback()
+                withTimeout(30_000) { blocked.await() }
+            }
+        } finally {
+            holder.close()
+        }
+    }
+
+    @Test
+    fun `a waiver request, a decision and the expiry pass reserve the budget row before the ADR row - none waits for it holding the ADR`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val capture = LogCapture("ch.nokillswit.notifications.NotificationEmailBudget")
+                try {
+                    val cast = adrCast()
+                    val adr = cast.activeScoped()
+                    val last = LocalDate.now(ZoneOffset.UTC).plusDays(3)
+
+                    // The request: the requester's row.
+                    val asked = whileBudgetRowHeld(cast.stranger.id, adr.id) {
+                        cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("budget-first"))
+                    }
+                    assertEquals(1, cast.driver.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id).size)
+
+                    // The decision: the decider's row.
+                    whileBudgetRowHeld(cast.approver.id, adr.id) {
+                        cast.approver.client.approveWaiver(adr.id, asked.id, last.toString()).waiverOk()
+                    }
+                    assertEquals(1, cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).size)
+
+                    // The expiry pass has no actor: the CURRENT Approver's row.
+                    val clock = Clock.fixed(last.plusDays(1).atTime(13, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+                    val expiry = AdrWaiverExpiry(sharedDatabaseForTests(), application.attributes[AdrEventServiceKey], clock)
+                    whileBudgetRowHeld(cast.approver.id, adr.id) { expiry.sweep() }
+                    assertEquals(WaiverState.EXPIRED.name, rawWaiverState(asked.id))
+                    val outcomes = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
+                    assertEquals(2, outcomes.size, "the expiry told them too")
+
+                    // Across all three paths no notice was charged without its reservation (the budget would WARN).
+                    assertEquals(emptyList(), capture.events.map { it.formattedMessage }, "no waiver path charged the budget late")
+                } finally {
+                    capture.detach()
+                }
+            }
+        }
+
+    @Test
+    fun `waiver notices are charged to the actor - the request to the requester, the decision to the decider`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val requester = admittedToday(cast.stranger.id)
+            val asked = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("spends"))
+            assertEquals(requester + 2, admittedToday(cast.stranger.id), "the two leads' notices are the requester's spend")
+            val stored = rawNotices(cast.driver.id).single { it.type == "WAIVER_REQUESTED" && it.adrId == adr.id }
+            assertTrue(stored.emailedAt == null && stored.seenAt == null, "eligible for the digest")
+            val decider = admittedToday(cast.approver.id)
+            cast.approver.client.rejectWaiver(adr.id, asked.id).waiverOk()
+            assertEquals(decider + 1, admittedToday(cast.approver.id), "the decision's one notice is the decider's spend")
         }
     }
 

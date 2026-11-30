@@ -67,13 +67,23 @@ enum class NotificationType {
      * something is owed. `detail` is `"<nonCompliant>,<stale>"`: the two counts of Toadie's summary (`STALE` is an overdue review).
      */
     CONFORMANCE_REPORT,
+
+    /** A waiver was requested on an ADR the recipient drives or approves (1.7.0); no `detail` (never the asset or the reason). */
+    WAIVER_REQUESTED,
+
+    /**
+     * The recipient's waiver request was decided or its approval ended (1.7.0); `detail` is the new state (`APPROVED`, `REJECTED`,
+     * `REVOKED` or `EXPIRED`), then `,` and the day for the two that carry one: `"APPROVED,2027-06-30"` (the last exempt day granted),
+     * `"EXPIRED,2027-06-30"` (the day that passed). Never the asset, the reason or the note. `EXPIRED` is a system notice.
+     */
+    WAIVER_DECIDED,
 }
 
 /**
  * One notice of the caller, for the bell. The row holds ids only: the actor's name and the ADR's key and name are read when the page is
  * read, so a rename shows at once and nothing stored can outlive a delete (`adr-model.md` "Notifications"). A null [actorId] is the
  * system. [detail] is the one short string the kind needs (a role, a status, an entry kind or a date; for `CONFORMANCE_REPORT` the two
- * counts `"<nonCompliant>,<stale>"`), [otherAdrId] the second ADR of a successor notice.
+ * counts `"<nonCompliant>,<stale>"`, for `WAIVER_DECIDED` the state and its day), [otherAdrId] the second ADR of a successor notice.
  */
 @Serializable
 data class NotificationResponse(

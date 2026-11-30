@@ -78,6 +78,47 @@ class NotificationEmailTest {
     }
 
     @Test
+    fun `a waiver request and each outcome have a sentence in both languages and link to the waivers section`() {
+        val asked = entry(NotificationType.WAIVER_REQUESTED, actor = "Ala")
+        assertTrue("- ADR-0042: a waiver was requested\n  https://h.example/adrs/12#waivers\n" in body("en", asked), body("en", asked))
+        val pl = body("pl", asked)
+        assertTrue("- ADR-0042: złożono wniosek o zwolnienie\n  https://h.example/adrs/12#waivers\n" in pl, pl)
+        val cases = listOf(
+            Triple(
+                "APPROVED,2027-06-30", "ADR-0042: your waiver was approved until 2027-06-30",
+                "ADR-0042: zatwierdzono Twoje zwolnienie do 2027-06-30",
+            ),
+            Triple("REJECTED", "ADR-0042: your waiver request was rejected", "ADR-0042: odrzucono Twój wniosek o zwolnienie"),
+            Triple("REVOKED", "ADR-0042: your waiver was revoked", "ADR-0042: cofnięto Twoje zwolnienie"),
+            Triple(
+                "EXPIRED,2027-06-30", "ADR-0042: your waiver expired (its last day was 2027-06-30)",
+                "ADR-0042: Twoje zwolnienie wygasło (ostatni dzień: 2027-06-30)",
+            ),
+        )
+        for ((detail, en, pl) in cases) {
+            val outcome = entry(NotificationType.WAIVER_DECIDED, detail, actor = "Ala")
+            assertTrue("- $en\n  https://h.example/adrs/12#waivers\n" in body("en", outcome), body("en", outcome))
+            assertTrue("- $pl\n  https://h.example/adrs/12#waivers\n" in body("pl", outcome), body("pl", outcome))
+            assertFalse("Ala" in body("en", outcome), "no actor name: the outcome is the requester's own")
+        }
+        assertFalse("#waivers" in body("en", asked, appUrl = null), "no link without the configured origin")
+    }
+
+    @Test
+    fun `a waiver outcome whose detail is not a state with its day reads without either instead of failing`() {
+        val damaged = listOf(
+            null, "", "APPROVED", "APPROVED,", "APPROVED,soon", "APPROVED,2027-6-30", "APPROVED,2027-06-30,x", "EXPIRED",
+            "EXPIRED,2027-06-30 ",
+            "REJECTED,2027-06-30", "REVOKED,", "PARKED", "approved,2027-06-30", "APPROVED,２０２７-06-30", ",", "9,6",
+        )
+        for (detail in damaged) {
+            val decided = entry(NotificationType.WAIVER_DECIDED, detail)
+            assertTrue("- ADR-0042: your waiver request was decided\n" in body("en", decided), "$detail")
+            assertTrue("- ADR-0042: rozpatrzono Twój wniosek o zwolnienie\n" in body("pl", decided), "$detail")
+        }
+    }
+
+    @Test
     fun `a report whose detail is not two counts reads without numbers instead of failing`() {
         for (detail in listOf(null, "", "9", "9,x", "-1,2", "9,6,1", "1234567890,1", " 9,6", "９,６", ",", "9,")) {
             val en = body("en", entry(NotificationType.CONFORMANCE_REPORT, detail))

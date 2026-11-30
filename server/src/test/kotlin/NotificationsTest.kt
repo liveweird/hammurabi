@@ -1,8 +1,10 @@
 package ch.nokillswit
 
+import ch.nokillswit.adrs.AdrEventServiceKey
 import ch.nokillswit.adrs.AdrParticipantRequest
 import ch.nokillswit.adrs.AdrRole
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.AdrWaiverExpiry
 import ch.nokillswit.adrs.DiscussionKind
 import ch.nokillswit.adrs.DiscussionState
 import ch.nokillswit.notifications.NotificationType
@@ -10,6 +12,9 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -343,5 +348,112 @@ class NotificationsTest {
         assertEquals(listOf(null, "2100-01-01"), rows.map { it.detail })
         assertEquals(cast.driver.id, rows.first().actorId)
         assertEquals(emptyList(), rawNotices(cast.contributor.id).filter { it.type == "SUCCESSOR_LINKED" })
+    }
+
+    @Test
+    fun `a waiver request tells the Driver and the Approver and nobody else, never the requester, with no detail`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val request = waiverRequest("legacy-billing", reason = "a secret reason", entityTitle = "A title")
+            cast.stranger.client.requestWaiverOk(adr.id, request)
+            for (lead in listOf(cast.driver, cast.approver)) {
+                val notice = lead.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id).single()
+                assertEquals(cast.stranger.id, notice.actorId)
+                assertNull(notice.detail, "never the asset or the reason")
+                assertNull(notice.otherAdrId)
+            }
+            for (other in listOf(cast.contributor, cast.informed, cast.stranger, cast.admin)) {
+                assertEquals(emptyList(), other.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id), "a lead's notice only")
+            }
+            // A lead who asks is the actor and is never told of their own request; the other lead is.
+            cast.driver.client.requestWaiverOk(adr.id, waiverRequest("second-asset"))
+            assertEquals(1, cast.driver.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id).size, "still only the stranger's")
+            assertEquals(2, cast.approver.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id).size)
+            assertTrue(rawNotices(cast.approver.id).none { "secret" in it.detail.orEmpty() || "legacy" in it.detail.orEmpty() })
+        }
+    }
+
+    @Test
+    fun `a waiver outcome tells the requester only, with the state and the day, and an ADMIN deciding their own hears nothing`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                val approvedDay = waiverDay(10)
+                val asked = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("one"))
+                cast.approver.client.approveWaiver(adr.id, asked.id, approvedDay, note = "a secret note").waiverOk()
+                val approved = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).single()
+                assertEquals("APPROVED,$approvedDay", approved.detail)
+                assertEquals(cast.approver.id, approved.actorId, "the actor is the one who decided; the audience is the requester")
+                cast.approver.client.revokeWaiver(adr.id, asked.id, note = "also secret").waiverOk()
+                assertEquals(
+                    listOf("REVOKED", "APPROVED,$approvedDay"),
+                    cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).map { it.detail },
+                    "newest first",
+                )
+                val refused = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("two"))
+                cast.approver.client.rejectWaiver(adr.id, refused.id, note = "no").waiverOk()
+                assertEquals("REJECTED", cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).first().detail)
+
+                for (other in listOf(cast.driver, cast.approver, cast.contributor, cast.informed, cast.admin)) {
+                    val told = other.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
+                    assertEquals(emptyList(), told, "the requester's notice alone")
+                }
+                assertTrue(rawNotices(cast.stranger.id).none { "secret" in it.detail.orEmpty() }, "never the note")
+
+                // An ADMIN who requests and approves their own is the actor of both: told of neither.
+                val own = cast.admin.client.requestWaiverOk(adr.id, waiverRequest("admins-own"))
+                cast.admin.client.approveWaiver(adr.id, own.id, waiverDay(5)).waiverOk()
+                assertEquals(emptyList(), cast.admin.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id))
+                // Someone else's decision on it does tell them: the Approver revokes the ADMIN's approval.
+                cast.approver.client.revokeWaiver(adr.id, own.id).waiverOk()
+                assertEquals(listOf("REVOKED"), cast.admin.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).map { it.detail })
+            }
+        }
+
+    @Test
+    fun `the expiry of an approved waiver tells its requester as a system notice with the day that passed`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val asked = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("lapsing"))
+            val last = LocalDate.now(ZoneOffset.UTC).plusDays(3)
+            cast.approver.client.approveWaiver(adr.id, asked.id, last.toString()).waiverOk()
+            val clock = Clock.fixed(last.plusDays(1).atTime(13, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+            AdrWaiverExpiry(sharedDatabaseForTests(), application.attributes[AdrEventServiceKey], clock).sweep()
+            assertEquals(ch.nokillswit.adrs.WaiverState.EXPIRED.name, rawWaiverState(asked.id))
+            val lapsed = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).first()
+            assertEquals("EXPIRED,$last", lapsed.detail)
+            assertNull(lapsed.actorId, "the sweep is the system")
+            assertNull(lapsed.actorName)
+            val approverTold = cast.approver.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
+            assertEquals(emptyList(), approverTold, "the Approver is not the requester")
+        }
+    }
+
+    @Test
+    fun `a waiver notice the in-app switch is off for is not made, and the other waiver kind still is`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val off = ch.nokillswit.notifications.NotificationPreferencesUpdateRequest(
+                listOf(
+                    ch.nokillswit.notifications.NotificationPreferenceKind(NotificationType.WAIVER_REQUESTED, inApp = false, email = true),
+                ),
+            )
+            assertEquals(HttpStatusCode.NoContent,
+                cast.approver.client.putJson("/api/v1/users/${cast.approver.id}/notification-preferences", off).status)
+            val asked = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("switched"))
+            val approverTold = cast.approver.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id)
+            assertEquals(emptyList(), approverTold, "switched off for the bell")
+            assertEquals(1, cast.driver.client.noticesOf(NotificationType.WAIVER_REQUESTED, adr.id).size, "the other lead is unaffected")
+            cast.approver.client.rejectWaiver(adr.id, asked.id).waiverOk()
+            assertEquals(1, cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).size)
+        }
     }
 }

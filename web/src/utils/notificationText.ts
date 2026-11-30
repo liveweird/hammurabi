@@ -33,6 +33,22 @@ function reportCounts(detail: string | null): { nonCompliant: number; overdue: n
   return match ? { nonCompliant: Number(match[1]), overdue: Number(match[2]) } : null;
 }
 
+/**
+ * A waiver outcome's `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`), parsed as strictly as the server's email does: the state
+ * word alone for a rejection and a revocation, the state and an ISO day for an approval and an expiry. Anything else (a later release's detail,
+ * damage) is null and the sentence says only that the request was decided.
+ */
+const WAIVER_OUTCOME = /^(?:(REJECTED|REVOKED)|(APPROVED|EXPIRED),(\d{4}-\d{2}-\d{2}))$/;
+
+type WaiverSentence = "WAIVER_APPROVED" | "WAIVER_REJECTED" | "WAIVER_REVOKED" | "WAIVER_LAPSED" | "WAIVER_DECIDED_PLAIN";
+
+function waiverSentence(detail: string | null): { key: WaiverSentence; day?: string } {
+  const match = detail === null ? null : WAIVER_OUTCOME.exec(detail);
+  if (!match) return { key: "WAIVER_DECIDED_PLAIN" };
+  if (match[1]) return { key: match[1] === "REJECTED" ? "WAIVER_REJECTED" : "WAIVER_REVOKED" };
+  return { key: match[2] === "APPROVED" ? "WAIVER_APPROVED" : "WAIVER_LAPSED", day: match[3] };
+}
+
 /** One sentence per notice, text only (`escapeValue` is off in i18n because React escapes). An unknown type shows its raw name. */
 export function describeNotification(n: NotificationItem, t: TFunction): string {
   const params = { actor: n.actorName ?? t("notifications.system"), key: n.adrKey, other: n.otherAdrKey ?? DASH, date: n.detail ?? DASH };
@@ -70,6 +86,12 @@ export function describeNotification(n: NotificationItem, t: TFunction): string 
     case "CONFORMANCE_REPORT": {
       const counts = reportCounts(n.detail);
       return counts ? t("notifications.event.CONFORMANCE_REPORT", { ...params, ...counts }) : t("notifications.event.CONFORMANCE_REPORT_PLAIN", params);
+    }
+    case "WAIVER_REQUESTED":
+      return t("notifications.event.WAIVER_REQUESTED", params);
+    case "WAIVER_DECIDED": {
+      const { key, day } = waiverSentence(n.detail);
+      return t(`notifications.event.${key}`, { ...params, date: day });
     }
     default:
       return n.type;

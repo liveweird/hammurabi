@@ -31,7 +31,13 @@
     "SUCCESSOR_ACCEPTED": "{{actor}} zaakceptował/a {{key}} jako zastępujący {{other}}",
     "PREDECESSOR_ENDED": "{{other}}, który miał zostać zastąpiony przez {{key}}, ma teraz status „{{status}}”",
     "CONFORMANCE_REPORT": "{{key}}: niezgodne: {{nonCompliant}}, zaległe: {{overdue}}",
-    "CONFORMANCE_REPORT_PLAIN": "{{key}}: warto sprawdzić jego zgodność"
+    "CONFORMANCE_REPORT_PLAIN": "{{key}}: warto sprawdzić jego zgodność",
+    "WAIVER_REQUESTED": "{{key}}: złożono wniosek o zwolnienie",
+    "WAIVER_APPROVED": "{{key}}: zatwierdzono Twoje zwolnienie do {{date}}",
+    "WAIVER_REJECTED": "{{key}}: odrzucono Twój wniosek o zwolnienie",
+    "WAIVER_REVOKED": "{{key}}: cofnięto Twoje zwolnienie",
+    "WAIVER_LAPSED": "{{key}}: Twoje zwolnienie wygasło (ostatni dzień: {{date}})",
+    "WAIVER_DECIDED_PLAIN": "{{key}}: rozpatrzono Twój wniosek o zwolnienie"
   },
   "toast": {
     "preferencesSaved": "Zapisano preferencje powiadomień"
@@ -107,6 +113,14 @@
       "CONFORMANCE_REPORT": {
         "label": "Cotygodniowy raport zgodności obowiązującej decyzji",
         "description": "Raz w tygodniu, gdy obowiązujący ADR, który prowadzisz lub zatwierdzasz, ma rekordy niezgodne albo zaległe przeglądy. Wymaga integracji z Toadie."
+      },
+      "WAIVER_REQUESTED": {
+        "label": "Wpływa wniosek o zwolnienie",
+        "description": "Ktoś wnioskuje o zwolnienie w ADR-ze, który prowadzisz lub zatwierdzasz. Składanie wniosków wymaga integracji z Toadie."
+      },
+      "WAIVER_DECIDED": {
+        "label": "Rozpatrzono Twój wniosek o zwolnienie",
+        "description": "Zatwierdzający/a lub administrator/ka zatwierdza, odrzuca albo cofa Twoje zwolnienie, albo wygasa zatwierdzone zwolnienie. Decyzja w sprawie złożonego już wniosku dociera także wtedy, gdy integracja z Toadie jest wyłączona."
       }
     }
   }

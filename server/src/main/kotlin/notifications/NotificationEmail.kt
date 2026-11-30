@@ -95,6 +95,37 @@ private val REPORT = LocalizedText("%s: %d non-compliant, %d overdue", "%s: niez
 /** A report whose `detail` is not two counts (a later release's, or damage): the sentence without numbers. */
 private val REPORT_PLAIN = LocalizedText("%s: its conformance needs a look", "%s: warto sprawdzi\u0107 jego zgodno\u015b\u0107")
 
+private val WAIVER_REQUESTED = LocalizedText("%s: a waiver was requested", "%s: z\u0142o\u017cono wniosek o zwolnienie")
+private val WAIVER_APPROVED = LocalizedText(
+    "%s: your waiver was approved until %s",
+    "%s: zatwierdzono Twoje zwolnienie do %s",
+)
+private val WAIVER_REJECTED = LocalizedText("%s: your waiver request was rejected", "%s: odrzucono Tw\u00f3j wniosek o zwolnienie")
+private val WAIVER_REVOKED = LocalizedText("%s: your waiver was revoked", "%s: cofni\u0119to Twoje zwolnienie")
+private val WAIVER_LAPSED = LocalizedText(
+    "%s: your waiver expired (its last day was %s)",
+    "%s: Twoje zwolnienie wygas\u0142o (ostatni dzie\u0144: %s)",
+)
+
+/** An outcome whose `detail` is not a known state with its day (a later release's, or damage): the sentence without either. */
+private val WAIVER_DECIDED_PLAIN = LocalizedText("%s: your waiver request was decided", "%s: rozpatrzono Tw\u00f3j wniosek o zwolnienie")
+
+/** A day as the API spells it (the only shape the plan writes into a waiver notice). */
+private val WAIVER_DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+
+/** The sentence of a waiver outcome from its `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`), or the plain one. */
+private fun waiverOutcome(adr: String, detail: String?, language: String): String {
+    val parts = detail?.split(',') ?: listOf("")
+    val day = parts.getOrNull(1)?.takeIf { parts.size == 2 && WAIVER_DAY.matches(it) }
+    return when {
+        parts.size == 1 && parts[0] == "REJECTED" -> fmt(WAIVER_REJECTED.of(language), adr)
+        parts.size == 1 && parts[0] == "REVOKED" -> fmt(WAIVER_REVOKED.of(language), adr)
+        parts[0] == "APPROVED" && day != null -> fmt(WAIVER_APPROVED.of(language), adr, day)
+        parts[0] == "EXPIRED" && day != null -> fmt(WAIVER_LAPSED.of(language), adr, day)
+        else -> fmt(WAIVER_DECIDED_PLAIN.of(language), adr)
+    }
+}
+
 /** The two counts of a report's `detail` (`"<nonCompliant>,<stale>"`), or null for anything else. */
 private fun reportCounts(detail: String?): Pair<Int, Int>? {
     val parts = detail?.split(',') ?: return null
@@ -140,6 +171,8 @@ private fun entryText(entry: DigestEntry, language: String): String {
         NotificationType.CONFORMANCE_REPORT -> reportCounts(detail)
             ?.let { (nonCompliant, overdue) -> fmt(REPORT.of(language), adr, nonCompliant, overdue) }
             ?: fmt(REPORT_PLAIN.of(language), adr)
+        NotificationType.WAIVER_REQUESTED -> fmt(WAIVER_REQUESTED.of(language), adr)
+        NotificationType.WAIVER_DECIDED -> waiverOutcome(adr, detail, language)
     }
 }
 
@@ -263,6 +296,7 @@ internal fun notificationEmail(
                 val fragment = when (entry.type) {
                     NotificationType.EXPIRY_REMINDER -> "#validity"
                     NotificationType.CONFORMANCE_REPORT -> "#applies-to"
+                    NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED -> "#waivers"
                     else -> ""
                 }
                 appendLine("  $appUrl/adrs/${entry.adrId}$fragment")

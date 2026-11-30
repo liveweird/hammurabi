@@ -36,7 +36,10 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<NotificationType>([
   "SUCCESSOR_ACCEPTED",
   "PREDECESSOR_ENDED",
   "CONFORMANCE_REPORT",
+  "WAIVER_REQUESTED",
+  "WAIVER_DECIDED",
 ]);
+
 
 type Overrides = Partial<Record<NotificationType, boolean>>;
 
@@ -63,7 +66,15 @@ export default function NotificationPreferences() {
   const all = query.data?.kinds ?? [];
   // The weekly conformance report has a row only where the integration is on and reports are not switched off; hidden, it still goes back on save.
   const conformanceAvailable = query.data?.conformanceAvailable === true;
-  const kinds = all.filter((k) => KNOWN_TYPES.has(k.type) && (k.type !== "CONFORMANCE_REPORT" || conformanceAvailable));
+  // A waiver request needs the integration, so its notice has a row only there; hidden, it still goes back on save. `WAIVER_DECIDED` is
+  // always shown: rejecting, revoking and the expiry pass need no integration, so a requester can still receive it.
+  const waiversAvailable = query.data?.waiversAvailable === true;
+  const kinds = all.filter(
+    (k) =>
+      KNOWN_TYPES.has(k.type) &&
+      (k.type !== "CONFORMANCE_REPORT" || conformanceAvailable) &&
+      (k.type !== "WAIVER_REQUESTED" || waiversAvailable),
+  );
   const bellOn = (k: Preferences["kinds"][number]) => bellOverrides[k.type] ?? k.inApp;
   const emailOn = (k: Preferences["kinds"][number]) => emailOverrides[k.type] ?? k.email;
   const dirty = kinds.some((k) => bellOn(k) !== k.inApp || emailOn(k) !== k.email);

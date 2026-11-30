@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.6.0",
+    date: "2026-11-30",
+    en: `**Hammurabi 1.6.0 — Automated conformance.**
+
+- Toadie can now take results from CI checks, and Hammurabi shows them. In an ADR's list of assets, an asset under an automated check shows its latest result: the verdict, the runner that reported it and when.
+- Each such asset also says how long its result stays fresh, for example **Fresh until 2026-12-07 20:02**. Once the result is too old and the asset is stale, it reads **Result out of date since …** instead. The wording follows the asset's status as Toadie works it out, never your computer's clock.
+- When a check could not run at all, the asset shows an orange **Check error** label and stays unknown until a real result arrives.
+- The panel of a decision with an automated check now explains what "stale" means there: the newest result is older than the freshness window.
+- **For operators:** the integration is still off until an administrator switches it on. Automated results need Toadie 2.41.0 or later; against 2.40.0 an automated asset simply has no result yet. There is no migration and no new setting, so rolling back to 1.5.x is safe.`,
+    pl: `**Hammurabi 1.6.0 — automatyczna zgodność.**
+
+- Toadie przyjmuje teraz wyniki sprawdzeń z CI, a Hammurabi je pokazuje. Na liście zasobów ADR-a zasób objęty automatycznym sprawdzeniem pokazuje swój ostatni wynik: werdykt, narzędzie, które go zgłosiło, i kiedy.
+- Każdy taki zasób mówi też, jak długo jego wynik pozostaje aktualny, na przykład **Wynik aktualny do 2026-12-07 20:02**. Gdy wynik jest już za stary, a zasób ma status nieaktualny, widać zamiast tego **Wynik nieaktualny od …**. Treść wynika ze statusu zasobu, jaki ustala Toadie, nigdy z zegara Twojego komputera.
+- Gdy sprawdzenia w ogóle nie udało się uruchomić, zasób ma pomarańczową etykietę **Błąd sprawdzenia** i pozostaje nieznany, dopóki nie przyjdzie prawdziwy wynik.
+- Panel decyzji z automatycznym sprawdzeniem wyjaśnia teraz, co oznacza tam „nieaktualny”: najnowszy wynik jest starszy niż okno aktualności.
+- **Dla osób obsługujących wdrożenie:** integracja nadal jest wyłączona, dopóki administrator/ka jej nie włączy. Wyniki automatyczne wymagają Toadie w wersji 2.41.0 lub nowszej; z wersją 2.40.0 zasób z automatycznym sprawdzeniem po prostu nie ma jeszcze wyniku. Nie ma migracji ani nowego ustawienia, więc powrót do wersji 1.5.x jest bezpieczny.`,
+  },
+  {
     version: "1.5.0",
     date: "2026-11-30",
     en: `**Hammurabi 1.5.0 — Manual conformance.**

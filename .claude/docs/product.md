@@ -92,7 +92,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.5.0** (Manual conformance; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.6.0** (Automated conformance; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -111,6 +111,7 @@ Each increment is built and gated on its own. **Current version: 1.5.0** (Manual
 | **1.3.0 My work** | Personal landing page at `/my-work`, one DACI role filter, actionable and watch items, seven days of activity, and the caller's open ADRs. The capped read is `GET /adrs/my-work`. |
 | **1.4.0 Applies to** (conformance P1 with Toadie) | An ADR says what it applies to (a Toadie scope query, an automated or manual check, a comply-by date, per-asset overrides through the API), a live scope preview, the review gate, the Approver's whole-scope view, the rule pushed to Toadie through an outbox (V23, V24), the Conformance panel and the ADMIN outbound telemetry; off by default (`TOADIE_ENABLED`). Compliance results come with Toadie's later releases. |
 | **1.5.0 Manual conformance** (conformance P2 with Toadie) | Under the Conformance panel, the list of the assets in scope (worst first, filtered by status and team) with each asset's latest review: verdict, who, when and when the next is due (a manual review past its date reads "Review overdue"); optional links into Toadie (`TOADIE_BROWSER_URL`) and to evidence on `TOADIE_EVIDENCE_HOSTS` only; the weekly conformance report to the Driver and Approver of each decision in force with a rule, in the bell and the email digest (V25, `CONFORMANCE_REPORT_INTERVAL_SECONDS`, its own preference switch, sent only when something is non-compliant or overdue). Needs Toadie 2.40.0 or later; off by default (`TOADIE_ENABLED`). |
+| **1.6.0 Automated conformance** (conformance P3 with Toadie) | An automated check's assets show how long their result stays fresh ("Fresh until …") or, once stale, since when it is out of date; the wording follows the asset's status, never the browser clock. A runner's `ERROR` verdict (the check could not run) has its own label; the panel explains what stale means for an automated rule. No migration. Needs Toadie 2.41.0 or later for automated results; off by default (`TOADIE_ENABLED`). |
 
 ## Donors
 
@@ -135,6 +136,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.6.0 — Automated conformance (2026-11-30)
+
+Toadie 2.41.0 accepts results from CI runners, and Hammurabi now shows them. In an ADR's list of assets, an asset under an automated check shows its latest result (the verdict, the runner that reported it, when) and how long it stays fresh: "Fresh until …", or, once the asset is stale, "Result out of date since …". The wording follows the asset's status as Toadie derives it, never the browser clock. A runner's `ERROR` verdict (the check itself could not run; the asset stays `UNKNOWN`) has its own orange label, and the panel of an automated rule explains what stale means. Checked jointly with Toadie 2.41.0 at sync point S4 (a PASS reported by repository, an ERROR, then the PASS back-dated past its freshness window). **Upgrade:** (1) still off by default (`TOADIE_ENABLED=false`). (2) No migration and no new setting; rolling back to 1.5.x is safe. (3) Against Toadie 2.40.0 an automated asset simply has no result yet.
 
 ### v1.5.0 — Manual conformance (2026-11-30)
 

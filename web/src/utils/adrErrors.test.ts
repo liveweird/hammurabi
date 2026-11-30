@@ -109,6 +109,22 @@ describe("the enforcement write and the conformance reads", () => {
     expect(toadieUnavailableDetail(new Error("x"))).toBeNull();
   });
 
+  test("the three typed waiver conflicts have their own words, and every other status of a waiver write is told too", () => {
+    const type = (name: string) => `urn:hammurabi:problem:${name}`;
+    expect(adrConflict(problem(409, type("waiver-closed")))).toBe("waiverClosed");
+    expect(adrConflict(problem(409, type("waiver-duplicate")))).toBe("waiverDuplicate");
+    expect(adrConflict(problem(409, type("waiver-settled")))).toBe("waiverSettled");
+    expect(adrWriteError(problem(409, type("waiver-closed")), t, "waiver")).toMatch(/not in force, has no scope/);
+    expect(adrWriteError(problem(409, type("waiver-duplicate")), t, "waiver")).toMatch(/already has a waiver request pending/);
+    expect(adrWriteError(problem(409, type("waiver-settled")), t, "waiver")).toMatch(/Someone already decided or withdrew this waiver/);
+    // The plain 409s (1000 in force, the size of the set) have no type.
+    expect(adrWriteError(problem(409), t, "waiver")).toMatch(/at most 1,000 in force/);
+    expect(adrWriteError(problem(400), t, "waiver")).toMatch(/The server refused this/);
+    expect(adrWriteError(problem(404), t, "waiver")).toBe("This ADR or waiver no longer exists.");
+    expect(adrWriteError(problem(403), t, "waiver")).toBe("Your role on this ADR does not allow this.");
+    expect(adrWriteError(problem(429), t, "waiver")).toBe(t("common.error.tooManyRequests"));
+  });
+
   test("a failed read says whose wait or silence it is, and falls back to the usual load sentence", () => {
     expect(conformanceLoadError(problem(429, busy), t)).toBe("Toadie is busy, try again in a minute.");
     expect(conformanceLoadError(problem(503, unavailable), t)).toBe("Toadie cannot be used right now.");

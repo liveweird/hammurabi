@@ -6,7 +6,7 @@ import { adrFixture, discussionPageFixture, entryFixture } from "../test/adrFixt
 import { headingOutline } from "../test/headings";
 import { stubFetch } from "../test/fetchStub";
 import { jsonResponse } from "../test/http";
-import { renderWithProviders, screen } from "../test/render";
+import { renderWithProviders, screen, waitFor } from "../test/render";
 import AdrMainPane, { type AdrTab } from "./AdrMainPane";
 
 // The visual editor (Lexical) is not what these tests are about: a plain textarea stands in (MarkdownRichEditor.test.tsx runs the real one).
@@ -106,7 +106,11 @@ describe("AdrMainPane", () => {
     expect(screen.getByRole("tab", { name: "Applies to" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Applies to" }));
     expect(screen.getByTestId("scope-query")).toHaveTextContent("FROM s");
+    // A stored scope lists its own waivers (a 404 here, as nothing else is stubbed); Toadie is not asked.
+    await waitFor(() => expect(stub.requests.length).toBeGreaterThan(0));
+    expect(stub.requests.every((r) => r.url.startsWith("/api/v1/adrs/1/waivers?"))).toBe(true);
     off.unmount();
+    stub.requests.length = 0;
     renderWithProviders(<Harness adr={adrFixture({ conformanceEnabled: false, scopeQuery: null })} />);
     expect(screen.queryByRole("tab", { name: "Applies to" })).not.toBeInTheDocument();
     expect(stub.requests).toHaveLength(0);

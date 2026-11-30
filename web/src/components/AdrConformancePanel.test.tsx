@@ -42,6 +42,39 @@ describe("AdrConformancePanel", () => {
     expect(screen.queryByText(/^Stale: /)).not.toBeInTheDocument();
   });
 
+  test("Refresh is always there: with a summary, it asks for the summary again and the records follow", async () => {
+    const stub = stubConformance(() => answer());
+    const user = userEvent.setup();
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    await screen.findByRole("table", { name: "Assets by conformance status" });
+    expect(screen.getAllByRole("button", { name: "Refresh" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(summaryCalls(stub)).toHaveLength(2));
+    expect(await screen.findByRole("table", { name: "Assets by conformance status" })).toBeInTheDocument();
+  });
+
+  test("Refresh is there while the summary is loading and when it failed, and rests (still focusable) while a page of records is on its way", async () => {
+    const stub = stubFetch((request) => {
+      if (isRecordsRequest(request.url)) return new Promise(() => undefined) as never;
+      return answer();
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    await waitFor(() => expect(refresh).toHaveAttribute("aria-disabled", "true"));
+    expect(refresh).not.toBeDisabled();
+    await user.click(refresh);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(summaryCalls(stub)).toHaveLength(1);
+  });
+
+  test("the summary's failure keeps Refresh beside Retry", async () => {
+    stubConformance(() => jsonResponse(503, { type: "urn:hammurabi:problem:toadie-unavailable", title: "x", status: 503, detail: "down" }));
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  });
+
   test("fetches nothing and draws nothing for an ADR without a scope", async () => {
     const stub = stubConformance(() => answer());
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope={false} />);

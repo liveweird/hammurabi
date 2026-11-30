@@ -407,7 +407,9 @@ describe("AdrConformanceRecords (under the summary)", () => {
     renderWithProviders(panel());
     expect(await screen.findByText("The list of assets could not be drawn.")).toBeInTheDocument();
     bad = false;
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // The panel's own Refresh is there too; this one only draws the list again.
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh the list" }));
     await recordsTable();
     expect(screen.queryByText("The list of assets could not be drawn.")).not.toBeInTheDocument();
     expect(seen.records()).toHaveLength(2);

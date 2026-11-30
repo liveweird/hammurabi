@@ -184,8 +184,10 @@
       "asset": "Asset",
       "team": "Team",
       "status": "Status",
-      "review": "Review"
-    }
+      "review": "Review",
+      "waiver": "Waiver"
+    },
+    "refresh": "Refresh the list"
   },
   "link": {
     "newTab": " (opens in a new tab)",
@@ -243,6 +245,101 @@
       "overrides": "Overrides: {{from}} → {{to}}",
       "overridesChanged": "Overrides changed",
       "unset": "not set"
+    }
+  },
+  "waivers": {
+    "title": "Waivers",
+    "intro": "A waiver exempts one asset from this decision until a day. Anyone can ask for one; the Approver decides. Hammurabi sends a waiver in force to Toadie, which then reads the asset as exempt.",
+    "requestHint": "Ask with the Request waiver action on an asset above, or type the asset's name with Request a waiver.",
+    "closedNote": "Waivers can be requested only while the ADR is in force, has a scope and the conformance service is on.",
+    "filterState": "State",
+    "anyState": "Any state",
+    "clearState": "Clear the state filter",
+    "empty": "No waivers have been requested for this ADR.",
+    "emptyFiltered": "No waivers in this state.",
+    "linked": "The waiver you opened",
+    "gone": "This waiver no longer exists. It may have been withdrawn.",
+    "state": {
+      "REQUESTED": "Requested",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "REVOKED": "Revoked",
+      "EXPIRED": "Expired"
+    },
+    "notInForce": "Not in force",
+    "notInForceNote": "Its last day has passed or the ADR is no longer in force.",
+    "requestedLine": "Requested by {{name}} on {{when}}, until {{until}}.",
+    "requestedUntil": "Requested until {{until}}",
+    "decidedLine": {
+      "APPROVED": "Approved by {{name}} on {{when}}.",
+      "REJECTED": "Rejected by {{name}} on {{when}}.",
+      "REVOKED": "Revoked by {{name}} on {{when}}."
+    },
+    "lastDay": "Last exempt day: {{until}}",
+    "expiredAfter": "Expired after {{until}}, its last exempt day.",
+    "action": {
+      "approve": "Approve",
+      "reject": "Reject",
+      "revoke": "Revoke",
+      "withdraw": "Withdraw request"
+    },
+    "withdraw": {
+      "title": "Withdraw this request?",
+      "body": "This removes the request. You can ask again for the same asset."
+    },
+    "request": {
+      "open": "Request a waiver",
+      "row": "Request waiver",
+      "title": "Request a waiver",
+      "asset": "Asset",
+      "assetTitle": "Title (optional)",
+      "assetTitleHint": "A label for the asset, such as the name the list shows. At most 200 characters.",
+      "reason": "Reason",
+      "reasonHint": "One line. Once approved, the reason is sent to Toadie and shown to its users, so write it for readers outside this ADR.",
+      "until": "Needed until",
+      "untilHint": "The last day (UTC) the asset should be exempt: today or later.",
+      "submit": "Send request"
+    },
+    "decide": {
+      "approveTitle": "Approve the waiver",
+      "rejectTitle": "Reject the waiver",
+      "revokeTitle": "Revoke the waiver",
+      "until": "Exempt until",
+      "untilHint": "The last exempt day (UTC), from today up to {{max}}: the requested day, or the ADR's expiry date if that comes first.",
+      "note": "Note",
+      "noteHint": "Optional, shown with the decision. At most {{note, number}} characters."
+    },
+    "toast": {
+      "requested": "Waiver requested",
+      "approved": "Waiver approved",
+      "rejected": "Waiver rejected",
+      "revoked": "Waiver revoked",
+      "withdrawn": "Request withdrawn"
+    },
+    "problem": {
+      "title": "The title is one line of at most {{title, number}} characters, without control characters.",
+      "reasonRequired": "Write a reason.",
+      "reasonTooLong": "The reason is at most {{reason, number}} characters.",
+      "reasonInvalid": "The reason is one line of 1 to {{reason, number}} characters, without control or hidden direction characters.",
+      "dayInvalid": "Use a real day, as YYYY-MM-DD.",
+      "dayPast": "Choose today or a later day (UTC).",
+      "dayRefused": "The server refused this day: choose today or a later day (UTC).",
+      "untilTooLate": "The last day is at most {{max}}: the requested day, or the ADR's expiry date if that comes first.",
+      "untilRefused": "The server refused this day: choose a day from today up to {{max}} (UTC).",
+      "noteTooLong": "The note is at most {{note, number}} characters.",
+      "noteInvalid": "The note is optional text of at most {{note, number}} characters, without control or hidden direction characters.",
+      "untilNoRoom": "No day is left to grant: the requested day or the ADR's expiry date has passed."
+    },
+    "error": {
+      "conflictTitle": "This waiver has moved on",
+      "closed": "Waivers cannot be requested or approved now: the ADR is not in force, has no scope, its expiry date has passed or the conformance service is off. Reload the ADR to see its latest state.",
+      "duplicate": "This asset already has a waiver request pending or a waiver in force. Reload the ADR to see it; to change one in force, revoke it first.",
+      "settled": "Someone already decided or withdrew this waiver, so it cannot change this way. Reload the ADR to see its latest state.",
+      "capacity": "This ADR's waivers would exceed what Toadie accepts: at most 1,000 in force, and a limit on their total text. Revoke one first.",
+      "invalid": "The server refused this: check the asset, the reason and the days.",
+      "gone": "This ADR or waiver no longer exists.",
+      "blockedTitle": "This cannot be done now",
+      "requestBlockedTitle": "This request cannot be made now"
     }
   }
 }

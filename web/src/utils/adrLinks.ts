@@ -12,7 +12,7 @@ export const adrDiscussionPath = (id: number) => `${adrPath(id)}#${ADR_DISCUSSIO
 export const ADR_APPLIES_TO_ID = "applies-to";
 export const adrAppliesToPath = (id: number) => `${adrPath(id)}#${ADR_APPLIES_TO_ID}`;
 /** Stable fragment for the waivers section of the Applies to tab (where a waiver notice points). */
-const ADR_WAIVERS_ID = "waivers";
+export const ADR_WAIVERS_ID = "waivers";
 export const adrWaiversPath = (id: number) => `${adrPath(id)}#${ADR_WAIVERS_ID}`;
 export const adrIssuesPath = (id: number) => `${adrPath(id)}#${ADR_ISSUES_ID}`;
 /** The decision log: the read-only overview of what is in force, what was decided lately, what expires and what waits for a decision. */

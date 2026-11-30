@@ -8,6 +8,9 @@ const ILLEGAL_TRANSITION = "urn:hammurabi:problem:illegal-transition";
 const ADR_FROZEN = "urn:hammurabi:problem:adr-frozen";
 const DISCUSSION_CLOSED = "urn:hammurabi:problem:discussion-closed";
 const SUCCESSOR_NOT_ACCEPTED = "urn:hammurabi:problem:successor-not-accepted";
+const WAIVER_CLOSED = "urn:hammurabi:problem:waiver-closed";
+const WAIVER_DUPLICATE = "urn:hammurabi:problem:waiver-duplicate";
+const WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled";
 /** The typed 429 of everything the conformance service's shared limit causes; our own `adr-write` bucket's 429 is a plain one. */
 const TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy";
 /** The typed 503 of every call that got no answer from the conformance service (or a deployment without it). */
@@ -15,9 +18,18 @@ const TOADIE_UNAVAILABLE = "urn:hammurabi:problem:toadie-unavailable";
 
 /**
  * What went stale or is still missing under a write: the document moved on, the content froze, the lifecycle map refused the move, the
- * status closed the discussion, or the decision a successor replaces has not accepted it yet.
+ * status closed the discussion, the decision a successor replaces has not accepted it yet, or a waiver write met the window (the ADR is not
+ * in force, has no scope or the integration is off), a request already pending or in force for the asset, or a waiver that moved on.
  */
-export type AdrConflict = "revision" | "frozen" | "illegalTransition" | "discussionClosed" | "successorNotAccepted";
+export type AdrConflict =
+  | "revision"
+  | "frozen"
+  | "illegalTransition"
+  | "discussionClosed"
+  | "successorNotAccepted"
+  | "waiverClosed"
+  | "waiverDuplicate"
+  | "waiverSettled";
 
 const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
   [REVISION_CONFLICT]: "revision",
@@ -25,6 +37,9 @@ const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
   [ADR_FROZEN]: "frozen",
   [DISCUSSION_CLOSED]: "discussionClosed",
   [SUCCESSOR_NOT_ACCEPTED]: "successorNotAccepted",
+  [WAIVER_CLOSED]: "waiverClosed",
+  [WAIVER_DUPLICATE]: "waiverDuplicate",
+  [WAIVER_SETTLED]: "waiverSettled",
 };
 
 /** The typed conflict of a failed write, or null (not a 409, or an untyped one such as a name clash). */
@@ -52,7 +67,7 @@ export function toadieUnavailableDetail(err: unknown): string | null {
 }
 
 /** Which write failed — each has its own 400 (and 409) meaning. */
-export type AdrWriteKind = "create" | "save" | "transition" | "participants" | "tags" | "supersedes" | "detach" | "accept" | "discussion" | "enforcement";
+export type AdrWriteKind = "create" | "save" | "transition" | "participants" | "tags" | "supersedes" | "detach" | "accept" | "discussion" | "enforcement" | "waiver";
 
 /** The 400 of each write; a detach has no body and an accept's one field is the page's own, so neither has one to be invalid. */
 const INVALID: Record<Exclude<AdrWriteKind, "detach" | "accept">, ParseKeys> = {
@@ -64,6 +79,7 @@ const INVALID: Record<Exclude<AdrWriteKind, "detach" | "accept">, ParseKeys> = {
   supersedes: "adrs.error.supersedesInvalid",
   discussion: "adrs.discussion.error.invalid",
   enforcement: "conformance.error.enforcementInvalid",
+  waiver: "conformance.waivers.error.invalid",
 };
 
 /** The 404 of each write: the ADR is gone - or, for a detach or an accept, the pending successor is. */
@@ -78,6 +94,7 @@ const NOT_FOUND: Record<AdrWriteKind, ParseKeys> = {
   accept: "adrs.error.acceptGone",
   discussion: "adrs.discussion.error.gone",
   enforcement: "adrs.error.gone",
+  waiver: "conformance.waivers.error.gone",
 };
 
 const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
@@ -86,6 +103,9 @@ const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
   illegalTransition: "adrs.error.illegalTransition",
   discussionClosed: "adrs.discussion.error.closed",
   successorNotAccepted: "adrs.error.successorNotAccepted",
+  waiverClosed: "conformance.waivers.error.closed",
+  waiverDuplicate: "conformance.waivers.error.duplicate",
+  waiverSettled: "conformance.waivers.error.settled",
 };
 
 /** The untyped 409 of the writes that have their own meaning for it; every other write's is a name clash. */
@@ -94,6 +114,8 @@ const UNTYPED_CONFLICT: Partial<Record<AdrWriteKind, ParseKeys>> = {
   accept: "adrs.error.acceptConflict",
   // Every conflict of the enforcement PUT is typed; an untyped one can only mean the page is stale.
   enforcement: "adrs.error.revisionConflict",
+  // The plain 409s of an approval: 1,000 waivers in force, or a set too large for Toadie (revoking one makes room).
+  waiver: "conformance.waivers.error.capacity",
 };
 
 /** The fixed words of a failed ADR write — never the server's text. */

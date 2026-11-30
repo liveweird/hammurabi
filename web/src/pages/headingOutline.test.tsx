@@ -13,7 +13,7 @@ import { renderWithProviders } from "../test/render";
 
 /** Route patterns → a concrete path the page renders at. */
 function concretePath(pattern: string): string {
-  return pattern.replace(":id", "1");
+  return pattern.replace(":id", "1").replace(":waiverId", "7");
 }
 
 const ROUTE_PATTERNS = [...appSource.matchAll(/<Route\s+(?:index|path="([^"]+)")/g)]
@@ -32,6 +32,7 @@ const TAB_TITLES: Record<string, string> = {
   "/adrs": "ADRs · Hammurabi",
   "/adrs/new": "Raise an ADR · Hammurabi",
   "/adrs/:id": "ADRs · Hammurabi",
+  "/adrs/:id/waivers/:waiverId": "ADRs · Hammurabi",
   "/teams": "Teams · Hammurabi",
   "/teams/:id": "Teams · Hammurabi",
   "/tags": "Tags · Hammurabi",

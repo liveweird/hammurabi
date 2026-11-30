@@ -4,13 +4,11 @@ import { Button, Group, Select, Stack, Table, Text, Title, VisuallyHidden } from
 import { IconShieldCheck } from "@tabler/icons-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAdrConformanceRecords } from "../api/conformance";
-import { clampText, CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, teamFilterOptions, webLink, wholeCount, type ConformanceStatus } from "../utils/conformance";
-import classes from "../theme.module.css";
-import AdrConformanceReviewCell from "./AdrConformanceReviewCell";
+import { CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, teamFilterOptions, wholeCount, type ConformanceStatus } from "../utils/conformance";
+import AdrConformanceRecordRow from "./AdrConformanceRecordRow";
+import AdrWaiverRequestModal, { type WaiverRequestEntity } from "./AdrWaiverRequestModal";
 import CompactPagination from "./CompactPagination";
-import ConformanceLink from "./ConformanceLink";
 import ConformanceLoadAlert from "./ConformanceLoadAlert";
-import ConformanceStatusBadge from "./ConformanceStatusBadge";
 import EmptyState from "./EmptyState";
 import ErrorBoundary from "./ErrorBoundary";
 import FormErrorAlert from "./FormErrorAlert";
@@ -23,9 +21,11 @@ const RECORDS_STALE_MS = 10_000;
 /** What the filter reads of a summary row: its team name (the summary's own breakdown rows carry more). */
 type Team = { team: string | null };
 
-function RecordsList({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: readonly Team[]; summaryBusy: boolean }) {
+function RecordsList({ adrId, byTeam, summaryBusy, canRequestWaiver }: { adrId: number; byTeam: readonly Team[]; summaryBusy: boolean; canRequestWaiver: boolean }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  // The asset a "Request waiver" was pressed on: its modal opens over the list and is mounted only while it is open.
+  const [requesting, setRequesting] = useState<WaiverRequestEntity | null>(null);
   const [status, setStatus] = useState<ConformanceStatus | null>(null);
   const [team, setTeam] = useState<string | null>(null);
   // Enabled only once the summary has answered and is not being asked again: the server allows ONE call to Toadie in flight per user, so a
@@ -119,57 +119,20 @@ function RecordsList({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: re
                   <Table.Th>{t("conformance.records.column.team")}</Table.Th>
                   <Table.Th>{t("conformance.records.column.status")}</Table.Th>
                   <Table.Th>{t("conformance.records.column.review")}</Table.Th>
+                  {canRequestWaiver && <Table.Th>{t("conformance.records.column.waiver")}</Table.Th>}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {items.map((record, index) => {
-                  // The link is the server's (built from its own TOADIE_BROWSER_URL), and still only drawn when it passes the one gate.
-                  const entityLink = webLink(record.entityUrl);
-                  return (
-                    <Table.Tr key={`${index}-${record.entity.id}`} className={classes.topAligned}>
-                      <Table.Td className={classes.breakAnywhere}>
-                        {entityLink === null ? (
-                          <Text size="sm" ff="monospace">
-                            {clampText(record.entity.identifier, 200)}
-                          </Text>
-                        ) : (
-                          <ConformanceLink link={entityLink} monospace>
-                            {clampText(record.entity.identifier, 200)}
-                          </ConformanceLink>
-                        )}
-                        <Text size="xs" c="dimmed">
-                          {clampText(record.entity.blueprint, 100)}
-                        </Text>
-                        {record.entity.title !== null && record.entity.title !== "" && (
-                          <Text size="xs" c="dimmed">
-                            {clampText(record.entity.title, 300)}
-                          </Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td className={classes.breakWord}>
-                        {record.entity.team === null || record.entity.team === undefined ? (
-                          <Text size="sm" c="dimmed">
-                            —
-                          </Text>
-                        ) : (
-                          <Text size="sm">{clampText(record.entity.team, 100)}</Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        <ConformanceStatusBadge token={record.status} />
-                      </Table.Td>
-                      <Table.Td>
-                        <AdrConformanceReviewCell latest={record.latest} dueOn={record.dueOn} freshUntil={record.freshUntil} status={record.status} />
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
+                {items.map((record, index) => (
+                  <AdrConformanceRecordRow key={`${index}-${record.entity.id}`} record={record} onRequestWaiver={canRequestWaiver ? setRequesting : null} />
+                ))}
               </Table.Tbody>
             </WorkspaceTable>
           )}
         </div>
       )}
       <CompactPagination page={page} totalPages={totalPages} onChange={setPage} disabled={waiting} />
+      {requesting !== null && <AdrWaiverRequestModal adrId={adrId} entity={requesting} onClose={() => setRequesting(null)} />}
       <VisuallyHidden role="status" aria-live="polite">
         {answered ? t("conformance.records.announce", { count: Math.min(total, MAX_COUNT), page, pages: Math.max(1, totalPages) }) : ""}
       </VisuallyHidden>
@@ -182,7 +145,18 @@ function RecordsList({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: re
  * the summary and asks for nothing while the summary is being asked for (`summaryBusy`). Its own error boundary: Toadie's page is another
  * trust domain, and a surprise in it must not take the summary down with it.
  */
-export default function AdrConformanceRecords({ adrId, byTeam, summaryBusy }: { adrId: number; byTeam: readonly Team[]; summaryBusy: boolean }) {
+export default function AdrConformanceRecords({
+  adrId,
+  byTeam,
+  summaryBusy,
+  canRequestWaiver = false,
+}: {
+  adrId: number;
+  byTeam: readonly Team[];
+  summaryBusy: boolean;
+  /** The server's verdict on the ADR: each row then offers "Request waiver" (the asset is the row's own). */
+  canRequestWaiver?: boolean;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   // Bumping the key remounts the boundary (the panel's own fallback does the same); the cached pages go too, or the remount would draw the
@@ -200,13 +174,13 @@ export default function AdrConformanceRecords({ adrId, byTeam, summaryBusy }: { 
           <Stack gap="xs" align="flex-start">
             <Text size="sm">{t("conformance.records.crashed")}</Text>
             <Button size="compact-sm" variant="default" onClick={refresh}>
-              {t("conformance.panel.refresh")}
+              {t("conformance.records.refresh")}
             </Button>
           </Stack>
         </FormErrorAlert>
       }
     >
-      <RecordsList adrId={adrId} byTeam={byTeam} summaryBusy={summaryBusy} />
+      <RecordsList adrId={adrId} byTeam={byTeam} summaryBusy={summaryBusy} canRequestWaiver={canRequestWaiver} />
     </ErrorBoundary>
   );
 }

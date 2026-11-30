@@ -1,9 +1,19 @@
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Group, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { adrConflict, adrWriteError, toadieUnavailableDetail, type AdrWriteKind } from "../utils/adrErrors";
+import type { TFunction } from "i18next";
+import { adrConflict, adrWriteError, toadieUnavailableDetail, type AdrConflict, type AdrWriteKind } from "../utils/adrErrors";
 import { invalidateConformanceSummary } from "../utils/conformance";
 import FormErrorAlert from "./FormErrorAlert";
+
+/**
+ * The notice's title: "moved on" is right for a stale page and for a waiver that was decided meanwhile (`waiver-settled`); a waiver request
+ * or approval the window or a rival refuses (`waiver-closed`, `waiver-duplicate`) has not "moved on", it cannot be done now.
+ */
+function conflictTitle(conflict: AdrConflict, t: TFunction): string {
+  if (conflict === "waiverSettled") return t("conformance.waivers.error.conflictTitle");
+  return conflict === "waiverClosed" || conflict === "waiverDuplicate" ? t("conformance.waivers.error.blockedTitle") : t("adrs.error.conflictTitle");
+}
 
 /**
  * The inline failure of an ADR write. A typed conflict (the document moved on, the content froze, the lifecycle refused the move) means
@@ -40,7 +50,7 @@ export default function AdrWriteError({
     );
   }
   // The one conflict that is not a stale page: the ADR is current, the predecessor's Approver has yet to accept it.
-  const defaultTitle = conflict === "successorNotAccepted" ? t("adrs.error.successorNotAcceptedTitle") : t("adrs.error.conflictTitle");
+  const defaultTitle = conflict === "successorNotAccepted" ? t("adrs.error.successorNotAcceptedTitle") : conflictTitle(conflict, t);
   return (
     <Alert color="orange" variant="light" title={title ?? defaultTitle} role="alert">
       {message}

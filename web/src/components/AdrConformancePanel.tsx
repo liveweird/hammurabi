@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Alert, Badge, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
-import { useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { AdrEnforcementMode, AdrStatus } from "../api/adrs";
 import { getAdrConformance } from "../api/conformance";
 import type { components } from "../api/schema";
@@ -17,6 +17,7 @@ import LoadingBlock from "./LoadingBlock";
 import ScrollRegion from "./ScrollRegion";
 
 type Summary = components["schemas"]["ConformanceSummary"];
+type AdrConformance = components["schemas"]["AdrConformance"];
 
 /** A summary stays fresh for a minute (the server caches it as long): no polling, no refetch on focus, no retries. */
 const SUMMARY_STALE_MS = 60_000;
@@ -120,12 +121,14 @@ function SummaryView({
   ruleUrl,
   modes,
   summaryBusy,
+  canRequestWaiver,
 }: {
   adrId: number;
   summary: Summary;
   ruleUrl: string | null | undefined;
   modes: readonly AdrEnforcementMode[];
   summaryBusy: boolean;
+  canRequestWaiver: boolean;
 }) {
   const { t } = useTranslation();
   const legend = staleLegendKey(modes);
@@ -161,22 +164,25 @@ function SummaryView({
           {t(legend)}
         </Text>
       )}
-      <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} />
+      <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} canRequestWaiver={canRequestWaiver} />
     </Stack>
   );
 }
 
-function PanelBody({ adrId, status, modes }: { adrId: number; status: AdrStatus; modes: readonly AdrEnforcementMode[] }) {
+function PanelBody({
+  summary,
+  adrId,
+  status,
+  modes,
+  canRequestWaiver,
+}: {
+  summary: UseQueryResult<AdrConformance>;
+  adrId: number;
+  status: AdrStatus;
+  modes: readonly AdrEnforcementMode[];
+  canRequestWaiver: boolean;
+}) {
   const { t } = useTranslation();
-  const summary = useQuery({
-    // Outside the `["adrs"]` prefix: an ADR write refreshes that whole area and must not re-ask Toadie on every save.
-    queryKey: ["conformance", adrId],
-    queryFn: ({ signal }) => getAdrConformance(adrId, signal),
-    retry: false,
-    staleTime: SUMMARY_STALE_MS,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
   if (summary.isLoading) return <LoadingBlock />;
   if (summary.isError) {
     // Toadie's silence and its busyness each get a Retry; the server's one fixed sentence says why (the key, a lost rule), as its own line.
@@ -185,32 +191,22 @@ function PanelBody({ adrId, status, modes }: { adrId: number; status: AdrStatus;
   if (!summary.data?.pushed || summary.data.summary === null) {
     // A decision in force whose rule has not arrived is on its way (the outbox sends it within seconds); before that, it is not owed yet.
     return (
-      <Stack gap="xs" align="flex-start">
-        <Text size="sm" c="dimmed">
-          {t(status === "ACTIVE" ? "conformance.panel.notPushedActive" : "conformance.panel.notPushed")}
-        </Text>
-        <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
-          {t("conformance.panel.refresh")}
-        </Button>
-      </Stack>
+      <Text size="sm" c="dimmed">
+        {t(status === "ACTIVE" ? "conformance.panel.notPushedActive" : "conformance.panel.notPushed")}
+      </Text>
     );
   }
-  // Keyed by the answer: a boundary that caught one bad summary starts afresh with the next one, which its Refresh asks for.
+  // Keyed by the answer: a boundary that caught one bad summary starts afresh with the next one, which the panel's Refresh asks for.
   return (
-    <ErrorBoundary
-      key={summary.dataUpdatedAt}
-      fallback={
-        <FormErrorAlert>
-          <Stack gap="xs" align="flex-start">
-            <Text size="sm">{t("conformance.panel.crashed")}</Text>
-            <Button size="compact-sm" variant="default" loading={summary.isFetching} onClick={() => void summary.refetch()}>
-              {t("conformance.panel.refresh")}
-            </Button>
-          </Stack>
-        </FormErrorAlert>
-      }
-    >
-      <SummaryView adrId={adrId} summary={summary.data.summary} ruleUrl={summary.data.ruleUrl} modes={modes} summaryBusy={summary.isFetching} />
+    <ErrorBoundary key={summary.dataUpdatedAt} fallback={<FormErrorAlert>{t("conformance.panel.crashed")}</FormErrorAlert>}>
+      <SummaryView
+        adrId={adrId}
+        summary={summary.data.summary}
+        ruleUrl={summary.data.ruleUrl}
+        modes={modes}
+        summaryBusy={summary.isFetching}
+        canRequestWaiver={canRequestWaiver}
+      />
     </ErrorBoundary>
   );
 }
@@ -218,13 +214,16 @@ function PanelBody({ adrId, status, modes }: { adrId: number; status: AdrStatus;
 /**
  * How far the assets an ADR governs comply, from Toadie's summary (a counts table) and, under it, the records with their review (no
  * overrides editor); links into Toadie only when the server sent them. Fetches nothing unless the ADR has a scope. Its own error boundary:
- * Toadie's data is another trust domain, so a surprise in it must never take the ADR page down.
+ * Toadie's data is another trust domain, so a surprise in it must never take the ADR page down. **Refresh** is always there: it asks for the
+ * summary again and the records follow it (a rule reaches Toadie, and a waiver changes a record, a moment after the write). It rests, still
+ * focusable, while a page of records is on its way: the server allows one call to Toadie in flight per user.
  */
 export default function AdrConformancePanel({
   adrId,
   status,
   hasScope,
   modes = [],
+  canRequestWaiver = false,
 }: {
   adrId: number;
   status: AdrStatus;
@@ -234,16 +233,42 @@ export default function AdrConformancePanel({
    * only AUTOMATED the one that reads it as an old result, both a sentence that says either, none no legend.
    */
   modes?: readonly AdrEnforcementMode[];
+  /** The server's verdict on the ADR (`canRequestWaiver`): a row of the records then offers "Request waiver". */
+  canRequestWaiver?: boolean;
 }) {
   const { t } = useTranslation();
+  const summary = useQuery({
+    // Outside the `["adrs"]` prefix: an ADR write refreshes that whole area and must not re-ask Toadie on every save.
+    queryKey: ["conformance", adrId],
+    queryFn: ({ signal }) => getAdrConformance(adrId, signal),
+    enabled: hasScope,
+    retry: false,
+    staleTime: SUMMARY_STALE_MS,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const recordsFetching = useIsFetching({ queryKey: ["conformance", adrId, "records"] }) > 0;
   if (!hasScope) return null;
   return (
     <Stack gap="xs">
-      <Title order={4} size="h5">
-        {t("conformance.panel.title")}
-      </Title>
+      <Group justify="space-between" align="center">
+        <Title order={4} size="h5">
+          {t("conformance.panel.title")}
+        </Title>
+        <Button
+          size="compact-sm"
+          variant="default"
+          loading={summary.isFetching}
+          aria-disabled={recordsFetching || undefined}
+          onClick={() => {
+            if (!recordsFetching) void summary.refetch();
+          }}
+        >
+          {t("conformance.panel.refresh")}
+        </Button>
+      </Group>
       <ErrorBoundary fallback={<FormErrorAlert>{t("conformance.panel.crashed")}</FormErrorAlert>}>
-        <PanelBody adrId={adrId} status={status} modes={modes} />
+        <PanelBody summary={summary} adrId={adrId} status={status} modes={modes} canRequestWaiver={canRequestWaiver} />
       </ErrorBoundary>
     </Stack>
   );

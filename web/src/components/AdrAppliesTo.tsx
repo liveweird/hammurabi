@@ -12,6 +12,7 @@ import classes from "../theme.module.css";
 import AdrConformancePanel from "./AdrConformancePanel";
 import AdrEnforcementEditor from "./AdrEnforcementEditor";
 import AdrEnforcementView from "./AdrEnforcementView";
+import AdrWaivers from "./AdrWaivers";
 import AdrWriteError from "./AdrWriteError";
 import ConfirmActionModal from "./ConfirmActionModal";
 
@@ -56,8 +57,9 @@ function RemoveScope({ adr }: { adr: AdrResponse }) {
 
 /**
  * The "Applies to" tab. Integration on: the read-only view for everyone in every status, Edit for whoever `canEditEnforcement` says (the
- * form), and Toadie's conformance panel when the ADR has a scope. Integration off with a stored scope: ONLY that scope and the one Remove
- * action for those who may edit, so an ADR on a switched-off deployment is not stuck; nothing is fetched.
+ * form), and, when the ADR has a scope, Toadie's conformance panel. Integration off with a stored scope: that scope and the one Remove
+ * action for those who may edit, so an ADR on a switched-off deployment is not stuck, and no call to Toadie is made. With a scope, either way,
+ * the ADR's own waivers are listed (our data, no Toadie call), so a waiver can still be withdrawn, rejected or revoked.
  */
 export default function AdrAppliesTo({ adr }: { adr: AdrResponse }) {
   const { t } = useTranslation();
@@ -85,7 +87,12 @@ export default function AdrAppliesTo({ adr }: { adr: AdrResponse }) {
             </Button>
           )}
           {!enabled && adr.canEditEnforcement && <RemoveScope adr={adr} />}
-          {enabled && <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} modes={enforcementModes(adr)} />}
+          {enabled && (
+            <AdrConformancePanel adrId={adr.id} status={adr.status} hasScope={adr.scopeQuery !== null} modes={enforcementModes(adr)} canRequestWaiver={adr.canRequestWaiver} />
+          )}
+          {/* Not behind the integration: the server lets a waiver be withdrawn, rejected or revoked in every state, so the list and the
+              server's verdict buttons stay reachable on a switched-off deployment (a request is still `canRequestWaiver`, which is false there). */}
+          {adr.scopeQuery !== null && <AdrWaivers adr={adr} />}
         </>
       )}
     </Stack>

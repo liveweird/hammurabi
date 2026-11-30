@@ -17,7 +17,7 @@ import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
 import EditPageLoadState from "../components/EditPageLoadState";
 import PageHeader from "../components/PageHeader";
 import { useDeleteConfirm } from "../hooks/useDeleteConfirm";
-import { ADR_APPLIES_TO_ID, ADR_DISCUSSION_ID, ADR_ISSUES_ID, ADR_VALIDITY_ID, adrsPath } from "../utils/adrLinks";
+import { ADR_APPLIES_TO_ID, ADR_DISCUSSION_ID, ADR_ISSUES_ID, ADR_VALIDITY_ID, ADR_WAIVERS_ID, adrsPath } from "../utils/adrLinks";
 import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
 import { loadErrorMessage, saveErrorMessage } from "../utils/saveError";
 import { WORKSPACE_MAX_WIDTH } from "../utils/layout";
@@ -31,20 +31,27 @@ import styles from "./AdrWorkspace.module.css";
  * follow, and each write carries the revision the page holds.
  */
 export default function AdrDetails() {
-  const { id } = useParams();
-  return <AdrDetailsPage key={id} id={Number(id)} />;
+  const { id, waiverId } = useParams();
+  // `/adrs/:id/waivers/:waiverId` (the link Toadie shows beside a waiver) is this page with the waivers section as its target.
+  return <AdrDetailsPage key={id} id={Number(id)} onWaiver={waiverId !== undefined} />;
 }
 
-function AdrDetailsPage({ id }: { id: number }) {
+function AdrDetailsPage({ id, onWaiver }: { id: number; onWaiver: boolean }) {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const admin = useAdmin();
   const [editing, setEditing] = useState(false);
-  const sectionId = location.hash.slice(1);
+  const sectionId = onWaiver ? ADR_WAIVERS_ID : location.hash.slice(1);
+  // The waivers are a section of the Applies to tab. An ADR without that tab (no scope, or no integration) shows the document, silently
+  // (`AdrMainPane` falls back), and the missing heading is simply not focused.
   const linkedTab: AdrTab | null =
-    sectionId === ADR_DISCUSSION_ID || sectionId === ADR_ISSUES_ID ? sectionId : sectionId === ADR_APPLIES_TO_ID ? "appliesTo" : null;
+    sectionId === ADR_DISCUSSION_ID || sectionId === ADR_ISSUES_ID
+      ? sectionId
+      : sectionId === ADR_APPLIES_TO_ID || sectionId === ADR_WAIVERS_ID
+        ? "appliesTo"
+        : null;
   // A navigation supplies the initial tab. Manual switches on that visit keep the mounted drafts.
   const [selectedTab, setSelectedTab] = useState<{ locationKey: string; tab: AdrTab } | null>(null);
   const tab = selectedTab?.locationKey === location.key ? selectedTab.tab : linkedTab ?? "document";

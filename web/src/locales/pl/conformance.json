@@ -186,8 +186,10 @@
       "asset": "Zasób",
       "team": "Zespół",
       "status": "Status",
-      "review": "Przegląd"
-    }
+      "review": "Przegląd",
+      "waiver": "Zwolnienie"
+    },
+    "refresh": "Odśwież listę"
   },
   "link": {
     "newTab": " (otwiera się w nowej karcie)",
@@ -249,6 +251,101 @@
       "overrides": "Wyjątki: {{from}} → {{to}}",
       "overridesChanged": "Zmieniono wyjątki",
       "unset": "nie ustawiono"
+    }
+  },
+  "waivers": {
+    "title": "Zwolnienia",
+    "intro": "Zwolnienie wyłącza jeden zasób spod tej decyzji do wskazanego dnia. Wniosek może złożyć każdy/a; decyduje osoba zatwierdzająca. Obowiązujące zwolnienie Hammurabi wysyła do Toadie, które wtedy uznaje zasób za zwolniony.",
+    "requestHint": "Złóż wniosek akcją „Wnioskuj o zwolnienie” przy zasobie powyżej albo wpisz nazwę zasobu przyciskiem „Złóż wniosek o zwolnienie”.",
+    "closedNote": "Wnioski o zwolnienie można składać tylko wtedy, gdy ADR obowiązuje, ma zakres, a usługa zgodności jest włączona.",
+    "filterState": "Stan",
+    "anyState": "Dowolny stan",
+    "clearState": "Wyczyść filtr stanu",
+    "empty": "Nie złożono żadnych wniosków o zwolnienie dla tego ADR.",
+    "emptyFiltered": "Brak zwolnień w tym stanie.",
+    "linked": "Otwarte zwolnienie",
+    "gone": "To zwolnienie już nie istnieje. Mogło zostać wycofane.",
+    "state": {
+      "REQUESTED": "Wnioskowane",
+      "APPROVED": "Zatwierdzone",
+      "REJECTED": "Odrzucone",
+      "REVOKED": "Cofnięte",
+      "EXPIRED": "Wygasłe"
+    },
+    "notInForce": "Nie obowiązuje",
+    "notInForceNote": "Minął jego ostatni dzień albo ADR już nie obowiązuje.",
+    "requestedLine": "Wniosek: {{name}}, {{when}}, do dnia {{until}}.",
+    "requestedUntil": "Wnioskowane do dnia {{until}}",
+    "decidedLine": {
+      "APPROVED": "Zatwierdzenie: {{name}}, {{when}}.",
+      "REJECTED": "Odrzucenie: {{name}}, {{when}}.",
+      "REVOKED": "Cofnięcie: {{name}}, {{when}}."
+    },
+    "lastDay": "Ostatni dzień zwolnienia: {{until}}",
+    "expiredAfter": "Wygasło po dniu {{until}}, swoim ostatnim dniu zwolnienia.",
+    "action": {
+      "approve": "Zatwierdź",
+      "reject": "Odrzuć",
+      "revoke": "Cofnij",
+      "withdraw": "Wycofaj wniosek"
+    },
+    "withdraw": {
+      "title": "Wycofać ten wniosek?",
+      "body": "To usuwa wniosek. Dla tego samego zasobu możesz złożyć go ponownie."
+    },
+    "request": {
+      "open": "Złóż wniosek o zwolnienie",
+      "row": "Wnioskuj o zwolnienie",
+      "title": "Wniosek o zwolnienie",
+      "asset": "Zasób",
+      "assetTitle": "Tytuł (opcjonalnie)",
+      "assetTitleHint": "Etykieta zasobu, na przykład nazwa z listy. Najwyżej 200 znaków.",
+      "reason": "Uzasadnienie",
+      "reasonHint": "Jedna linia. Po zatwierdzeniu uzasadnienie trafia do Toadie i jest widoczne dla jego użytkowników, więc pisz je dla osób spoza tego ADR.",
+      "until": "Potrzebne do dnia",
+      "untilHint": "Ostatni dzień (UTC), w którym zasób ma być zwolniony: dziś lub później.",
+      "submit": "Wyślij wniosek"
+    },
+    "decide": {
+      "approveTitle": "Zatwierdź zwolnienie",
+      "rejectTitle": "Odrzuć zwolnienie",
+      "revokeTitle": "Cofnij zwolnienie",
+      "until": "Zwolnienie do dnia",
+      "untilHint": "Ostatni dzień zwolnienia (UTC), od dziś do {{max}}: dnia z wniosku albo daty wygaśnięcia ADR, jeśli jest wcześniejsza.",
+      "note": "Notatka",
+      "noteHint": "Opcjonalna, widoczna przy decyzji. Najwyżej {{note, number}} znaków."
+    },
+    "toast": {
+      "requested": "Złożono wniosek o zwolnienie",
+      "approved": "Zatwierdzono zwolnienie",
+      "rejected": "Odrzucono wniosek",
+      "revoked": "Cofnięto zwolnienie",
+      "withdrawn": "Wycofano wniosek"
+    },
+    "problem": {
+      "title": "Tytuł to jedna linia, najwyżej {{title, number}} znaków, bez znaków sterujących.",
+      "reasonRequired": "Wpisz uzasadnienie.",
+      "reasonTooLong": "Uzasadnienie ma najwyżej {{reason, number}} znaków.",
+      "reasonInvalid": "Uzasadnienie to jedna linia od 1 do {{reason, number}} znaków, bez znaków sterujących i ukrytych znaków kierunku.",
+      "dayInvalid": "Podaj prawdziwy dzień w formacie RRRR-MM-DD.",
+      "dayPast": "Wybierz dzisiejszy lub późniejszy dzień (UTC).",
+      "dayRefused": "Serwer odrzucił ten dzień: wybierz dzisiejszy lub późniejszy dzień (UTC).",
+      "untilTooLate": "Ostatni dzień to najwyżej {{max}}: dzień z wniosku albo data wygaśnięcia ADR, jeśli jest wcześniejsza.",
+      "untilRefused": "Serwer odrzucił ten dzień: wybierz dzień od dziś do {{max}} (UTC).",
+      "noteTooLong": "Notatka ma najwyżej {{note, number}} znaków.",
+      "noteInvalid": "Notatka jest opcjonalna: to tekst do {{note, number}} znaków, bez znaków sterujących i ukrytych znaków kierunku.",
+      "untilNoRoom": "Nie został żaden dzień do przyznania: minął dzień z wniosku albo data wygaśnięcia ADR."
+    },
+    "error": {
+      "conflictTitle": "To zwolnienie się zmieniło",
+      "closed": "Nie można teraz złożyć ani zatwierdzić wniosku: ADR nie obowiązuje, nie ma zakresu, minęła jego data wygaśnięcia albo usługa zgodności jest wyłączona. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
+      "duplicate": "Ten zasób ma już oczekujący wniosek albo obowiązujące zwolnienie. Wczytaj ADR ponownie, aby je zobaczyć; aby zmienić obowiązujące zwolnienie, najpierw je cofnij.",
+      "settled": "Ktoś już rozpatrzył albo wycofał to zwolnienie, więc ta zmiana nie jest możliwa. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
+      "capacity": "Zwolnienia tego ADR przekroczyłyby limity Toadie: najwyżej 1000 obowiązujących i limit łącznej długości tekstów. Najpierw cofnij jedno z nich.",
+      "invalid": "Serwer odrzucił zmianę: sprawdź zasób, uzasadnienie i dni.",
+      "gone": "Ten ADR lub to zwolnienie już nie istnieje.",
+      "blockedTitle": "Nie można tego teraz zrobić",
+      "requestBlockedTitle": "Nie można teraz złożyć wniosku"
     }
   }
 }

@@ -5,6 +5,7 @@ import { isRecordsRequest, recordsAnswer } from "../test/conformanceFixtures";
 import { noContent, stubFetch } from "../test/fetchStub";
 import { jsonResponse } from "../test/http";
 import { renderWithProviders, screen, waitFor, within } from "../test/render";
+import { waiverFixture, waiversAnswer } from "../test/waiverFixtures";
 import AdrAppliesTo from "./AdrAppliesTo";
 
 const ENFORCED = {
@@ -98,8 +99,8 @@ describe("AdrAppliesTo", () => {
     expect(screen.queryByRole("textbox", { name: "Scope query" })).not.toBeInTheDocument();
   });
 
-  test("on a switched-off deployment only the stored scope and Remove scope show, nothing is fetched, and the removal is one PUT with a null scope", async () => {
-    const stub = stubFetch((r) => (r.method === "PUT" ? noContent() : jsonResponse(200, SUMMARY)));
+  test("on a switched-off deployment the stored scope, Remove scope and the waivers show, Toadie is not asked, and the removal is one PUT with a null scope", async () => {
+    const stub = stubFetch((r) => (r.method === "PUT" ? noContent() : r.url.startsWith("/api/v1/adrs/1/waivers?") ? jsonResponse(200, { items: [], page: 1, pageSize: 10, total: 0 }) : jsonResponse(200, SUMMARY)));
     const user = userEvent.setup();
     renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "SOLUTION_DRAFT", revision: 8, conformanceEnabled: false, ...ENFORCED })} />);
     expect(screen.getByText(/not switched on in this deployment/)).toBeInTheDocument();
@@ -112,7 +113,10 @@ describe("AdrAppliesTo", () => {
     const put = stub.find("PUT", "/api/v1/adrs/1/enforcement");
     expect(put?.headers.get("X-Expected-Revision")).toBe("8");
     expect(put?.body).toEqual({ scopeQuery: null, enforcement: ENFORCED.enforcement, overrides: ENFORCED.overrides });
-    expect(stub.requests.filter((r) => r.method === "GET")).toHaveLength(0);
+    // Only our own waivers are read: no summary, no records, no preview.
+    expect(stub.requests.filter((r) => r.method === "GET").every((r) => r.url.startsWith("/api/v1/adrs/1/waivers?"))).toBe(true);
+    // A request is the server's verdict, which is false where the integration is off.
+    expect(screen.queryByRole("button", { name: "Request a waiver" })).not.toBeInTheDocument();
   });
 
   test("a decision in force on a switched-off deployment cannot lose its scope: the sentence replaces the button", () => {
@@ -130,6 +134,37 @@ describe("AdrAppliesTo", () => {
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove scope" }));
     expect(await screen.findByText(/Someone else changed this ADR/)).toBeInTheDocument();
     expect(screen.getByTestId("scope-query")).toBeInTheDocument();
+  });
+
+  test("the waivers section follows the panel: with the integration on and a scope, it lists the waivers and carries the server's verdict on requests", async () => {
+    stubFetch((r) => (r.url.startsWith("/api/v1/adrs/1/waivers?") ? jsonResponse(200, { items: [], page: 1, pageSize: 10, total: 0 }) : r.url.endsWith("/conformance") ? jsonResponse(200, SUMMARY) : isRecordsRequest(r.url) ? recordsAnswer([]) : null));
+    const first = renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canRequestWaiver: true, ...ENFORCED })} />);
+    expect(screen.getByRole("heading", { name: "Waivers" })).toHaveAttribute("id", "waivers");
+    expect(await screen.findByText("No waivers have been requested for this ADR.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request a waiver" })).toBeInTheDocument();
+    first.unmount();
+    renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canRequestWaiver: false, ...ENFORCED })} />);
+    expect(screen.queryByRole("button", { name: "Request a waiver" })).not.toBeInTheDocument();
+  });
+
+  test("a switched-off deployment still lists the waivers of an ADR with a scope, with the server's verdict buttons; none without a scope or while the form is open", async () => {
+    const calls = stubFetch((r) => (r.url.startsWith("/api/v1/adrs/1/waivers?") ? waiversAnswer([waiverFixture({ canReject: true })]) : null));
+    const user = userEvent.setup();
+    const off = renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: false, ...ENFORCED })} />);
+    expect(screen.getByRole("heading", { name: "Waivers" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reject checkout (service)" })).toBeInTheDocument();
+    expect(screen.getByText(/the conformance service is on/)).toBeInTheDocument();
+    off.unmount();
+    calls.requests.length = 0;
+    const none = renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, scopeQuery: null })} />);
+    expect(screen.queryByRole("heading", { name: "Waivers" })).not.toBeInTheDocument();
+    none.unmount();
+    expect(calls.requests.some((r) => r.url.includes("/waivers"))).toBe(false);
+    stubFetch((r) => (r.url.endsWith("/conformance") ? jsonResponse(200, SUMMARY) : r.url.startsWith("/api/v1/adrs/1/waivers?") ? jsonResponse(200, { items: [], page: 1, pageSize: 10, total: 0 }) : recordsAnswer([])));
+    renderWithProviders(<AdrAppliesTo adr={adrFixture({ status: "ACTIVE", conformanceEnabled: true, canEditEnforcement: true, ...ENFORCED })} />);
+    expect(screen.getByRole("heading", { name: "Waivers" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("heading", { name: "Waivers" })).not.toBeInTheDocument();
   });
 
   test("stored overrides without a scope are shown read-only, not hidden behind the no-scope sentence", () => {

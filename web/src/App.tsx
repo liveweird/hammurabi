@@ -247,6 +247,8 @@ export default function App() {
             <Route path="adrs" element={<Adrs />} />
             <Route path="adrs/new" element={<CreateAdr />} />
             <Route path="adrs/:id" element={<AdrDetails />} />
+            {/* The link the pushed waiver set carries (Toadie shows it beside an exempt asset): the ADR's waivers, on that waiver. */}
+            <Route path="adrs/:id/waivers/:waiverId" element={<AdrDetails />} />
             <Route path="teams" element={<Teams />} />
             <Route path="teams/:id" element={<TeamDetails />} />
             {/* The management surface — ADMIN only, guarded once here (the pages no longer redirect themselves). */}

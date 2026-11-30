@@ -101,4 +101,41 @@ class AdrRowLockTest {
             }
         }
     }
+
+    @Test
+    fun `a waiver write takes the same lock - free beside a key-share, queued behind another writer`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val withdrawn = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("to-withdraw"))
+            OpenTransaction().use { fk ->
+                fk.execute("SELECT id FROM adrs WHERE id = ${adr.id} FOR KEY SHARE")
+                val requested = promptly { cast.stranger.client.requestWaiver(adr.id, waiverRequest("beside-key-share")) }
+                assertEquals(HttpStatusCode.Created, requested.status, "a request beside a key-share")
+                val deleted = promptly { cast.stranger.client.deleteWaiver(adr.id, withdrawn.id) }
+                assertEquals(HttpStatusCode.NoContent, deleted.status, "a withdrawal beside a key-share")
+            }
+            OpenTransaction().use { writer ->
+                writer.execute("SELECT id FROM adrs WHERE id = ${adr.id} FOR NO KEY UPDATE")
+                coroutineScope {
+                    val pending = async(Dispatchers.Default) { cast.stranger.client.requestWaiver(adr.id, waiverRequest("waits-for-lock")) }
+                    awaitLockWait("adrs")
+                    assertFalse(pending.isCompleted, "the request waits while a lifecycle move may be in flight")
+                    writer.close()
+                    assertEquals(HttpStatusCode.Created, promptly { pending.await() }.status)
+                }
+            }
+            // And it is judged AFTER the lock: an ADR that stopped being ACTIVE while the request waited refuses it.
+            OpenTransaction().use { writer ->
+                writer.execute("UPDATE adrs SET status = 'WITHDRAWN' WHERE id = ${adr.id}")
+                coroutineScope {
+                    val pending = async(Dispatchers.Default) { cast.stranger.client.requestWaiver(adr.id, waiverRequest("too-late")) }
+                    awaitLockWait("adrs")
+                    writer.execute("COMMIT")
+                    assertEquals(HttpStatusCode.Conflict, promptly { pending.await() }.status, "the window is judged under the lock")
+                }
+            }
+        }
+    }
 }

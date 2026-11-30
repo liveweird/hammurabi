@@ -20,6 +20,8 @@ import ch.nokillswit.adrs.AdrService
 import ch.nokillswit.adrs.AdrServiceKey
 import ch.nokillswit.adrs.AdrSuccessorService
 import ch.nokillswit.adrs.AdrTagService
+import ch.nokillswit.adrs.AdrWaiverService
+import ch.nokillswit.adrs.AdrWaiverServiceKey
 import ch.nokillswit.adrs.OVERVIEW_EXPIRING_DAYS_MAX
 import ch.nokillswit.auth.PasswordResetService
 import ch.nokillswit.auth.PasswordResetServiceKey
@@ -313,6 +315,8 @@ suspend fun Application.configureDatabase() {
     )
     val adrService = AdrService(database, adrParticipants, adrEvents, adrDiscussion, adrTags, adrSuccessors, conformance)
     attributes.put(AdrServiceKey, adrService)
+    // The waivers (V26, 1.7.0): a deployment without the integration takes none.
+    attributes.put(AdrWaiverServiceKey, AdrWaiverService(database, adrEvents, toadieConfig.enabled))
     // The proxies of Toadie's summary, records and preview (1.4.0): they hold the 60 s summary cache the push's delivery invalidates.
     val conformanceService = AdrConformanceService(adrService)
     attributes.put(AdrConformanceServiceKey, conformanceService)

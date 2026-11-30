@@ -95,6 +95,17 @@ private fun discussionBodyLimit(method: HttpMethod, path: String): Long? = when 
 }
 
 /**
+ * A waiver request (1.7.0): `POST /api/v1/adrs/{id}/waivers`, the asset's two names (200 units each), an optional title of 200 units,
+ * a reason of 2,000 and a day. A raw non-ASCII BMP unit is at most 3 bytes in UTF-8, so the text is at most about 7.9 KB, and a client
+ * that `\u`-escapes every unit (6 bytes a unit) sends at most about 15.7 KB: inside [MAX_SMALL_REQUEST_BODY_BYTES].
+ */
+private val WAIVER_REQUEST_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers$")
+
+/** The waiver writes' ceilings (a separate function keeps [requestBodyLimit] flat); null = not a waiver write. */
+private fun waiverBodyLimit(method: HttpMethod, path: String): Long? =
+    if (method == HttpMethod.Post && WAIVER_REQUEST_PATH.matches(path)) MAX_SMALL_REQUEST_BODY_BYTES else null
+
+/**
  * The path as ROUTING sees it, which is what the ceilings must match: the raw request path split on `/`, empty segments dropped (routing
  * ignores a trailing or doubled slash) and every segment percent-decoded (`/api/v1/%6Cogin` is `/api/v1/login` to routing). Matching
  * the raw text let an encoded letter slip past every ceiling to the 512 KiB global one. A segment that does not decode cannot route
@@ -108,7 +119,7 @@ internal fun routedPath(rawPath: String): String = try {
 
 /**
  * The body ceiling of this call: [MAX_SMALL_REQUEST_BODY_BYTES] for the anonymous auth POSTs, the ADR transition and participants
- * writes and a discussion state PUT, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or enforcement PUT,
+ * writes, a discussion state PUT and a waiver request, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or enforcement PUT,
  * [MAX_DISCUSSION_REQUEST_BODY_BYTES]
  * for a discussion entry post or edit, else [MAX_REQUEST_BODY_BYTES]. Matched against the
  * [routedPath], so an encoded spelling of the same route gets the same ceiling.
@@ -123,7 +134,7 @@ internal fun requestBodyLimit(call: ApplicationCall): Long {
         method == HttpMethod.Post && path == "/api/v1/adrs" -> MAX_ADR_REQUEST_BODY_BYTES
         method == HttpMethod.Put && ADR_DOCUMENT_PATH.matches(path) -> MAX_ADR_REQUEST_BODY_BYTES
         method == HttpMethod.Put && ADR_ENFORCEMENT_PATH.matches(path) -> MAX_ADR_REQUEST_BODY_BYTES
-        else -> discussionBodyLimit(method, path) ?: MAX_REQUEST_BODY_BYTES
+        else -> discussionBodyLimit(method, path) ?: waiverBodyLimit(method, path) ?: MAX_REQUEST_BODY_BYTES
     }
 }
 

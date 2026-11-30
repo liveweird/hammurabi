@@ -92,5 +92,14 @@ class AdrsRoute {
                 class State(val parent: Entry)
             }
         }
+
+        /** `/adrs/{id}/waivers` (1.7.0): the requests to exempt one asset from the rule. */
+        @Serializable
+        @Resource("waivers")
+        class Waivers(val parent: Id) {
+            @Serializable
+            @Resource("{waiverId}")
+            class Waiver(val parent: Waivers, val waiverId: UInt)
+        }
     }
 }

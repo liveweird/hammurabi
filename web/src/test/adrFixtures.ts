@@ -44,6 +44,7 @@ export function adrFixture(overrides: Partial<AdrResponse> = {}): AdrResponse {
     overrides: [],
     canEditEnforcement: true,
     conformanceEnabled: false,
+    canRequestWaiver: false,
     ...overrides,
   };
 }

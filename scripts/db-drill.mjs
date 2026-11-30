@@ -11,7 +11,7 @@
 // writes telemetry at boot); (6) start the app: "Flyway applied 0 migration(s)", both logins work, the accented ADR is found by
 // `text=zolw`, a duplicate name is 409, a new ADR takes the next number, a live backup works; (7) `--replace` over a database AHEAD of
 // the dump (an extra table with a foreign key into adrs, a fake higher Flyway row, an extra ADR): afterwards exactly the dump;
-// (8) the forward migration: a V24-shaped database (V25's conformance report marker table dropped), dump, restore, start: one migration applied;
+// (8) the forward migration: a V25-shaped database (V26's waiver table and `adrs.waiver_revision` dropped), dump, restore, start: one migration applied;
 // (9) tear down.
 //
 // By default it BUILDS the image from the working tree under its own project (`docker compose -p hammurabi-backup-drill build app`).
@@ -49,9 +49,16 @@ const override = join(work, "compose.override.yaml");
 const PASSWORD = "hammurabi-drill-1";
 const ACCENTED_NAME = "Żółw jako wzorzec trwałości";
 // The forward-migration step (8) models the newest migration as "not yet applied": it undoes this one by hand. When a newer migration
-// lands, repoint the shape and version at it (the step asserts the migration directory ends exactly at this version). V25 is a whole new
-// table, so undoing it is dropping the table (the older shapes added a column); `columns` is the shape the migration must restore.
-const FORWARD = { version: 25, table: "adr_conformance_reports", columns: "adr_id,period_start,reported_at,retry_at" };
+// lands, repoint the shape and version at it (the step asserts the migration directory ends exactly at this version). V26 is a whole new
+// table PLUS a column on `adrs`, so undoing it is dropping the table and then the column (`undoExtra`, `adrs.waiver_revision` with its
+// CHECK); `columns` is the table shape the migration must restore, and the column must come back as 0 on every restored ADR.
+const FORWARD = {
+  version: 26,
+  table: "adr_waivers",
+  columns: "id,adr_id,blueprint,identifier,entity_key,entity_title,reason,requested_until,state,requested_by,requested_at,decided_by,decided_at,decision_note,until,marked_as_deleted,deleted_at",
+  undoExtra: "ALTER TABLE adrs DROP COLUMN waiver_revision;",
+  extraColumn: { table: "adrs", name: "waiver_revision" },
+};
 
 writeFileSync(
   override,
@@ -311,15 +318,19 @@ INSERT INTO flyway_schema_history (installed_rank, version, description, type, s
   await startApp();
   check(appLog().includes("Flyway applied 0 migration(s)"), "step 7: the app boots on the replaced database, applying 0 migrations");
 
-  // ---- 8. forward migration: a V24-shaped database restored into a newer app
+  // ---- 8. forward migration: a V25-shaped database restored into a newer app
   log(`step 8: forward migration (V${FORWARD.version} undone by hand, then applied on boot)`);
   check(latest === FORWARD.version, `step 8: the newest migration is V${latest}, the one this step models (a newer one: repoint FORWARD at it)`);
   stopApp();
-  psql(`DROP TABLE ${FORWARD.table}; DELETE FROM flyway_schema_history WHERE version = '${FORWARD.version}';`);
+  psql(`DROP TABLE ${FORWARD.table}; ${FORWARD.undoExtra} DELETE FROM flyway_schema_history WHERE version = '${FORWARD.version}';`);
+  const hasExtraColumn = () =>
+    psql(`SELECT EXISTS (SELECT FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = '${FORWARD.extraColumn.table}' AND column_name = '${FORWARD.extraColumn.name}')`) === "t";
   check(
     psql(`SELECT to_regclass('public.${FORWARD.table}') IS NULL`) === "t" &&
+      !hasExtraColumn() &&
       psql(`SELECT count(*) = 0 FROM flyway_schema_history WHERE version = '${FORWARD.version}'`) === "t",
-    `step 8: the older shape has no ${FORWARD.table} and no Flyway row for V${FORWARD.version}`,
+    `step 8: the older shape has no ${FORWARD.table}, no ${FORWARD.extraColumn.table}.${FORWARD.extraColumn.name} and no Flyway row for V${FORWARD.version}`,
   );
   const old = join(work, "old.dump");
   check(script("db-backup.sh", [old]).status === 0, "step 8: dumped the older-shaped database");
@@ -334,8 +345,12 @@ INSERT INTO flyway_schema_history (installed_rank, version, description, type, s
       WHERE table_schema = 'public' AND table_name = '${FORWARD.table}'`) === FORWARD.columns,
     `step 8: V${FORWARD.version} created ${FORWARD.table} (${FORWARD.columns})`,
   );
-  // The marker table is additive: the restored ADRs are untouched and nothing is in it (Toadie is off in the drill, so the report pass reads nothing).
+  // The table is additive: nothing is in it (no one asked for a waiver). The new column came back on the restored ADRs at its default 0.
   check(psql(`SELECT count(*) = 0 FROM ${FORWARD.table}`) === "t", `step 8: ${FORWARD.table} starts empty`);
+  check(
+    hasExtraColumn() && psql(`SELECT count(*) > 0 AND bool_and(${FORWARD.extraColumn.name} = 0) FROM ${FORWARD.extraColumn.table}`) === "t",
+    `step 8: V${FORWARD.version} restored ${FORWARD.extraColumn.table}.${FORWARD.extraColumn.name} as 0 on every restored ADR`,
+  );
   must(await login(users.contributor.email, PASSWORD), "contributor login after the forward migration");
   const kept = await call(users.contributor.email, "GET", `/adrs/${first.id}`);
   check(kept.status === 200, `step 8: an ADR restored from the older dump reads after the migration (was ${kept.status})`);

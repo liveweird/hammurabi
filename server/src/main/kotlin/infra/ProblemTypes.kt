@@ -7,7 +7,8 @@ package ch.nokillswit.infra
  * against the list `ProblemDetail.type` documents in `openapi/documentation.yaml`; a new type lands here, in [ALL] and in that list
  * in the same commit. Every other problem is `about:blank`. Adder's fifteen types are chat problems (room-busy, search-timeout, ...):
  * the ADR increments add their own here as they arrive (0.2.0: the illegal lifecycle move and the content freeze; 0.3.0: a closed
- * discussion; 0.5.0: the search's timeout and busy; 1.4.0: the conformance service's unavailability and busyness).
+ * discussion; 0.5.0: the search's timeout and busy; 1.4.0: the conformance service's unavailability and busyness; 1.7.0: the three
+ * waiver conflicts).
  */
 object ProblemTypes {
     /** A stale `X-Expected-Revision` (409). */
@@ -59,9 +60,21 @@ object ProblemTypes {
      */
     const val TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy"
 
+    /**
+     * A waiver request the ADR cannot take: it is not `ACTIVE`, has no scope, or the conformance integration is off (409;
+     * `adrs/AdrWaiverAccess.kt`).
+     */
+    const val WAIVER_CLOSED = "urn:hammurabi:problem:waiver-closed"
+
+    /** The asset already has a waiver request pending on this ADR (409; `adrs/AdrWaiverService.kt`). */
+    const val WAIVER_DUPLICATE = "urn:hammurabi:problem:waiver-duplicate"
+
+    /** A waiver that is no longer a pending request, so it cannot be withdrawn (409; `adrs/AdrWaiverService.kt`): revoke it instead. */
+    const val WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled"
+
     /** Every registered URI; the spec's list and the main sources are diffed against it. */
     val ALL: Set<String> = setOf(
         REVISION_CONFLICT, ILLEGAL_TRANSITION, ADR_FROZEN, DISCUSSION_CLOSED, SEARCH_TIMEOUT, SEARCH_BUSY, EXPORT_BUSY,
-        SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY,
+        SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY, WAIVER_CLOSED, WAIVER_DUPLICATE, WAIVER_SETTLED,
     )
 }

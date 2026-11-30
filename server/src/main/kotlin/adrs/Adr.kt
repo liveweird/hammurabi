@@ -168,6 +168,8 @@ data class AdrResponse(
     val canEditEnforcement: Boolean,
     /** The conformance integration is on (`TOADIE_ENABLED`): the SPA shows nothing of "Applies to" otherwise. */
     val conformanceEnabled: Boolean,
+    /** The ADR takes a waiver request now (1.7.0): `ACTIVE`, with a scope, the integration on ([waiverWindowOpen]); anyone may ask. */
+    val canRequestWaiver: Boolean,
 )
 
 /** One row of the list: the headline fields plus the Driver and the Approver (the two a list is read by). */
@@ -287,6 +289,7 @@ fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts, conforma
     overrides = record.overrides,
     canEditEnforcement = canEditEnforcement(standing, record.status),
     conformanceEnabled = conformanceEnabled,
+    canRequestWaiver = waiverWindowOpen(record.status, record.scopeQuery != null, conformanceEnabled),
 )
 
 data class AdrListResult(val items: List<AdrListItem>, val total: Long)

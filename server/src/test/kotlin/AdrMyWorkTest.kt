@@ -361,6 +361,18 @@ class AdrMyWorkTest {
     }
 
     @Test
+    fun `a waiver request is activity of the ADR's people`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            cast.stranger.client.requestWaiverOk(adr.id)
+            val feed = cast.driver.client.myWork().activity.items.filter { it.adr.id == adr.id }
+            assertTrue(feed.any { it.event.type == AdrEventType.WAIVER_REQUESTED }, "the Driver sees the request")
+        }
+    }
+
+    @Test
     fun `every event type is either personal activity or deliberately excluded, never both and never neither`() {
         assertTrue((MY_WORK_ACTIVITY_EVENT_TYPES intersect MY_WORK_EXCLUDED_EVENT_TYPES).isEmpty())
         assertEquals(

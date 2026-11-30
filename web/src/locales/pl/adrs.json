@@ -223,7 +223,12 @@
       "SUCCESSOR_ACCEPTED_FOR": "Zaakceptowano następcę {{key}}",
       "PREDECESSOR_ENDED": "{{key}}, który ten ADR miał zastąpić, ma teraz status „{{status}}”",
       "ENFORCEMENT_CHANGED": "Zmieniono zakres stosowania i egzekwowanie",
-      "SCOPE_AMENDED": "Poprawiono zakres obowiązującej decyzji"
+      "SCOPE_AMENDED": "Poprawiono zakres obowiązującej decyzji",
+      "WAIVER_REQUESTED": "Wniosek o zwolnienie dla {{entity}}",
+      "WAIVER_APPROVED": "Zatwierdzono zwolnienie dla {{entity}} do {{until}}",
+      "WAIVER_REJECTED": "Odrzucono wniosek o zwolnienie dla {{entity}}",
+      "WAIVER_REVOKED": "Cofnięto zwolnienie dla {{entity}}",
+      "WAIVER_EXPIRED": "Zwolnienie dla {{entity}} wygasło po {{until}}"
     },
     "line": {
       "created": "{{key}} „{{name}}”",

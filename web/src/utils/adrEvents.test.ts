@@ -42,6 +42,14 @@ describe("describeAdrEvent", () => {
     [{ type: "ISSUE_RESOLVED" as const, params: { entryId: "5", kind: "ESCALATION" } }, "Escalation resolved"],
     [{ type: "ISSUE_REOPENED" as const, params: { entryId: "5", kind: "ESCALATION" } }, "Escalation reopened"],
     [{ type: "ISSUE_RESOLVED" as const, params: {} }, "Issue resolved"],
+    [{ type: "WAIVER_REQUESTED" as const, params: { waiverId: "5", blueprint: "service", identifier: "legacy-billing" } }, "Waiver requested for legacy-billing (service)"],
+    [{ type: "WAIVER_REQUESTED" as const, params: {} }, "Waiver requested for —"],
+    [{ type: "WAIVER_REQUESTED" as const, params: { identifier: "legacy-billing" } }, "Waiver requested for legacy-billing (—)"],
+    [{ type: "WAIVER_APPROVED" as const, params: { waiverId: "5", blueprint: "service", identifier: "legacy-billing", requesterId: "7", until: "2027-06-30" } }, "Waiver for legacy-billing (service) approved until 2027-06-30"],
+    [{ type: "WAIVER_APPROVED" as const, params: {} }, "Waiver for — approved until —"],
+    [{ type: "WAIVER_REJECTED" as const, params: { waiverId: "5", blueprint: "service", identifier: "legacy-billing", requesterId: "7" } }, "Waiver request for legacy-billing (service) rejected"],
+    [{ type: "WAIVER_REVOKED" as const, params: { waiverId: "5", blueprint: "service", identifier: "legacy-billing", requesterId: "7" } }, "Waiver for legacy-billing (service) revoked"],
+    [{ type: "WAIVER_EXPIRED" as const, params: { waiverId: "5", blueprint: "service", identifier: "legacy-billing", requesterId: "7", until: "2027-06-30" } }, "Waiver for legacy-billing (service) expired after 2027-06-30"],
   ])("%j reads as its sentence", (event, expected) => {
     expect(describeAdrEvent(eventFixture(event), t)).toBe(expected);
   });

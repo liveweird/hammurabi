@@ -1327,6 +1327,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/adrs/{id}/waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An ADR's waivers
+         * @description Any authenticated user, in EVERY ADR status (the requests stay readable forever). The live waivers of the ADR (a withdrawn
+         *     request is gone: `404`), newest first. Each waiver carries THIS caller's verdict (`canDelete`) and the server's `inForce`.
+         *
+         *     - Sortable fields: `id`, `requestedAt`. The default sort is `id` descending (newest first); `id` ascending is always appended.
+         *     - Filter (optional, whitelisted): `state` - one state (`REQUESTED`, `APPROVED`, `REJECTED`, `REVOKED`, `EXPIRED`); repeated or unknown is `400`.
+         */
+        get: operations["listAdrWaivers"];
+        put?: never;
+        /**
+         * Request a waiver for one asset
+         * @description Any authenticated user may ask that one asset be exempt from the ADR's rule until a day; there is no role guard, so no `403`. The
+         *     ADR must be `ACTIVE`, have a scope, and the conformance integration must be on (the waiver routes have no `503`): otherwise `409`
+         *     `urn:hammurabi:problem:waiver-closed`. One request per asset may be pending on an ADR at a time, the asset compared
+         *     case-insensitively: another is `409` `urn:hammurabi:problem:waiver-duplicate`. The asset is `entity` (`blueprint` + `identifier`,
+         *     Toadie's identity grammar; a repository is not accepted), `entityTitle` an optional label of at most 200 characters (a snapshot the
+         *     requester supplied: never trusted, never matched on), `reason` one line of 1 to 2,000 characters and `requestedUntil` a real
+         *     calendar day (UTC) that is not in the past; anything else is `400`. Records a `WAIVER_REQUESTED` event in the ADR's history
+         *     (never the reason or the title). Guard order: the ADR must exist (`404`), then the body (`400`), then under the ADR lock the
+         *     window (`409`) and the duplicate (`409`). There is no revision header: a request changes nothing a stale reader holds.
+         */
+        post: operations["requestAdrWaiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adrs/{id}/waivers/{waiverId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+                waiverId: components["parameters"]["WaiverId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One waiver
+         * @description Any authenticated user, in every ADR status. A waiver of another ADR, or a withdrawn one, is `404`.
+         */
+        get: operations["getAdrWaiver"];
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw a waiver request
+         * @description The requester or an `ADMIN` (`403` otherwise, before anything else about the state is said), in every ADR status, and only while
+         *     the waiver is still `REQUESTED`: any other state is `409` `urn:hammurabi:problem:waiver-settled` (an approved waiver is revoked
+         *     first; a decided one is history). A soft delete that leaves a tombstone, like the discussion's: the request disappears (a second
+         *     delete is `404`), its reason and title are wiped from the store, and the asset may be requested again. Order: the ADR and the waiver (`404`), the guard (`403`), then under the ADR lock the guard again (`403`) and the
+         *     state (`409`). Audit-only, not a history event.
+         */
+        delete: operations["deleteAdrWaiver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lenses": {
         parameters: {
             query?: never;
@@ -2029,6 +2099,8 @@ export interface components {
             overrides: components["schemas"]["AdrOverride"][];
             /** @description This caller may write the scope, enforcement and overrides now: the Driver, a Contributor or ADMIN while the ADR is pre-active; the Approver or ADMIN once it is `ACTIVE` (with a reason); nobody once it is terminal. */
             canEditEnforcement: boolean;
+            /** @description The ADR takes a waiver request now (1.7.0): it is `ACTIVE`, has a scope and the conformance integration is on. Anyone authenticated may ask, so this is not a per-caller role verdict. */
+            canRequestWaiver: boolean;
             /** @description The conformance integration is on in this deployment (`TOADIE_ENABLED`). False: the SPA shows nothing of "Applies to" except a stored scope and its removal (a PUT with a null scope), and a PUT with a scope is `503`. */
             conformanceEnabled: boolean;
         };
@@ -2268,10 +2340,10 @@ export interface components {
             adrs: components["schemas"]["AdrMyWorkAdrSection"];
         };
         /**
-         * @description The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names, `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and `PARTICIPANT_REMOVED` {userId, name, role}; `PARTICIPANT_CHANGED` {userId, name, from, to}; `EXPIRED` {expiresOn}, a system event; `SUPERSEDED` {successorId, key, name}, on the predecessor, when its successor became `ACTIVE` (the actor is the user who activated it); `SUCCESSOR_ACTIVATED` {predecessorId, key, name}, on the successor, in the same transaction; `TAGS_CHANGED` {added, removed}, comma-joined tag names, each key only when non-empty; `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` {predecessorId, key, name}, on the successor (a `SUCCESSOR_UNLINKED` is also written on the predecessor when its owner detaches the pending successor, then {successorId, key, name}); `SUCCESSOR_ACCEPTED` {predecessorId, key, name} on the successor and {successorId, key, name} on the predecessor when the predecessor's Approver (or an administrator) accepted the pending successor; `PREDECESSOR_ENDED` {predecessorId, key, name, status}, on the pending successor, when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one; the actor is who ended it, none for the expiry sweep); `ENFORCEMENT_CHANGED` {changed: comma-joined field names of `scopeQuery`, `mode`, `checkId`, `freshnessDays`, `cadenceDays`, `instructions`, `complyBy`, `overrides`; `<field>.from`/`<field>.to` for the short ones - mode, checkId, freshnessDays, cadenceDays, complyBy and the overrides' count - the scope text and the instructions by name only} when the "Applies to" document changed; `SCOPE_AMENDED` {reason} beside it while the ADR is `ACTIVE`. The discussion events (`COMMENTED`, `QUESTION_ASKED`, `QUESTION_ANSWERED`, `QUESTION_REOPENED`, `ISSUE_RAISED`, `ESCALATED`, `ISSUE_RESOLVED`, `ISSUE_REOPENED`) carry {entryId, kind} - never the text; an edit or a delete of an entry is not an event.
+         * @description The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names, `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and `PARTICIPANT_REMOVED` {userId, name, role}; `PARTICIPANT_CHANGED` {userId, name, from, to}; `EXPIRED` {expiresOn}, a system event; `SUPERSEDED` {successorId, key, name}, on the predecessor, when its successor became `ACTIVE` (the actor is the user who activated it); `SUCCESSOR_ACTIVATED` {predecessorId, key, name}, on the successor, in the same transaction; `TAGS_CHANGED` {added, removed}, comma-joined tag names, each key only when non-empty; `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` {predecessorId, key, name}, on the successor (a `SUCCESSOR_UNLINKED` is also written on the predecessor when its owner detaches the pending successor, then {successorId, key, name}); `SUCCESSOR_ACCEPTED` {predecessorId, key, name} on the successor and {successorId, key, name} on the predecessor when the predecessor's Approver (or an administrator) accepted the pending successor; `PREDECESSOR_ENDED` {predecessorId, key, name, status}, on the pending successor, when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one; the actor is who ended it, none for the expiry sweep); `ENFORCEMENT_CHANGED` {changed: comma-joined field names of `scopeQuery`, `mode`, `checkId`, `freshnessDays`, `cadenceDays`, `instructions`, `complyBy`, `overrides`; `<field>.from`/`<field>.to` for the short ones - mode, checkId, freshnessDays, cadenceDays, complyBy and the overrides' count - the scope text and the instructions by name only} when the "Applies to" document changed; `SCOPE_AMENDED` {reason} beside it while the ADR is `ACTIVE`. The discussion events (`COMMENTED`, `QUESTION_ASKED`, `QUESTION_ANSWERED`, `QUESTION_REOPENED`, `ISSUE_RAISED`, `ESCALATED`, `ISSUE_RESOLVED`, `ISSUE_REOPENED`) carry {entryId, kind} - never the text; an edit or a delete of an entry is not an event. The waiver events (1.7.0) carry {waiverId, blueprint, identifier} - never the reason, the title or a note: `WAIVER_REQUESTED` (the actor is the requester); `WAIVER_APPROVED` (adds `requesterId` and the granted last day `until`), `WAIVER_REJECTED` and `WAIVER_REVOKED` (add `requesterId`), the actor being whoever decided; `WAIVER_EXPIRED` (adds `requesterId` and the `until` that passed), a system event.
          * @enum {string}
          */
-        AdrEventType: "CREATED" | "UPDATED" | "TRANSITIONED" | "PARTICIPANT_ADDED" | "PARTICIPANT_REMOVED" | "PARTICIPANT_CHANGED" | "EXPIRED" | "SUPERSEDED" | "TAGS_CHANGED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "SUCCESSOR_ACTIVATED" | "SUCCESSOR_ACCEPTED" | "COMMENTED" | "QUESTION_ASKED" | "QUESTION_ANSWERED" | "QUESTION_REOPENED" | "ISSUE_RAISED" | "ESCALATED" | "ISSUE_RESOLVED" | "ISSUE_REOPENED" | "PREDECESSOR_ENDED" | "ENFORCEMENT_CHANGED" | "SCOPE_AMENDED";
+        AdrEventType: "CREATED" | "UPDATED" | "TRANSITIONED" | "PARTICIPANT_ADDED" | "PARTICIPANT_REMOVED" | "PARTICIPANT_CHANGED" | "EXPIRED" | "SUPERSEDED" | "TAGS_CHANGED" | "SUCCESSOR_LINKED" | "SUCCESSOR_UNLINKED" | "SUCCESSOR_ACTIVATED" | "SUCCESSOR_ACCEPTED" | "COMMENTED" | "QUESTION_ASKED" | "QUESTION_ANSWERED" | "QUESTION_REOPENED" | "ISSUE_RAISED" | "ESCALATED" | "ISSUE_RESOLVED" | "ISSUE_REOPENED" | "PREDECESSOR_ENDED" | "ENFORCEMENT_CHANGED" | "SCOPE_AMENDED" | "WAIVER_REQUESTED" | "WAIVER_APPROVED" | "WAIVER_REJECTED" | "WAIVER_REVOKED" | "WAIVER_EXPIRED";
         AdrEventResponse: {
             /** Format: int32 */
             id: number;
@@ -2687,6 +2759,74 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /**
+         * @description A request is `REQUESTED` and becomes `APPROVED` or `REJECTED`; an approved waiver becomes `REVOKED` (a person) or `EXPIRED` (after its last day, by the sweep). A withdrawn request is gone, not a state.
+         * @enum {string}
+         */
+        WaiverState: "REQUESTED" | "APPROVED" | "REJECTED" | "REVOKED" | "EXPIRED";
+        WaiverCreateRequest: {
+            entity: components["schemas"]["AdrEntityRef"];
+            /** @description An optional label of the asset (what the records list showed); blank = none. A snapshot the requester supplied, never used to match. */
+            entityTitle?: string | null;
+            /** @description One line (no line breaks or control characters). */
+            reason: string;
+            /** @description The last day (UTC) the exemption is asked for: a real calendar day, today or later. */
+            requestedUntil: string;
+        };
+        Waiver: {
+            /** Format: int32 */
+            id: number;
+            /** Format: int32 */
+            adrId: number;
+            entity: components["schemas"]["AdrEntityRef"];
+            /** @description The label the requester supplied; never trusted. */
+            entityTitle: string | null;
+            /** @description One line, as the requester wrote it. */
+            reason: string;
+            /** @description The last day (UTC) asked for, `YYYY-MM-DD`. */
+            requestedUntil: string;
+            state: components["schemas"]["WaiverState"];
+            /** Format: int32 */
+            requestedById: number;
+            /** @description The requester's display name as it is now (kept for a soft-deleted account). */
+            requestedByName: string;
+            /** @description The requester's account has since been soft-deleted. */
+            requestedByDeleted: boolean;
+            /**
+             * Format: int64
+             * @description Epoch millis
+             */
+            requestedAt: number;
+            /**
+             * Format: int32
+             * @description Who made the last decision (approved, rejected or revoked); null while undecided.
+             */
+            decidedById: number | null;
+            /** @description That user's display name as it is now; null with `decidedById`. */
+            decidedByName: string | null;
+            /** @description That user's account has since been soft-deleted (false when there is none). */
+            decidedByDeleted: boolean;
+            /**
+             * Format: int64
+             * @description Epoch millis of the last decision.
+             */
+            decidedAt: number | null;
+            /** @description The note of the last decision, if it had one. */
+            decisionNote: string | null;
+            /** @description The last exempt day (UTC, `YYYY-MM-DD`) an approval granted; null until a waiver is approved. */
+            until: string | null;
+            /** @description The waiver is `APPROVED` and its `until` has not passed (the server's clock, UTC). The sweep may not have marked a passed one `EXPIRED` yet; this is the truth. */
+            inForce: boolean;
+            /** @description This caller may withdraw it now: it is still `REQUESTED` and the caller is the requester or an ADMIN. */
+            canDelete: boolean;
+        };
+        WaiverPage: {
+            items: components["schemas"]["Waiver"][];
+            page: number;
+            pageSize: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @description RFC 7807 problem detail. Served as `application/problem+json`; instance is the request path without query parameters. */
         ProblemDetail: {
             /**
@@ -2705,6 +2845,9 @@ export interface components {
              *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
              *     - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
+             *     - `urn:hammurabi:problem:waiver-closed` (409): a waiver request the ADR does not take - it is not `ACTIVE`, has no scope, or the conformance integration is off (the waiver routes have no `503`).
+             *     - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending on this ADR (compared case-insensitively).
+             *     - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first.
              * @default about:blank
              */
             type: string;
@@ -3050,7 +3193,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 14 ADR and discussion writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
+        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 16 ADR, discussion and waiver writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
         TooManyRequests: {
             headers: {
                 [name: string]: unknown;
@@ -3136,6 +3279,8 @@ export interface components {
         AdrFilterHasSuccessor: boolean;
         /** @description A discussion entry of the ADR in the path; one of another ADR is `404`. */
         DiscussionEntryId: number;
+        /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+        WaiverId: number;
         /**
          * @description The discussion entry revision the caller read. Optional for v1 compatibility; when present, repeated or malformed is `400` and
          *     stale is `409` `urn:hammurabi:problem:revision-conflict`. Checked under the ADR lock before deciding a write is a no-op.
@@ -4964,6 +5109,136 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    listAdrWaivers: {
+        parameters: {
+            query?: {
+                /** @description 1-based page index. Defaults to 1. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Defaults to 20, maximum 100. */
+                pageSize?: components["parameters"]["PageSize"];
+                /**
+                 * @description Sort spec. Format: `field` (ascending) or `-field` (descending). Multiple fields are
+                 *     comma-separated, leftmost wins: `sort=-updatedAt,name`. The endpoint declares its
+                 *     sortable-field whitelist; unknown fields are rejected with `400`. `id` ascending is
+                 *     always appended as a deterministic tiebreaker.
+                 */
+                sort?: components["parameters"]["Sort"];
+                /** @description Only the waivers in this state. */
+                state?: components["schemas"]["WaiverState"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of waivers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaiverPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    requestAdrWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiverCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Requested; `Location` points at the new waiver */
+            201: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Waiver"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    getAdrWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+                waiverId: components["parameters"]["WaiverId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The waiver */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Waiver"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    deleteAdrWaiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+                /** @description A waiver of the ADR in the path; one of another ADR, or a withdrawn one, is `404`. */
+                waiverId: components["parameters"]["WaiverId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };

@@ -55,6 +55,7 @@ ktor:
       # The ADR core (`.claude/docs/adr-model.md`): the /api/v1/adrs routes, the discussion routes (0.3.0), then the expiry sweep (`adrs.expiry.*` below).
       - ch.nokillswit.adrs.AdrRoutesKt.configureAdrRoutes
       - ch.nokillswit.adrs.AdrDiscussionRoutesKt.configureAdrDiscussionRoutes
+      - ch.nokillswit.adrs.AdrWaiverRoutesKt.configureAdrWaiverRoutes
       # The Markdown export (0.8.0, `.claude/docs/adr-model.md` "Export"): /api/v1/adrs/{id}/export and /api/v1/adrs/export (a ZIP).
       - ch.nokillswit.adrs.AdrExportRoutesKt.configureAdrExportRoutes
       # The decision log (0.9.0, `.claude/docs/adr-model.md` "Overview"): GET /api/v1/adrs/overview.

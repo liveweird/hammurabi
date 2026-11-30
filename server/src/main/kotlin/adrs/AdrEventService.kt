@@ -110,6 +110,19 @@ enum class AdrEventType {
 
     /** `{reason}` (1.4.0): written beside [ENFORCEMENT_CHANGED] when the ADR was `ACTIVE` (an amendment, free text up to 500). */
     SCOPE_AMENDED,
+
+    /**
+     * The waivers (1.7.0, `adr-model.md` "Waivers"), each carrying `{waiverId, blueprint, identifier}` and NEVER the reason, the title or a
+     * note (the waiver is read through its endpoint). `WAIVER_REQUESTED`: a person asked for an exemption (the actor). The four that follow
+     * name the requester too, `requesterId`, which the notices read: `WAIVER_APPROVED` adds the granted `until` (the actor is the Approver
+     * or ADMIN), `WAIVER_REJECTED` and `WAIVER_REVOKED` (the actor decided), `WAIVER_EXPIRED` adds the `until` that passed (no actor: the
+     * system, the sweep).
+     */
+    WAIVER_REQUESTED,
+    WAIVER_APPROVED,
+    WAIVER_REJECTED,
+    WAIVER_REVOKED,
+    WAIVER_EXPIRED,
 }
 
 /** One event to append: the [type] and its string-map [params]. Built by the pure `adr*Event` functions below. */

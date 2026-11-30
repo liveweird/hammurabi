@@ -17,6 +17,11 @@ function roleName(value: string | undefined, t: TFunction): string {
   return isAdrRole(value) ? t(`adrs.role.${value}`) : (value ?? DASH);
 }
 
+/** The asset a waiver event names, identity first: the identifier, then its blueprint in brackets (a missing one is a dash). */
+function waiverAsset(p: AdrEventResponse["params"]): string {
+  return p.identifier === undefined ? DASH : `${p.identifier} (${p.blueprint ?? DASH})`;
+}
+
 /** The one sentence an event leads with. */
 export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string {
   const p = event.params;
@@ -58,6 +63,14 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
     case "SCOPE_AMENDED":
       // "Applies to" (1.4.0): the sentence names the fact, the lines under it (`enforcementLines`) what changed and, for an amendment, why.
       return t(`adrs.history.event.${event.type}`);
+    case "WAIVER_REQUESTED":
+    case "WAIVER_REJECTED":
+    case "WAIVER_REVOKED":
+      // Waivers (1.7.0): the asset only; the reason and the decision's note are read through the waiver, never carried by the event.
+      return t(`adrs.history.event.${event.type}`, { entity: waiverAsset(p) });
+    case "WAIVER_APPROVED":
+    case "WAIVER_EXPIRED":
+      return t(`adrs.history.event.${event.type}`, { entity: waiverAsset(p), until: p.until ?? DASH });
     case "COMMENTED":
     case "QUESTION_ASKED":
     case "QUESTION_ANSWERED":

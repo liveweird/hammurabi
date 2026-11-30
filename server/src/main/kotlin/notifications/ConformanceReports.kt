@@ -51,7 +51,7 @@ internal const val REPORT_BATCH = 10
 /** An ADR whose answer was about ITS rule alone, or whose call a rule can make fail (a 5xx, a timeout), is left alone this long. */
 internal const val REPORT_RETRY_MILLIS = 3_600_000L
 
-/** The longest the pass waits after a failure that is not one rule's (the pause is the interval when that is shorter). */
+/** The longest the pass waits after a failure of Toadie's or the network that is not one rule's (the interval, when shorter). */
 internal const val REPORT_PAUSE_MILLIS = 900_000L
 
 /** 1970-01-05T00:00Z, the first Monday of the epoch: the anchor every period is counted from (epoch zero was a Thursday). */
@@ -109,11 +109,17 @@ private class Owed(val nonCompliant: Int, val stale: Int) {
     val any: Boolean get() = nonCompliant > 0 || stale > 0
 }
 
-/** What reading one ADR's summary came to: counts, a hold-back for this ADR alone, or a failure that stops the pass. */
+/**
+ * What reading one ADR's summary came to: counts, a hold-back for this ADR alone, a LOCAL answer that ends the pass at once, or a
+ * failure that ends it AND pauses it.
+ */
 private sealed interface Reading {
     class Counts(val owed: Owed) : Reading
 
     data object HoldBack : Reading
+
+    /** Nothing was sent (the one background slot was taken, or the client's own budget spent): end the pass, no pause, stamp or hold. */
+    class Skip(val failure: ConformanceFailure) : Reading
 
     class Pause(val failure: ConformanceFailure) : Reading
 }
@@ -128,9 +134,12 @@ private class Due(val id: UInt, val number: Int)
  * marker (`adr_conformance_reports`, V25, one row per ADR) silently: an all-clear mail every week trains people to ignore it.
  *
  * **What it costs Toadie:** at most [REPORT_BATCH] ADRs a tick, read one after another through the gateway at BACKGROUND priority (a
- * person's read keeps its own reserve) and NEVER inside a transaction. Toadie not answering at all (unreachable, slow, busy, a limit, an
- * integration key it refuses) stamps nothing, sends nothing and ENDS the pass, which then waits `min(15 minutes, interval)`
- * ([pausedUntil], per process): a period with no answer is skipped, not made up. A `5xx` or a timeout also holds the ADR it met for an
+ * person's read keeps its own reserve) and NEVER inside a transaction. Toadie not answering at all (unreachable, slow, a limit of
+ * Toadie's, an integration key it refuses, the outbound guard) stamps nothing, sends nothing and ENDS the pass, which then waits
+ * `min(15 minutes, interval)` ([pausedUntil], per process): a period with no answer is skipped, not made up. The two LOCAL answers, where
+ * nothing was sent (BUSY: the client's one background slot, which the outbox sweep and its resync also use, stayed taken; LOCAL_LIMIT: the
+ * client's own per-minute budget was spent), end the pass WITHOUT a pause and stamp or hold nothing: the next sweep tick simply tries
+ * again (a pause would let the routine outbox resync slide the reports for hours). A `5xx` or a timeout also holds the ADR it met for an
  * hour (a rule that always fails would otherwise stay first and starve the rest). An answer about THIS rule alone (Toadie holds no such
  * rule, refuses its request, answers something malformed, or has not reconciled the rule yet) holds that ADR back for an hour and the
  * pass goes on. [intervalSeconds] 0, or
@@ -157,7 +166,7 @@ internal class ConformanceReports(
 
     private val adrs = AdrService.Adrs
 
-    /** Until when the pass leaves Toadie alone after a failure that was not one rule's (the sweep's coroutine writes it). */
+    /** Until when the pass leaves Toadie alone after a failure that was not one rule's and not local (the sweep's coroutine writes it). */
     @Volatile
     private var pausedUntil = 0L
 
@@ -175,9 +184,13 @@ internal class ConformanceReports(
                     // it stays first in id order and every ADR behind it waits for it forever. The deployment-wide failures hold nothing.
                     if (reading.failure in ADR_CAUSED_FAILURES) quietly(due) { holdBack(due.id) }
                     pausedUntil = clock() + minOf(REPORT_PAUSE_MILLIS, intervalSeconds * 1000)
-                    // The code only: never the answer's text, never an address (observability.md). In the BUSY, LOCAL_LIMIT and BLOCKED
-                    // cases nothing was sent.
+                    // The code only: never the answer's text, never an address (observability.md). In the BLOCKED case nothing was sent.
                     log.warn("Conformance reports paused: {}", reading.failure.name)
+                    return stamped
+                }
+                // Nothing was sent: no pause, no hold, no stamp. The next tick tries this ADR again (it is still first in id order).
+                is Reading.Skip -> {
+                    log.debug("Conformance reports ended without a call: {}", reading.failure.name)
                     return stamped
                 }
                 Reading.HoldBack -> quietly(due) { holdBack(due.id) }
@@ -203,12 +216,23 @@ internal class ConformanceReports(
         is ConformanceAnswer.Ok -> answer.value?.takeIf { it.lastReconciledAt != null }?.let {
             Reading.Counts(Owed(it.byStatus["NON_COMPLIANT"] ?: 0, it.byStatus["STALE"] ?: 0))
         } ?: Reading.HoldBack
-        is ConformanceAnswer.Unavailable -> when (answer.failure) {
-            ConformanceFailure.BAD_REQUEST, ConformanceFailure.MALFORMED_RESPONSE, ConformanceFailure.NOT_FOUND,
-            ConformanceFailure.RULE_LOST,
-            -> Reading.HoldBack
-            else -> Reading.Pause(answer.failure)
-        }
+        is ConformanceAnswer.Unavailable -> classify(answer.failure)
+    }
+
+    /**
+     * Every failure is classified explicitly (no `else`: a new code must be decided here). About THIS rule alone: hold the ADR back. Local
+     * (nothing was sent): end the pass, no pause. Everything else came from Toadie or the network (or BLOCKED, which the guard will keep
+     * refusing, and DISABLED, which a tick will not change): end the pass and pause it.
+     */
+    private fun classify(failure: ConformanceFailure): Reading = when (failure) {
+        ConformanceFailure.BAD_REQUEST, ConformanceFailure.MALFORMED_RESPONSE, ConformanceFailure.NOT_FOUND,
+        ConformanceFailure.RULE_LOST,
+        -> Reading.HoldBack
+        ConformanceFailure.BUSY, ConformanceFailure.LOCAL_LIMIT -> Reading.Skip(failure)
+        ConformanceFailure.UNREACHABLE, ConformanceFailure.TIMEOUT, ConformanceFailure.SERVER_ERROR, ConformanceFailure.UNAUTHORIZED,
+        ConformanceFailure.FORBIDDEN, ConformanceFailure.RATE_LIMITED, ConformanceFailure.REGISTRY_FULL, ConformanceFailure.BLOCKED,
+        ConformanceFailure.DISABLED,
+        -> Reading.Pause(failure)
     }
 
     private suspend fun holdBack(id: UInt) {

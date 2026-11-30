@@ -30,11 +30,15 @@ private const val HOUR = 3_600_000L
 private const val MINUTE = 60_000L
 private const val REPORT = "adr.conformance_reported"
 
+/** The answers where nothing was sent (the client's one background slot, its own budget): they end the pass and pause nothing. */
+private val LOCAL_ANSWERS = setOf(ConformanceFailure.BUSY, ConformanceFailure.LOCAL_LIMIT)
+
 /**
  * The weekly conformance report (`notifications/ConformanceReports.kt`, V25): once per ADR per period, to the Driver and the Approver, by
- * the system, only when something is owed; Toadie not answering sends nothing and pauses the pass; an answer about one rule alone holds
- * that ADR back. The gateway is a recording fake and the clock is a settable Monday of 2100, far from every other test's. The shared
- * container holds other tests' delivered ADRs, so each test parks them first ([parkOtherReports]) and asserts by its OWN ids.
+ * the system, only when something is owed; Toadie not answering sends nothing and pauses the pass (a LOCAL answer, BUSY or
+ * LOCAL_LIMIT, ends it without a pause); an answer about one rule alone holds that ADR back. The gateway is a recording fake and
+ * the clock is a settable Monday of 2100, far from every other test's. The shared container holds other tests' delivered ADRs, so each
+ * test parks them first ([parkOtherReports]) and asserts by its OWN ids.
  */
 class ConformanceReportsTest {
     private fun reports(
@@ -260,7 +264,7 @@ class ConformanceReportsTest {
                 ConformanceFailure.RULE_LOST,
             )
             val holding = setOf(ConformanceFailure.SERVER_ERROR, ConformanceFailure.TIMEOUT)
-            for (failure in ConformanceFailure.entries - rulesAlone) {
+            for (failure in ConformanceFailure.entries - rulesAlone - LOCAL_ANSWERS) {
                 execRaw("DELETE FROM adr_conformance_reports WHERE adr_id IN (${first.id}, ${second.id})")
                 val toadie = failing(failure)
                 assertEquals(0, reports(toadie) { now }.run(), "$failure")
@@ -271,6 +275,35 @@ class ConformanceReportsTest {
                 )
                 assertNull(reportMarker(second.id), "$failure: the one behind it is untouched")
                 for (adr in listOf(first, second)) assertEquals(emptyList(), rawReports(cast.driver.id, adr.id), "$failure: nothing sent")
+            }
+        }
+
+    @Test
+    fun `a busy slot or a spent local budget ends the pass without a pause, a stamp or a hold, and the next pass reads again`() =
+        testApplication {
+            usePostgresTestcontainer()
+            val cast = adrCast()
+            val now = REPORT_MONDAY + 9 * HOUR
+            val first = cast.deliveredAdr()
+            val second = cast.deliveredAdr()
+            parkOtherReports(listOf(first.id, second.id), now)
+            for (failure in LOCAL_ANSWERS) {
+                execRaw("DELETE FROM adr_conformance_reports WHERE adr_id IN (${first.id}, ${second.id})")
+                var answer: ConformanceAnswer<ch.nokillswit.adrs.ConformanceSummary?> = ConformanceAnswer.Unavailable(failure)
+                val toadie = RecordingConformance { answer }
+                // The clock never moves: a pause would keep the second pass from asking at all.
+                val pass = reports(toadie) { now }
+                assertEquals(0, pass.run(), "$failure")
+                assertEquals(listOf(first.key), toadie.asked, "$failure: the pass ended after the first call")
+                assertNull(reportMarker(first.id), "$failure: nothing stamped or held")
+                assertNull(reportMarker(second.id), "$failure")
+                assertEquals(0, pass.run(), "$failure: still busy")
+                assertEquals(listOf(first.key, first.key), toadie.asked, "$failure: no pause, the same ADR is read again")
+                answer = ConformanceAnswer.Ok(summaryOf(1, 0))
+                assertEquals(2, pass.run(), "$failure: the next pass reads both and reports them")
+                assertEquals(listOf(first.key, first.key, first.key, second.key), toadie.asked, "$failure")
+                assertEquals(REPORT_MONDAY, reportMarker(first.id)?.periodStart, "$failure")
+                assertEquals(REPORT_MONDAY, reportMarker(second.id)?.periodStart, "$failure")
             }
         }
 

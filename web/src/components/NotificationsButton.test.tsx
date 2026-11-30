@@ -218,6 +218,19 @@ describe("NotificationsButton", () => {
     expect(within(drawer).getByRole("link", { name: /ADR-0042 expires on 2026-12-01/ })).toHaveAttribute("href", "/adrs/42#validity");
   });
 
+  test("a weekly conformance report links to the Applies to tab of its ADR, even when its detail is damaged", async () => {
+    listPage = page([
+      notice({ id: 1, type: "CONFORMANCE_REPORT", detail: "9,6", actorId: null, actorName: null }),
+      notice({ id: 2, type: "CONFORMANCE_REPORT", detail: "lots", adrId: 43, adrKey: "ADR-0043", actorId: null, actorName: null }),
+    ]);
+    const user = userEvent.setup();
+    renderBell();
+    await user.click(await bell());
+    const drawer = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(await within(drawer).findByRole("link", { name: /ADR-0042: 9 non-compliant, 6 overdue/ })).toHaveAttribute("href", "/adrs/42#applies-to");
+    expect(within(drawer).getByRole("link", { name: /ADR-0043: its conformance needs a look/ })).toHaveAttribute("href", "/adrs/43#applies-to");
+  });
+
   test("a notice of a type this build does not know shows its raw name and still links to its ADR", async () => {
     listPage = page([{ ...notice(), type: "FROM_THE_FUTURE" as NotificationItem["type"] }]);
     const user = userEvent.setup();

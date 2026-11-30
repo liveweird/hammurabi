@@ -7,7 +7,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { listNotifications, markAllNotificationsSeen, markNotificationSeen, NOTIFICATION_TOTAL_CAP, type NotificationItem } from "../api/notifications";
 import { getToken } from "../api/session";
 import { useUnseenNotifications } from "../hooks/useUnseenNotifications";
-import { adrPath, adrValidityPath } from "../utils/adrLinks";
+import { adrAppliesToPath, adrPath, adrValidityPath } from "../utils/adrLinks";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import { badgeText, notificationKeys } from "../utils/notificationKeys";
 import { describeNotification } from "../utils/notificationText";
@@ -23,7 +23,8 @@ import LoadingBlock from "./LoadingBlock";
 const PAGE_SIZE = 20;
 
 function noticePath(n: Pick<NotificationItem, "adrId" | "type">): string {
-  return n.type === "EXPIRY_REMINDER" ? adrValidityPath(n.adrId) : adrPath(n.adrId);
+  if (n.type === "EXPIRY_REMINDER") return adrValidityPath(n.adrId);
+  return n.type === "CONFORMANCE_REPORT" ? adrAppliesToPath(n.adrId) : adrPath(n.adrId);
 }
 
 function NoticeRow({ n, onOpen }: { n: NotificationItem; onOpen: (n: NotificationItem, event: MouseEvent<HTMLAnchorElement>) => void }) {

@@ -23,13 +23,15 @@ const TYPES = [
   "EXPIRY_CHANGED",
   "SUCCESSOR_ACCEPTED",
   "PREDECESSOR_ENDED",
+  "CONFORMANCE_REPORT",
 ] as const;
+const CONFORMANCE = "The weekly conformance report of a decision in force";
 
 /** Every kind on the bell and the email unless `off` names it: `"ROLE_REMOVED:email"` or `"ROLE_REMOVED:inApp"`. */
-function prefs(off: string[] = [], emailAvailable = true): Preferences {
+function prefs(off: string[] = [], emailAvailable = true, conformanceAvailable = true): Preferences {
   return {
     emailAvailable,
-    conformanceAvailable: true,
+    conformanceAvailable,
     kinds: TYPES.map((type) => ({ type, inApp: !off.includes(`${type}:inApp`), email: !off.includes(`${type}:email`) })),
   };
 }
@@ -106,7 +108,7 @@ describe("NotificationPreferences page", () => {
     await user.click(bell("An ADR is superseded"));
     await user.click(save());
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: "Notification preferences saved", color: "teal" })));
-    // What the GET answered, edited: the same thirteen kinds, three of them switched off.
+    // What the GET answered, edited: the same fourteen kinds, three of them switched off.
     expect(putBodies(fetchMock)).toEqual([{ kinds: prefs(["ROLE_REMOVED:email", "ADR_EXPIRED:email", "ADR_SUPERSEDED:inApp"]).kinds }]);
     await waitFor(() => expect(email(REMOVED)).not.toBeChecked());
     expect(bell("An ADR is superseded")).not.toBeChecked();
@@ -176,6 +178,29 @@ describe("NotificationPreferences page", () => {
     await user.click(save());
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1));
     expect(putBodies(fetchMock)[0].kinds).toEqual([...prefs(["ROLE_ASSIGNED:email"]).kinds, { type: "FROM_THE_FUTURE", inApp: true, email: false }]);
+  });
+
+  test("the weekly conformance report has its row while conformance is available", async () => {
+    stubApi(prefs());
+    renderWithProviders(<NotificationPreferences />);
+    await screen.findByRole("switch", { name: `Bell: ${ASSIGNED}` });
+    expect(screen.getAllByRole("switch")).toHaveLength(14 * 2);
+    expect(bell(CONFORMANCE)).toBeChecked();
+    expect(email(CONFORMANCE)).toBeChecked();
+    expect(screen.getByText(/Once a week, when an ADR in force that you drive or approve/)).toBeInTheDocument();
+  });
+
+  test("with conformance unavailable the row is hidden, and its stored switches still go back on save", async () => {
+    vi.spyOn(notifications, "show").mockReturnValue("id");
+    const fetchMock = stubApi(prefs(["CONFORMANCE_REPORT:inApp", "CONFORMANCE_REPORT:email"], true, false));
+    const user = userEvent.setup();
+    renderWithProviders(<NotificationPreferences />);
+    await user.click(await screen.findByRole("switch", { name: `Email: ${ASSIGNED}` }));
+    expect(screen.getAllByRole("switch")).toHaveLength(13 * 2);
+    expect(screen.queryByText(CONFORMANCE)).not.toBeInTheDocument();
+    await user.click(save());
+    await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1));
+    expect(putBodies(fetchMock)[0].kinds).toEqual(prefs(["ROLE_ASSIGNED:email", "CONFORMANCE_REPORT:inApp", "CONFORMANCE_REPORT:email"]).kinds);
   });
 
   test("a failed load shows an inline alert and no switches", async () => {

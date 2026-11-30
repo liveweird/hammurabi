@@ -48,6 +48,11 @@ describe("describeNotification", () => {
     [{ type: "EXPIRY_REMINDER", detail: "2026-12-01", actorId: null, actorName: null }, "ADR-0042 expires on 2026-12-01"],
     [{ type: "EXPIRY_CHANGED", detail: "2027-03-31" }, "Ada changed the expiry date of ADR-0042 to 2027-03-31"],
     [{ type: "EXPIRY_CHANGED", detail: null }, "Ada removed the expiry date of ADR-0042"],
+    [{ type: "CONFORMANCE_REPORT", detail: "9,6", actorId: null, actorName: null }, "ADR-0042: 9 non-compliant, 6 overdue"],
+    [{ type: "CONFORMANCE_REPORT", detail: "0,0", actorId: null, actorName: null }, "ADR-0042: 0 non-compliant, 0 overdue"],
+    [{ type: "CONFORMANCE_REPORT", detail: "0,12", actorId: null, actorName: null }, "ADR-0042: 0 non-compliant, 12 overdue"],
+    [{ type: "CONFORMANCE_REPORT", detail: "007,000000001", actorId: null, actorName: null }, "ADR-0042: 7 non-compliant, 1 overdue"],
+    [{ type: "CONFORMANCE_REPORT", detail: "999999999,999999999", actorId: null, actorName: null }, "ADR-0042: 999999999 non-compliant, 999999999 overdue"],
   ])("%j reads as one sentence", (over, sentence) => {
     expect(describeNotification(notice(over), t)).toBe(sentence);
   });
@@ -65,6 +70,24 @@ describe("describeNotification", () => {
     expect(describeNotification(notice({ type: "SUCCESSOR_LINKED", otherAdrKey: null }), t)).toBe("Ada proposed — to replace ADR-0042");
     expect(describeNotification(notice({ type: "PREDECESSOR_ENDED", detail: "PARKED" }), t)).toContain("is now PARKED");
     expect(describeNotification(notice({ type: "PREDECESSOR_ENDED", detail: null }), t)).toContain("is now —");
+  });
+
+  test.each([null, "", "9", "9,", ",6", "9,6,1", "9;6", "9, 6", " 9,6", "9,6 ", "-1,6", "+1,6", "1.5,6", "1e3,6", "٣,٤", "１,２", "1234567890,1", "1,1234567890", "NaN,1", "9,6\n", "9\n,6"])(
+    "a weekly report whose detail is %j reads without numbers",
+    (detail) => {
+      expect(describeNotification(notice({ type: "CONFORMANCE_REPORT", detail, actorId: null, actorName: null }), t)).toBe("ADR-0042: its conformance needs a look");
+    },
+  );
+
+  test("the weekly report reads in Polish as the email does", async () => {
+    await i18n.changeLanguage("pl");
+    try {
+      const pl = i18n.t.bind(i18n);
+      expect(describeNotification(notice({ type: "CONFORMANCE_REPORT", detail: "9,6" }), pl)).toBe("ADR-0042: niezgodne: 9, zaległe: 6");
+      expect(describeNotification(notice({ type: "CONFORMANCE_REPORT", detail: "9" }), pl)).toBe("ADR-0042: warto sprawdzić jego zgodność");
+    } finally {
+      await i18n.changeLanguage("en");
+    }
   });
 
   test("a type this build does not know shows its raw name", () => {

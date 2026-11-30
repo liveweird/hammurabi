@@ -4,8 +4,10 @@ import { Alert, Button, Stack, Text, Title } from "@mantine/core";
 import { IconPencil, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrEnforcement, type AdrResponse } from "../api/adrs";
+import { ADR_APPLIES_TO_ID } from "../utils/adrLinks";
 import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
 import { showSuccessToast } from "../utils/toast";
+import classes from "../theme.module.css";
 import AdrConformancePanel from "./AdrConformancePanel";
 import AdrEnforcementEditor from "./AdrEnforcementEditor";
 import AdrEnforcementView from "./AdrEnforcementView";
@@ -62,7 +64,7 @@ export default function AdrAppliesTo({ adr }: { adr: AdrResponse }) {
   const enabled = adr.conformanceEnabled;
   return (
     <Stack gap="md">
-      <Title order={3} size="h4">
+      <Title order={3} size="h4" id={ADR_APPLIES_TO_ID} tabIndex={-1} className={classes.scrollTarget}>
         {t("conformance.appliesTo.title")}
       </Title>
       {enabled && <Text size="sm" c="dimmed">{t("conformance.appliesTo.intro")}</Text>}

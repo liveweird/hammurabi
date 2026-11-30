@@ -17,7 +17,7 @@ import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
 import EditPageLoadState from "../components/EditPageLoadState";
 import PageHeader from "../components/PageHeader";
 import { useDeleteConfirm } from "../hooks/useDeleteConfirm";
-import { ADR_DISCUSSION_ID, ADR_ISSUES_ID, ADR_VALIDITY_ID, adrsPath } from "../utils/adrLinks";
+import { ADR_APPLIES_TO_ID, ADR_DISCUSSION_ID, ADR_ISSUES_ID, ADR_VALIDITY_ID, adrsPath } from "../utils/adrLinks";
 import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
 import { loadErrorMessage, saveErrorMessage } from "../utils/saveError";
 import { WORKSPACE_MAX_WIDTH } from "../utils/layout";
@@ -43,7 +43,8 @@ function AdrDetailsPage({ id }: { id: number }) {
   const admin = useAdmin();
   const [editing, setEditing] = useState(false);
   const sectionId = location.hash.slice(1);
-  const linkedTab = sectionId === ADR_DISCUSSION_ID || sectionId === ADR_ISSUES_ID ? sectionId : null;
+  const linkedTab: AdrTab | null =
+    sectionId === ADR_DISCUSSION_ID || sectionId === ADR_ISSUES_ID ? sectionId : sectionId === ADR_APPLIES_TO_ID ? "appliesTo" : null;
   // A navigation supplies the initial tab. Manual switches on that visit keep the mounted drafts.
   const [selectedTab, setSelectedTab] = useState<{ locationKey: string; tab: AdrTab } | null>(null);
   const tab = selectedTab?.locationKey === location.key ? selectedTab.tab : linkedTab ?? "document";

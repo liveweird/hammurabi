@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router-dom";
 import { adrFixture, eventFixture } from "../test/adrFixtures";
 import { stubFetch } from "../test/fetchStub";
 import { jsonResponse } from "../test/http";
-import { renderWithProviders, screen } from "../test/render";
+import { renderWithProviders, screen, waitFor } from "../test/render";
 import AdrDetails from "./AdrDetails";
 
 // The visual editor (Lexical) is not what these tests are about: a plain textarea stands in.
@@ -61,6 +61,51 @@ describe("AdrDetails page: Applies to", () => {
     await user.click(screen.getByRole("button", { name: "Open Applies to" }));
     expect(screen.getByRole("tab", { name: "Applies to", selected: true })).toBeInTheDocument();
     expect(await screen.findByText(/Not sent to the conformance service yet/)).toBeInTheDocument();
+  });
+
+  test("the #applies-to fragment opens the Applies to tab and focuses its heading", async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const adr = adrFixture({ participants: PEOPLE, status: "ACTIVE", conformanceEnabled: true, scopeQuery: "FROM service" });
+      stubFetch((r) => {
+        if (r.url === "/api/v1/adrs/1") return jsonResponse(200, adr);
+        if (r.url.startsWith("/api/v1/adrs/1/events")) return jsonResponse(200, { items: [], page: 1, pageSize: 10, total: 0 });
+        if (r.url === "/api/v1/adrs/1/conformance") return jsonResponse(200, { key: "ADR-0001", pushed: false, summary: null });
+        return null;
+      });
+      renderWithProviders(
+        <Routes>
+          <Route path="/adrs/:id" element={<AdrDetails />} />
+        </Routes>,
+        { route: "/adrs/1#applies-to" },
+      );
+      const heading = await screen.findByRole("heading", { name: "Applies to" });
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("tab", { name: "Applies to", selected: true })).toBeInTheDocument();
+    } finally {
+      if (originalScrollIntoView) HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
+  test("the #applies-to fragment on an ADR with no Applies to tab shows the document", async () => {
+    const adr = adrFixture({ participants: PEOPLE, conformanceEnabled: false, scopeQuery: null });
+    stubFetch((r) => {
+      if (r.url === "/api/v1/adrs/1") return jsonResponse(200, adr);
+      if (r.url.startsWith("/api/v1/adrs/1/events")) return jsonResponse(200, { items: [], page: 1, pageSize: 10, total: 0 });
+      return null;
+    });
+    renderWithProviders(
+      <Routes>
+        <Route path="/adrs/:id" element={<AdrDetails />} />
+      </Routes>,
+      { route: "/adrs/1#applies-to" },
+    );
+    expect(await screen.findByRole("tab", { name: "Document", selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Applies to" })).not.toBeInTheDocument();
   });
 
 });

@@ -27,7 +27,9 @@
     "EXPIRY_CHANGED": "{{actor}} changed the expiry date of {{key}} to {{date}}",
     "EXPIRY_REMOVED": "{{actor}} removed the expiry date of {{key}}",
     "SUCCESSOR_ACCEPTED": "{{actor}} accepted {{key}} to replace {{other}}",
-    "PREDECESSOR_ENDED": "{{other}}, which {{key}} was set to replace, is now {{status}}"
+    "PREDECESSOR_ENDED": "{{other}}, which {{key}} was set to replace, is now {{status}}",
+    "CONFORMANCE_REPORT": "{{key}}: {{nonCompliant}} non-compliant, {{overdue}} overdue",
+    "CONFORMANCE_REPORT_PLAIN": "{{key}}: its conformance needs a look"
   },
   "toast": {
     "preferencesSaved": "Notification preferences saved"

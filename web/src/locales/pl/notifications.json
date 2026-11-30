@@ -29,7 +29,9 @@
     "EXPIRY_CHANGED": "{{actor}} zmienił/a datę wygaśnięcia {{key}} na {{date}}",
     "EXPIRY_REMOVED": "{{actor}} usunął/usunęła datę wygaśnięcia {{key}}",
     "SUCCESSOR_ACCEPTED": "{{actor}} zaakceptował/a {{key}} jako zastępujący {{other}}",
-    "PREDECESSOR_ENDED": "{{other}}, który miał zostać zastąpiony przez {{key}}, ma teraz status „{{status}}”"
+    "PREDECESSOR_ENDED": "{{other}}, który miał zostać zastąpiony przez {{key}}, ma teraz status „{{status}}”",
+    "CONFORMANCE_REPORT": "{{key}}: niezgodne: {{nonCompliant}}, zaległe: {{overdue}}",
+    "CONFORMANCE_REPORT_PLAIN": "{{key}}: warto sprawdzić jego zgodność"
   },
   "toast": {
     "preferencesSaved": "Zapisano preferencje powiadomień"

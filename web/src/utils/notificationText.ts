@@ -22,6 +22,17 @@ function kindWord(detail: string | null, t: TFunction): string {
   return isDiscussionKind(detail) ? t(`adrs.discussion.kind.${detail}`) : (detail ?? DASH);
 }
 
+/**
+ * The two counts of a weekly report's `detail` (`"<nonCompliant>,<stale>"`), parsed as strictly as the server's email does: exactly two groups of
+ * one to nine ASCII digits. Anything else (a later release's detail, damage) is null and the sentence goes without numbers.
+ */
+const REPORT_COUNTS = /^(\d{1,9}),(\d{1,9})$/;
+
+function reportCounts(detail: string | null): { nonCompliant: number; overdue: number } | null {
+  const match = detail === null ? null : REPORT_COUNTS.exec(detail);
+  return match ? { nonCompliant: Number(match[1]), overdue: Number(match[2]) } : null;
+}
+
 /** One sentence per notice, text only (`escapeValue` is off in i18n because React escapes). An unknown type shows its raw name. */
 export function describeNotification(n: NotificationItem, t: TFunction): string {
   const params = { actor: n.actorName ?? t("notifications.system"), key: n.adrKey, other: n.otherAdrKey ?? DASH, date: n.detail ?? DASH };
@@ -56,6 +67,10 @@ export function describeNotification(n: NotificationItem, t: TFunction): string 
       return n.detail === null
         ? t("notifications.event.EXPIRY_REMOVED", params)
         : t("notifications.event.EXPIRY_CHANGED", params);
+    case "CONFORMANCE_REPORT": {
+      const counts = reportCounts(n.detail);
+      return counts ? t("notifications.event.CONFORMANCE_REPORT", { ...params, ...counts }) : t("notifications.event.CONFORMANCE_REPORT_PLAIN", params);
+    }
     default:
       return n.type;
   }

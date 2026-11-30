@@ -35,6 +35,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<NotificationType>([
   "EXPIRY_CHANGED",
   "SUCCESSOR_ACCEPTED",
   "PREDECESSOR_ENDED",
+  "CONFORMANCE_REPORT",
 ]);
 
 type Overrides = Partial<Record<NotificationType, boolean>>;
@@ -60,7 +61,9 @@ export default function NotificationPreferences() {
     enabled: userId !== null,
   });
   const all = query.data?.kinds ?? [];
-  const kinds = all.filter((k) => KNOWN_TYPES.has(k.type));
+  // The weekly conformance report has a row only where the integration is on and reports are not switched off; hidden, it still goes back on save.
+  const conformanceAvailable = query.data?.conformanceAvailable === true;
+  const kinds = all.filter((k) => KNOWN_TYPES.has(k.type) && (k.type !== "CONFORMANCE_REPORT" || conformanceAvailable));
   const bellOn = (k: Preferences["kinds"][number]) => bellOverrides[k.type] ?? k.inApp;
   const emailOn = (k: Preferences["kinds"][number]) => emailOverrides[k.type] ?? k.email;
   const dirty = kinds.some((k) => bellOn(k) !== k.inApp || emailOn(k) !== k.email);

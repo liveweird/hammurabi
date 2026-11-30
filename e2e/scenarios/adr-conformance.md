@@ -56,9 +56,43 @@
 2. They open the **Applies to** tab, click **Edit** and **Check scope**.
    - *Expected*: the same sentence under "Toadie cannot be used right now.", with a **Retry** button; no text of Toadie's and no key.
 
+## Scenario: the records of a manual rule say who reviewed what and what is overdue, with the evidence link and the links into Toadie
+
+1. A complete draft ADR with a scope and a **manual** enforcement (a person checks every 90 days) is raised through the API, sent to review
+   by the Driver and activated by the Approver (also through the API). The Driver signs in, opens it, clicks the **Applies to** tab and
+   presses **Refresh** until the rule is delivered (no fixed wait).
+   - *Expected*: **Assets in scope: 140**, the line "Stale: the review is overdue" under the counts, and a link "Open this rule in Toadie"
+     to `{TOADIE_BROWSER_URL}/ontology/conformance/{key}`.
+2. They read the **Assets in scope with their review** table. The fake Toadie answers four records, worst first.
+   - *Expected*: in this order `payments-api` (Non-compliant), `ledger-batch` (Stale), `notify-worker` (Unknown), `ledger-api` (Compliant).
+3. They read the Non-compliant row.
+   - *Expected*: the verdict **Failed**, "by Rita Reviewer", an **Evidence (evidence.e2e.test)** link to the https address that opens in a new
+     tab with `noopener` (its host is on the e2e env's `TOADIE_EVIDENCE_HOSTS`), the asset's name linking to
+     `{TOADIE_BROWSER_URL}/entities/311/edit`, and "Review due in N days".
+4. They read the Stale, the Unknown and the Compliant rows.
+   - *Expected*: Stale: **Passed**, "by Sam Auditor" and "Review overdue by 3 days" (the text follows the status, so the count may read 4
+     across midnight UTC); Unknown: no review text and no evidence; Compliant: "by Alex Reviewer".
+5. They choose **Stale** in the Status filter.
+   - *Expected*: the table keeps only `ledger-batch` (the fake honours the filter and pages for real).
+
+## Scenario: the Driver of an activated ADR is told in the bell and by email what is non-compliant and overdue, and the notice opens Applies to
+
+1. A complete draft ADR with a scope and a manual enforcement is raised, sent to review and activated through the API (Driver, then
+   Approver). The rule reaches the fake Toadie on the delivery loop's tick; the next notification sweep reads its summary (9 non-compliant, 6
+   stale: the summary fixture) and makes the weekly report, which is mailed in the next digest.
+   - *Expected* (polled in Mailpit, no fixed wait, before anything marks the notice seen): a digest to the Driver containing
+     "ADR-NNNN: 9 non-compliant, 6 overdue" and the link `/adrs/{id}#applies-to`.
+2. The Driver signs in and opens the bell.
+   - *Expected*: the notice "ADR-NNNN: 9 non-compliant, 6 overdue".
+3. They click the notice.
+   - *Expected*: the URL ends with `/adrs/{id}#applies-to` and the **Applies to** tab is the selected one, its panel shown.
+
 ## Not covered here (and why)
 
-- The records list, the overrides editor and links into Toadie: not in 1.4.0's SPA.
+- The overrides editor: not in the SPA yet.
+- A broken scope in the report (`SCOPE_INVALID`) and the report's zero-count silence, the once-per-period rule, the retry after a failed
+  read and the preference switch: the server suite (`ConformanceReportsTest`) and the web unit tests.
+- Paging past the first page of records: the web unit tests (the fake pages for real, but four rows fit one page of ten).
 - The panel's own unavailable state and the amendment of a decision in force (reason, `SCOPE_AMENDED`): the web unit tests and the server
   suite (`AdrEnforcementTest`); the delivery of the rule is covered above through the panel.
 - A real Toadie: the joint journey (sync point S2) runs against it later, by hand.

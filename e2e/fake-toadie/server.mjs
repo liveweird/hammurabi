@@ -2,8 +2,12 @@
 // rule summary, rule records), answered from the contract fixtures (`server/src/test/resources/conformance-contract/v1/`, mounted read-only,
 // never edited). Node's built-in `http` only: no dependency. The real joint journey runs against the real Toadie, later.
 //
-// What it is NOT: a Toadie. It reconciles nothing and invents no data; the counts are the fixtures'. What it DOES keep is the pushed rule per key
-// (last-writer-wins on `revision`, in memory), because the panel's "Toadie holds revision N" and the 404-until-pushed rule are what the specs see.
+// What it is NOT: a Toadie. It reconciles nothing; the summary counts are the fixtures'. What it
+// DOES keep is the pushed rule per key (last-writer-wins on `revision`, in memory), because the panel's "Toadie holds revision N" and the
+// 404-until-pushed rule are what the specs see. The ONE place it makes data up: a MANUAL rule's records are four rows built from the
+// `records-page-manual.json` row (a NON_COMPLIANT one with evidence, a STALE one three days overdue, an UNKNOWN one never reviewed, and the
+// fixture row verbatim), in the contract's worst-first order (6.7), honouring `team`, `status` and real paging, so the records table has
+// something to show. Its summary stays the fixture's (9 non-compliant, 6 stale) whatever those four rows are.
 //
 // Strictness (the point of a fake that checks): a push is validated the way Toadie validates it (unknown members at ANY level are a 400, `deleted`
 // only with WITHDRAWN, the entity grammar of 6.2, the bounds of 6.4), so a malformed document from Hammurabi fails the push and the outbox row
@@ -20,6 +24,8 @@
 //
 // Environment: FAKE_TOADIE_API_KEY (required: the one bearer key; no default, so a stack started without one refuses instead of answering open),
 // FAKE_TOADIE_PORT (8099), FAKE_TOADIE_HOST (127.0.0.1; the container sets 0.0.0.0), FAKE_TOADIE_FIXTURES (the fixtures directory).
+// The evidence link of the NON_COMPLIANT row points at evidence.e2e.test, the host `e2e.env` lists in TOADIE_EVIDENCE_HOSTS: it is
+// never fetched, by the app or by the specs.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -298,6 +304,38 @@ function summary(res, ruleKey) {
 }
 
 const STATUSES = ["COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE"];
+const FAKE_EVIDENCE_HOST = "evidence.e2e.test";
+const DAY_MILLIS = 24 * 60 * 60 * 1000;
+
+/** The UTC day (`YYYY-MM-DD`) `days` from now: negative is the past. */
+const utcDay = (days) => new Date(Date.now() + days * DAY_MILLIS).toISOString().slice(0, 10);
+
+/**
+ * A MANUAL rule's four records, worst first as 6.7 sorts them (status severity, then identifier), derived from the fixture's one row (its
+ * team, mode and shape are kept; entities and results are the fake's). Not the fixture's data apart from its own row, and only for e2e.
+ */
+function manualRows(fixtureRow) {
+  const base = { ...fixtureRow, waiver: null, freshUntil: null };
+  const entity = (id, identifier, title) => ({ ...fixtureRow.entity, id, identifier, title });
+  return [
+    {
+      ...base,
+      entity: entity(311, "payments-api", "Payments API"),
+      status: "NON_COMPLIANT",
+      latest: { verdict: "FAIL", checkedAt: Date.now() - 20 * DAY_MILLIS, evidenceUrl: `https://${FAKE_EVIDENCE_HOST}/reviews/991`, reporter: "Rita Reviewer" },
+      dueOn: utcDay(60),
+    },
+    {
+      ...base,
+      entity: entity(313, "ledger-batch", "Ledger batch"),
+      status: "STALE",
+      latest: { verdict: "PASS", checkedAt: Date.now() - 93 * DAY_MILLIS, evidenceUrl: null, reporter: "Sam Auditor" },
+      dueOn: utcDay(-3),
+    },
+    { ...base, entity: entity(314, "notify-worker", "Notify worker"), status: "UNKNOWN", latest: null, dueOn: null },
+    fixtureRow,
+  ];
+}
 
 function records(res, ruleKey, params) {
   const held = heldRule(res, ruleKey);
@@ -308,11 +346,16 @@ function records(res, ruleKey, params) {
   if ((status !== null && !STATUSES.includes(status)) || !isInt(page, 1, Number.MAX_SAFE_INTEGER) || !isInt(pageSize, 1, 100)) {
     return problem(res, 400, "The records query is invalid");
   }
-  const answer = fixture(held.doc.enforcement.mode === "MANUAL" ? "records-page-manual.json" : "records-page.json");
+  const manual = held.doc.enforcement.mode === "MANUAL";
+  const answer = fixture(manual ? "records-page-manual.json" : "records-page.json");
   // A rule no longer ACTIVE has closed its records, as its summary's zero counts say.
-  const open = held.doc.status === "ACTIVE" ? answer.items : [];
-  const items = status === null ? open : open.filter((item) => item.status === status);
-  return send(res, 200, { ...answer, items, total: items.length, page, pageSize });
+  const rows = manual ? manualRows(answer.items[0]) : answer.items;
+  const open = held.doc.status === "ACTIVE" ? rows : [];
+  const team = params.get("team");
+  const matching = open.filter((item) => (status === null || item.status === status) && (team === null || item.entity.team === team));
+  // Real paging: `total` counts every match, `items` is the requested page of them.
+  const items = matching.slice((page - 1) * pageSize, page * pageSize);
+  return send(res, 200, { ...answer, items, total: matching.length, page, pageSize });
 }
 
 async function route(req, res) {

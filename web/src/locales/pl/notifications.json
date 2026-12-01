@@ -122,6 +122,10 @@
       "WAIVER_DECIDED": {
         "label": "Rozpatrzono Twój wniosek o zwolnienie",
         "description": "Zatwierdzający/a lub administrator/ka zatwierdza, odrzuca, cofa albo przedłuża Twoje zwolnienie, albo wygasa zatwierdzone zwolnienie. Decyzja w sprawie złożonego już wniosku dociera także wtedy, gdy integracja z Toadie jest wyłączona."
+      },
+      "WAIVER_EXPIRY_REMINDER": {
+        "label": "Twoje zwolnienie wkrótce się kończy",
+        "description": "Twoje zwolnienie kończy się za kilka dni (okres przypomnienia ustala wdrożenie): raz dziennie, a po przedłużeniu ponownie. Wymaga integracji z Toadie."
       }
     }
   }

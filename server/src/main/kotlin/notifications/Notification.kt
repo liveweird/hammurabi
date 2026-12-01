@@ -77,13 +77,20 @@ enum class NotificationType {
      * `"EXPIRED,2027-06-30"` (the day that passed). Never the asset, the reason or the note. `EXPIRED` is a system notice.
      */
     WAIVER_DECIDED,
+
+    /**
+     * The recipient's waiver in force ends soon (1.8.0, `adrs.waivers.reminderDays`): the REQUESTER alone, once per waiver and day;
+     * `detail` is the last exempt day (`"2027-06-30"`). Never the asset, the reason or the note. A system notice.
+     */
+    WAIVER_EXPIRY_REMINDER,
 }
 
 /**
  * One notice of the caller, for the bell. The row holds ids only: the actor's name and the ADR's key and name are read when the page is
  * read, so a rename shows at once and nothing stored can outlive a delete (`adr-model.md` "Notifications"). A null [actorId] is the
  * system. [detail] is the one short string the kind needs (a role, a status, an entry kind or a date; for `CONFORMANCE_REPORT` the two
- * counts `"<nonCompliant>,<stale>"`, for `WAIVER_DECIDED` the state and its day), [otherAdrId] the second ADR of a successor notice.
+ * counts `"<nonCompliant>,<stale>"`, for `WAIVER_DECIDED` the state and its day, for `WAIVER_EXPIRY_REMINDER` the day), [otherAdrId] the
+ * second ADR of a successor notice.
  */
 @Serializable
 data class NotificationResponse(

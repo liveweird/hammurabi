@@ -23,7 +23,7 @@ Hammurabi's repository started as an exact copy of [Flow](https://github.com/liv
   consequences (accent- and case-insensitive, ranked by where the words occur, with highlighted snippets), next to filters for status, tags, participants and roles, created and updated date
   ranges, expiry, open issues and successor links; the whole filtered view lives in the URL, so it is a shareable link. **Lenses** save a combination of filters under a name, private or shared with everyone.
 - **Notify** (`/api/v1/notifications`; the bell in the header and the Notification preferences page): being given or losing a DACI role, a status change, a comment, question, issue or escalation, an
-  answer or resolution, an expiry or a supersede, a successor linked or detached, a pending successor's predecessor ending, an **expiry reminder** (`ADRS_EXPIRY_REMINDER_DAYS`, 14 by default, `0` off) and, with the Toadie integration on, a weekly **conformance report** (`CONFORMANCE_REPORT_INTERVAL_SECONDS`) for a decision with non-compliant or overdue records reach the people it concerns, never
+  answer or resolution, an expiry or a supersede, a successor linked or detached, a pending successor's predecessor ending, an **expiry reminder** (`ADRS_EXPIRY_REMINDER_DAYS`, 14 by default, `0` off), a **waiver expiry reminder** to the person who requested a waiver that ends soon (`ADRS_WAIVERS_REMINDER_DAYS`, 7 by default, `0` off; needs the Toadie integration) and, with the Toadie integration on, a weekly **conformance report** (`CONFORMANCE_REPORT_INTERVAL_SECONDS`) for a decision with non-compliant or overdue records reach the people it concerns, never
   the person who caused it. Every notice is made in the same transaction as the change; an **email digest** (`NOTIFICATIONS_EMAIL_*`) in the recipient's language follows what stays unseen, through
   the configured mailer (at most 200 notices a day per account reach email, `NOTIFICATIONS_EMAIL_MAX_NOTICES_PER_ACTOR_PER_DAY`), and each kind can be switched off for the bell and for email.
 
@@ -235,6 +235,7 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `TELEMETRY_STORAGE_INTERVAL_SECONDS` | `3600` | How often database/schema sizes are measured, 900..86400. |
 | `ADRS_EXPIRY_ENABLED` | `true` | The ADR expiry sweep: moves every `ACTIVE` ADR whose expiry date is before today (UTC) to `EXPIRED` (`.claude/docs/adr-model.md` "Expiry"); `false` starts no loop. |
 | `ADRS_EXPIRY_INTERVAL_SECONDS` | `3600` | How often the sweep runs, 1..86400 (validated on every boot). |
+| `ADRS_WAIVERS_REMINDER_DAYS` | `7` | A waiver in force whose last exempt day is this many days away or fewer tells its requester once per waiver and day (an extension re-arms it); `0` = off, 0..365, validated on every boot. Runs in the notification sweep and only with the Toadie integration on (`.claude/docs/adr-model.md` "Notifications"). |
 | `ADRS_EXPORT_MAX_ADRS` | `500` | The most ADRs one bulk export (`GET /api/v1/adrs/export`) holds; over it the export answers `400` before the first byte (`.claude/docs/adr-model.md` "Export"). |
 | `ADRS_EXPORT_MAX_CONCURRENT` | `2` | The most exports one process streams at once; past it the export answers a typed `429`. |
 | `NOTIFICATIONS_RETENTION_DAYS` | `90` | How long a notice is kept before the sweep deletes it, 1..3650. |

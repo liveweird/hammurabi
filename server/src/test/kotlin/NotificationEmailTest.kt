@@ -109,6 +109,21 @@ class NotificationEmailTest {
     }
 
     @Test
+    fun `a waiver expiry reminder names its day in both languages and links to the waivers section`() {
+        val reminder = entry(NotificationType.WAIVER_EXPIRY_REMINDER, "2027-06-30", actor = null)
+        val en = body("en", reminder)
+        assertTrue("- ADR-0042: your waiver ends on 2027-06-30\n  https://h.example/adrs/12#waivers\n" in en, en)
+        val pl = body("pl", reminder)
+        assertTrue("- ADR-0042: Twoje zwolnienie kończy się 2027-06-30\n  https://h.example/adrs/12#waivers\n" in pl, pl)
+        assertFalse("#waivers" in body("en", reminder, appUrl = null), "no link without the configured origin")
+        for (detail in listOf(null, "", "soon", "2027-6-30", "2027-06-30,x", "２０２７-06-30", "2027-06-30 ")) {
+            val damaged = entry(NotificationType.WAIVER_EXPIRY_REMINDER, detail)
+            assertTrue("- ADR-0042: your waiver ends soon\n" in body("en", damaged), "$detail")
+            assertTrue("- ADR-0042: Twoje zwolnienie wkrótce się kończy\n" in body("pl", damaged), "$detail")
+        }
+    }
+
+    @Test
     fun `a waiver outcome whose detail is not a state with its day reads without either instead of failing`() {
         val damaged = listOf(
             null, "", "APPROVED", "APPROVED,", "APPROVED,soon", "APPROVED,2027-6-30", "APPROVED,2027-06-30,x", "EXPIRED",

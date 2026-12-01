@@ -40,8 +40,9 @@ data class NotificationPreferenceKind(val type: NotificationType, val inApp: Boo
  * Body of `GET /users/{id}/notification-preferences`. [emailAvailable] is false with no mailer (the email switches then do nothing);
  * [conformanceAvailable] is false without the Toadie integration or with the report period switched off (no `CONFORMANCE_REPORT` is
  * made then, so a client hides that row; the kind still round-trips). [waiversAvailable] is false without the Toadie integration (a waiver
- * is requested only with it, so no `WAIVER_REQUESTED` is made; a client hides that row and still sends it back. `WAIVER_DECIDED` can
- * still arrive: rejecting, revoking and the expiry pass need no integration, so its row is always shown).
+ * is requested only with it, so no `WAIVER_REQUESTED` and no `WAIVER_EXPIRY_REMINDER` is made; a client hides those rows and still
+ * sends them back. `WAIVER_DECIDED` can still arrive: rejecting, revoking and the expiry pass need no integration, so its row is
+ * always shown). With `ADRS_WAIVERS_REMINDER_DAYS=0` no `WAIVER_EXPIRY_REMINDER` is ever made, though its row stays shown.
  */
 @Serializable
 data class NotificationPreferencesResponse(

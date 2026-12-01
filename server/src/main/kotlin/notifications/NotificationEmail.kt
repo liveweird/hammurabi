@@ -111,6 +111,22 @@ private val WAIVER_LAPSED = LocalizedText(
     "%s: Twoje zwolnienie wygas\u0142o (ostatni dzie\u0144: %s)",
 )
 
+private val WAIVER_ENDS = LocalizedText(
+    "%s: your waiver ends on %s",
+    "%s: Twoje zwolnienie ko\u0144czy si\u0119 %s",
+)
+
+/** A reminder whose `detail` is not a day (a later release's, or damage): the sentence without it. */
+private val WAIVER_ENDS_PLAIN = LocalizedText("%s: your waiver ends soon", "%s: Twoje zwolnienie wkr\u00f3tce si\u0119 ko\u0144czy")
+
+/** The sentence of a waiver expiry reminder from its `detail` (the last exempt day), or the day-free one. */
+private fun waiverEnds(adr: String, detail: String?, language: String): String =
+    if (detail != null && WAIVER_DAY.matches(detail)) {
+        fmt(WAIVER_ENDS.of(language), adr, detail)
+    } else {
+        fmt(WAIVER_ENDS_PLAIN.of(language), adr)
+    }
+
 /** An outcome whose `detail` is not a known state with its day (a later release's, or damage): the sentence without either. */
 private val WAIVER_DECIDED_PLAIN = LocalizedText("%s: your waiver request was decided", "%s: rozpatrzono Tw\u00f3j wniosek o zwolnienie")
 
@@ -181,6 +197,7 @@ private fun entryText(entry: DigestEntry, language: String): String {
             ?: fmt(REPORT_PLAIN.of(language), adr)
         NotificationType.WAIVER_REQUESTED -> fmt(WAIVER_REQUESTED.of(language), adr)
         NotificationType.WAIVER_DECIDED -> waiverOutcome(adr, detail, language)
+        NotificationType.WAIVER_EXPIRY_REMINDER -> waiverEnds(adr, detail, language)
     }
 }
 
@@ -304,7 +321,8 @@ internal fun notificationEmail(
                 val fragment = when (entry.type) {
                     NotificationType.EXPIRY_REMINDER -> "#validity"
                     NotificationType.CONFORMANCE_REPORT -> "#applies-to"
-                    NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED -> "#waivers"
+                    NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED,
+                    NotificationType.WAIVER_EXPIRY_REMINDER -> "#waivers"
                     else -> ""
                 }
                 appendLine("  $appUrl/adrs/${entry.adrId}$fragment")

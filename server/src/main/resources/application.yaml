@@ -241,6 +241,12 @@ adrs:
     # expiry date is this many days away or fewer notifies its Driver and Approver once per expiry date. 0 = off. 0..365. The pass lives
     # in the notification sweep, so it runs only when `notifications.sweepEnabled` is true (it does NOT depend on `adrs.expiry.enabled`).
     reminderDays: "$ADRS_EXPIRY_REMINDER_DAYS:14"
+  # Waivers (`.claude/docs/adr-model.md` "Waivers"). The expiry reminder (`notifications/WaiverReminders.kt`, run by the notification
+  # sweep's hourly housekeeping): a waiver in force whose last exempt day is this many days away or fewer tells its requester, once per
+  # waiver and day (an extension re-arms it). 0 = off. 0..365, validated on every boot. Like `adrs.expiry.reminderDays` it runs only when
+  # `notifications.sweepEnabled` is true, and only with the conformance integration on (`TOADIE_ENABLED`).
+  waivers:
+    reminderDays: "$ADRS_WAIVERS_REMINDER_DAYS:7"
   # The Markdown export (adrs/AdrExportRoutes.kt, `.claude/docs/adr-model.md` "Export"). `maxAdrs` is the most ADRs one bulk export holds (a
   # filter matching more is a 400, never a truncation), 1..5000; `maxConcurrent` is how many bulk exports one process streams at once (the
   # next one is a 429 `export-busy`: a slow reader holds a blocking IO thread), 1..16.

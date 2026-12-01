@@ -2341,7 +2341,7 @@ paths:
         (the digest: a switched-off kind is never mailed; the bell is unchanged). A kind with no stored row is on. `emailAvailable` is false
         on a deployment with no outbound email (the email switches then do nothing; the bell works); `conformanceAvailable` is false on a deployment
         without the Toadie integration or with the report period switched off (the conformance report is never made there); `waiversAvailable` is false
-        without the Toadie integration (no `WAIVER_REQUESTED` is made there: a request needs it; a decision on an existing request and the expiry pass do not, so `WAIVER_DECIDED` can still arrive). **Target user or ADMIN**: `403`
+        without the Toadie integration (no `WAIVER_REQUESTED` is made there: a request needs it; a decision on an existing request and the expiry pass do not, so `WAIVER_DECIDED` can still arrive; `WAIVER_EXPIRY_REMINDER` needs it too, so its row is hidden with `WAIVER_REQUESTED`'s). **Target user or ADMIN**: `403`
         before anything is read, then `404` for an unknown or soft-deleted user. Rides the per-user `read-state` bucket (`429`).
       responses:
         '200':
@@ -4023,6 +4023,7 @@ components:
         - CONFORMANCE_REPORT
         - WAIVER_REQUESTED
         - WAIVER_DECIDED
+        - WAIVER_EXPIRY_REMINDER
       description: >-
         What happened. `ROLE_ASSIGNED` / `ROLE_REMOVED` (`detail` = the DACI role), `STATUS_CHANGED` (`detail` = the new status, or `SENT_BACK` for an in-review ADR returned to draft; every
         participant, Informed included, never the reason), `DISCUSSION_POSTED` (`detail` = the entry kind; the Driver and the Approver, Contributors too for
@@ -4039,7 +4040,10 @@ components:
         when at least one of the two is above zero) and `WAIVER_REQUESTED` (1.7.0: someone asked for a waiver on an ADR; no `detail`, never the asset
         or the reason; the Driver and the Approver, the requester excepted) and `WAIVER_DECIDED` (1.7.0: the notice of the person who requested a waiver, never
         of whoever decided: `detail` = the new state, then `,` and its day where there is one, `APPROVED,<last exempt day>`, `REJECTED`,
-        `REVOKED`, `EXPIRED,<day that passed>`, `EXTENDED,<the new last day>` (1.8.0: only the requester, never whoever extended); an expiry is a system notice). A client treats an unknown value as plain text.
+        `REVOKED`, `EXPIRED,<day that passed>`, `EXTENDED,<the new last day>` (1.8.0: only the requester, never whoever extended); an expiry is a system notice) and
+        `WAIVER_EXPIRY_REMINDER` (1.8.0: a waiver in force ends soon, within `ADRS_WAIVERS_REMINDER_DAYS` days: `detail` = its last exempt day,
+        `2027-06-30`; the requester alone, never the asset, the reason or the note; a system notice, made once per requester, ADR and day (the
+        marker is per waiver), and again after an extension). A client treats an unknown value as plain text.
     Notification:
       type: object
       required: [id, type, seen, createdAt, actorId, actorName, adrId, adrKey, adrName, otherAdrId, otherAdrKey, detail]
@@ -4055,7 +4059,7 @@ components:
         adrName: { type: string, description: "The ADR's current name." }
         otherAdrId: { type: integer, format: int32, minimum: 0, nullable: true, description: "The second ADR of a successor notice." }
         otherAdrKey: { type: string, nullable: true }
-        detail: { type: string, nullable: true, description: "The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts \"<nonCompliant>,<stale>\", for WAIVER_DECIDED the state and its day \"APPROVED,2027-06-30\" (or \"EXTENDED,2027-09-30\"); null otherwise." }
+        detail: { type: string, nullable: true, description: "The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts \"<nonCompliant>,<stale>\", for WAIVER_DECIDED the state and its day \"APPROVED,2027-06-30\" (or \"EXTENDED,2027-09-30\"), for WAIVER_EXPIRY_REMINDER the day \"2027-06-30\"; null otherwise." }
     NotificationPage:
       type: object
       required: [items, page, pageSize, total]
@@ -4089,7 +4093,7 @@ components:
           description: "False on a deployment without the Toadie integration, or with the report period switched off: no `CONFORMANCE_REPORT` is ever made there, so a client hides its row (and still sends it back)."
         waiversAvailable:
           type: boolean
-          description: "False on a deployment without the Toadie integration: no `WAIVER_REQUESTED` is ever made there (a request needs it), so a client hides that row (and still sends it back). `WAIVER_DECIDED` is not covered: rejecting, revoking and the expiry pass need no integration, so its row is always shown."
+          description: "False on a deployment without the Toadie integration: no `WAIVER_REQUESTED` is ever made there (a request needs it), so a client hides that row (and still sends it back). `WAIVER_DECIDED` is not covered: rejecting, revoking and the expiry pass need no integration, so its row is always shown. `WAIVER_EXPIRY_REMINDER` IS covered: it is made only with the integration on, so a client hides that row too (and still sends it back); with `ADRS_WAIVERS_REMINDER_DAYS=0` it is never made, though its row stays shown."
         kinds:
           type: array
           items: { $ref: '#/components/schemas/NotificationPreferenceKind' }
@@ -4099,7 +4103,7 @@ components:
       properties:
         kinds:
           type: array
-          maxItems: 16
+          maxItems: 17
           description: "One entry per kind at most (the `kinds` of the GET, edited and sent back); a kind left out is on."
           items: { $ref: '#/components/schemas/NotificationPreferenceKind' }
     LensPage:

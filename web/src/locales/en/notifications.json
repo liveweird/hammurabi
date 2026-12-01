@@ -120,6 +120,10 @@
       "WAIVER_DECIDED": {
         "label": "Your waiver request is decided",
         "description": "The Approver or an administrator approves, rejects, revokes or extends your waiver, or an approved waiver of yours expires. A decision on a request you already filed arrives even when the Toadie integration is off."
+      },
+      "WAIVER_EXPIRY_REMINDER": {
+        "label": "Your waiver is about to end",
+        "description": "A waiver you requested ends in a few days (the reminder period is the deployment's choice), once per day, and again after it is extended. Needs the Toadie integration."
       }
     }
   }

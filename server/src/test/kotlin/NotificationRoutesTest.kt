@@ -22,6 +22,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+/** The waiver kinds, in enum order (the newest are last). */
+private val WAIVER_KINDS =
+    listOf(NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED, NotificationType.WAIVER_EXPIRY_REMINDER)
+
 /**
  * `/api/v1/notifications` and `/users/{id}/notification-preferences` (`security.md` "Notices", `authorization.md`): the caller's own rows
  * only, the capped total, the seen writes, the switches and their audit line, and the per-user `read-state` bucket.
@@ -203,7 +207,7 @@ class NotificationRoutesTest {
         assertEquals(false, dark.conformanceAvailable, "the integration is off")
         val kind = dark.kinds.single { it.type == NotificationType.CONFORMANCE_REPORT }
         assertTrue(kind.inApp && kind.email)
-        assertEquals(NotificationType.WAIVER_DECIDED, dark.kinds.last().type, "the newest kind is the last")
+        assertEquals(NotificationType.WAIVER_EXPIRY_REMINDER, dark.kinds.last().type, "the newest kind is the last")
         // The row is hidden by the client but still round-trips: a switch set while it is dark is kept.
         assertEquals(HttpStatusCode.NoContent, me.client.putJson(path, off(NotificationType.CONFORMANCE_REPORT, email = false)).status)
         assertEquals(false, me.client.get(path).body<NotificationPreferencesResponse>().kinds
@@ -211,21 +215,21 @@ class NotificationRoutesTest {
     }
 
     @Test
-    fun `the two waiver notices are kinds of their own, sixteen in all, on by default, and only available with the Toadie integration`() =
+    fun `the three waiver notices are kinds of their own, seventeen in all, on by default, and need the Toadie integration`() =
         testApplication {
             usePostgresTestcontainer()
             val me = adrActor("waivers-dark")
             val path = "/api/v1/users/${me.id}/notification-preferences"
             val dark = me.client.get(path).body<NotificationPreferencesResponse>()
-            assertEquals(16, NotificationType.entries.size)
-            assertEquals(16, dark.kinds.size)
+            assertEquals(17, NotificationType.entries.size)
+            assertEquals(17, dark.kinds.size)
             assertEquals(false, dark.waiversAvailable, "the integration is off")
-            for (type in listOf(NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED)) {
+            for (type in WAIVER_KINDS) {
                 val kind = dark.kinds.single { it.type == type }
                 assertTrue(kind.inApp && kind.email, "$type is on by default")
             }
             assertEquals(
-                listOf(NotificationType.WAIVER_REQUESTED, NotificationType.WAIVER_DECIDED), dark.kinds.takeLast(2).map { it.type },
+                WAIVER_KINDS, dark.kinds.takeLast(3).map { it.type },
                 "enum order: the newest kinds are last",
             )
             // The rows are hidden by the client but still round-trip: a switch set while they are dark is kept.
@@ -233,13 +237,16 @@ class NotificationRoutesTest {
                 listOf(
                     NotificationPreferenceKind(NotificationType.WAIVER_REQUESTED, inApp = true, email = false),
                     NotificationPreferenceKind(NotificationType.WAIVER_DECIDED, inApp = false, email = true),
+                    NotificationPreferenceKind(NotificationType.WAIVER_EXPIRY_REMINDER, inApp = false, email = false),
                 ),
             )
             assertEquals(HttpStatusCode.NoContent, me.client.putJson(path, body).status)
             val after = me.client.get(path).body<NotificationPreferencesResponse>().kinds.associateBy { it.type }
             assertEquals(false, after.getValue(NotificationType.WAIVER_REQUESTED).email)
             assertEquals(false, after.getValue(NotificationType.WAIVER_DECIDED).inApp)
-            // All sixteen in one body (the spec's `maxItems`) is accepted.
+            val reminder = after.getValue(NotificationType.WAIVER_EXPIRY_REMINDER)
+            assertTrue(!reminder.inApp && !reminder.email)
+            // All seventeen in one body (the spec's `maxItems`) is accepted.
             val every = NotificationType.entries.map { NotificationPreferenceKind(it, inApp = true, email = true) }
             val all = NotificationPreferencesUpdateRequest(every)
             assertEquals(HttpStatusCode.NoContent, me.client.putJson(path, all).status)

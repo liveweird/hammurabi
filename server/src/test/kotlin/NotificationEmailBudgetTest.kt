@@ -18,6 +18,7 @@ import ch.nokillswit.notifications.NoticePlan
 import ch.nokillswit.notifications.NotificationEmailBudget
 import ch.nokillswit.notifications.NotificationService
 import ch.nokillswit.notifications.NotificationType
+import ch.nokillswit.notifications.WaiverReminders
 import ch.nokillswit.users.UserRole
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
@@ -518,7 +519,7 @@ class NotificationEmailBudgetTest {
     }
 
     @Test
-    fun `a waiver request, decision, extension and expiry pass reserve the budget row before the ADR row - none waits for it`() =
+    fun `a waiver request, decision, extension, reminder and expiry pass reserve the budget row before the ADR row - none waits for it`() =
         testApplication {
             FakeToadie().use { fake ->
                 useToadie(fake)
@@ -547,6 +548,15 @@ class NotificationEmailBudgetTest {
                     }
                     assertEquals(2, cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).size)
 
+                    // The expiry reminder has no actor either: the CURRENT Approver's row (the grants aged: the day is not "named" yet).
+                    execRaw("UPDATE adr_waivers SET decided_at = 1, extended_at = 1 WHERE id = ${asked.id}")
+                    val reminders = WaiverReminders(
+                        sharedDatabaseForTests(), newNotificationService(), 7, true,
+                        Clock.fixed(extendedTo.minusDays(2).atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
+                    )
+                    whileBudgetRowHeld(cast.approver.id, adr.id) { reminders.run() }
+                    assertEquals(1, cast.stranger.client.noticesOf(NotificationType.WAIVER_EXPIRY_REMINDER, adr.id).size)
+
                     // The expiry pass has no actor: the CURRENT Approver's row.
                     val clock = Clock.fixed(extendedTo.plusDays(1).atTime(13, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
                     val expiry = AdrWaiverExpiry(sharedDatabaseForTests(), application.attributes[AdrEventServiceKey], clock)
@@ -555,7 +565,7 @@ class NotificationEmailBudgetTest {
                     val outcomes = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
                     assertEquals(3, outcomes.size, "the expiry told them too")
 
-                    // Across all four paths no notice was charged without its reservation (the budget would WARN).
+                    // Across all five paths no notice was charged without its reservation (the budget would WARN).
                     assertEquals(emptyList(), capture.events.map { it.formattedMessage }, "no waiver path charged the budget late")
                 } finally {
                     capture.detach()
@@ -617,6 +627,49 @@ class NotificationEmailBudgetTest {
         reminders.run()
         assertEquals(2, cast.driver.client.noticesOf(NotificationType.EXPIRY_REMINDER, adr.id).size, "and not again the same day")
     }
+
+    @Test
+    fun `a waiver expiry reminder is charged to the Approver, withheld past the budget, and re-arming it is bounded to once a UTC day`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                val today = LocalDate.of(2100, 6, 1)
+                val clock = Clock.fixed(today.atTime(9, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+                val requesters = listOf(cast.stranger, cast.contributor)
+                val kind = NotificationType.WAIVER_EXPIRY_REMINDER
+                val waivers = requesters.mapIndexed { index, who ->
+                    val asked = who.client.requestWaiverOk(adr.id, waiverRequest("charged-$index"))
+                    cast.approver.client.approveWaiver(adr.id, asked.id, waiverDay(10)).waiverOk().also {
+                        execRaw("UPDATE adr_waivers SET \"until\" = '${today.plusDays(5)}' WHERE id = ${it.id}")
+                    }
+                }
+                val ids = waivers.joinToString { "${it.id}" }
+                val used = admittedToday(cast.approver.id)
+                val reminders = WaiverReminders(sharedDatabaseForTests(), service(perDay = used + 1), 7, true, clock)
+
+                reminders.run()
+                assertEquals(used + 1, admittedToday(cast.approver.id), "the two notices spent the Approver's one remaining notice")
+                val reminded = requesters.map { rawNotices(it.id).single { n -> n.type == kind.name && n.adrId == adr.id } }
+                assertEquals(1, reminded.count { it.emailedAt == null }, "one stays eligible, the other is withheld")
+                assertTrue(reminded.all { it.actorId == null }, "the system's, charged to the Approver")
+
+                // The day moved A, B, A on the one UTC day re-arms nothing: one reminder each in all.
+                for (day in listOf(6L, 3L, 6L)) {
+                    execRaw("UPDATE adr_waivers SET \"until\" = '${today.plusDays(day)}' WHERE id IN ($ids)")
+                    reminders.run()
+                }
+                assertEquals(1, cast.stranger.client.noticesOf(kind, adr.id).size, "bounded to once a day")
+                // The next UTC day (the markers' stamps moved back a day) it is re-armed, once.
+                execRaw("UPDATE adr_waiver_reminders SET sent_at = sent_at - 86400000 WHERE waiver_id IN ($ids)")
+                reminders.run()
+                assertEquals(2, cast.stranger.client.noticesOf(kind, adr.id).size)
+                execRaw("UPDATE adr_waivers SET \"until\" = '${today.plusDays(3)}' WHERE id IN ($ids)")
+                reminders.run()
+                assertEquals(2, cast.stranger.client.noticesOf(kind, adr.id).size, "and not again the same day")
+            }
+        }
 
     @Test
     fun `a conformance report is charged to the Approver, and withheld past the budget`() = testApplication {

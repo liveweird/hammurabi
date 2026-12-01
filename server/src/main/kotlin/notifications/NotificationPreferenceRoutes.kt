@@ -43,8 +43,9 @@ fun Application.configureNotificationPreferenceRoutes() {
     // Whether the integration is on is what `adrs/`'s gateway says (`notifications/` never names `toadie/`): off, or with the report
     // period 0, no report is ever made.
     val conformanceAvailable = attributes[AdrServiceKey].conformance.enabled && conformanceReportIntervalSeconds(environment.config) > 0
-    // A waiver is REQUESTED only with the integration (the Applies to tab it hangs off), so `WAIVER_REQUESTED` is never made without it; a
-    // decision on an existing request (reject, revoke) and the expiry pass need no integration, so `WAIVER_DECIDED` can still arrive.
+    // A waiver is REQUESTED only with the integration (the Applies to tab it hangs off), so `WAIVER_REQUESTED` and `WAIVER_EXPIRY_REMINDER`
+    // are never made without it; a decision on an existing request (reject, revoke) and the expiry pass need no integration, so
+    // `WAIVER_DECIDED` can still arrive.
     val waiversAvailable = attributes[AdrServiceKey].conformance.enabled
     routing {
         authenticate {

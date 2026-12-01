@@ -1,7 +1,7 @@
 # The Hammurabi–Toadie conformance contract (`conformance/v1`)
 
-**Status:** implemented by Hammurabi 1.7.0 and Toadie 2.42.0 (2026-12-01). The joint checks S1–S5 and S6's joint UI journey passed against
-the real services. S6's combined security review of Toadie's side is pending. **Contract version:** `conformance/v1`, with these agreed change requests:
+**Status:** implemented by Hammurabi 1.7.0 and Toadie 2.42.0 (2026-12-01). Every joint check (S1–S6) passed against the real services,
+S6's security reviews of both sides included (Toadie's fixes shipped in 2.42.1, with no contract change). **Contract version:** `conformance/v1`, with these agreed change requests:
 - H-CR-1 (`deleted` on the rule push), T-CR-1 (OpenAPI coverage of the integration paths) and T-CR-2 (the records page wrapper);
 - CR-A (the entity identity grammar, 6.2), CR-B (the registry-full problem type, 6.4) and T-CR-3 (the MANUAL records fixture, 6.11);
 - H-CR-2 (deep links, 6.12, documentation only), T-CR-4 (an optional `detail` on refused result rows, 6.9) and T-CR-5 (`DUPLICATE` is per

@@ -3,6 +3,7 @@ package ch.nokillswit
 import ch.nokillswit.adrs.AdrEntityRef
 import ch.nokillswit.adrs.AdrEventType
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.MAX_PENDING_WAIVER_REQUESTS
 import ch.nokillswit.adrs.MAX_WAIVER_REASON_LENGTH
 import ch.nokillswit.adrs.MAX_WAIVER_TITLE_LENGTH
 import ch.nokillswit.adrs.WaiverCreateRequest
@@ -112,6 +113,32 @@ class AdrWaiverTest {
     }
 
     @Test
+    fun `an ACTIVE ADR past its expiry date (the sweep not yet run) takes no request - the last day itself still does`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            assertTrue(cast.stranger.client.getAdr(adr.id).canRequestWaiver)
+            forceAdrExpiry(adr.id, LocalDate.now(ZoneOffset.UTC).minusDays(1).toString())
+            assertFalse(cast.stranger.client.getAdr(adr.id).canRequestWaiver, "the verdict agrees with the 409")
+            val refused = cast.stranger.client.requestWaiver(adr.id)
+            assertEquals(HttpStatusCode.Conflict, refused.status)
+            assertEquals(ProblemTypes.WAIVER_CLOSED, refused.body<ProblemDetail>().type)
+            assertEquals(0L, cast.stranger.client.waivers(adr.id).total, "nothing was written")
+
+            // The date is the last day in force: today itself is open, unless the UTC day rolled over during the test.
+            val today = LocalDate.now(ZoneOffset.UTC)
+            forceAdrExpiry(adr.id, today.toString())
+            val open = cast.stranger.client.getAdr(adr.id).canRequestWaiver
+            val answer = cast.stranger.client.requestWaiver(adr.id)
+            if (LocalDate.now(ZoneOffset.UTC) == today) {
+                assertTrue(open, "the last day itself")
+                assertEquals(HttpStatusCode.Created, answer.status)
+            }
+        }
+    }
+
+    @Test
     fun `a deployment without the integration takes no request and has no 503`() = testApplication {
         usePostgresTestcontainer()
         val cast = adrCast()
@@ -155,6 +182,37 @@ class AdrWaiverTest {
             assertEquals(HttpStatusCode.Created, cast.informed.client.requestWaiver(adr.id, waiverRequest("legacy-billing")).status)
         }
     }
+
+    @Test
+    fun `one person holds at most 20 pending requests on an ADR - the 21st is a typed 409, and a withdrawal or a decision makes room`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                val mine = (1..MAX_PENDING_WAIVER_REQUESTS).map { cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("asset-$it")) }
+                val over = cast.stranger.client.requestWaiver(adr.id, waiverRequest("asset-over"))
+                assertEquals(HttpStatusCode.Conflict, over.status)
+                assertEquals(ProblemTypes.WAIVER_REQUEST_LIMIT, over.body<ProblemDetail>().type)
+                assertEquals(MAX_PENDING_WAIVER_REQUESTS.toLong(), cast.driver.client.waivers(adr.id).total, "nothing was written")
+                // The duplicate check is more specific and comes first; the cap is per person and per ADR.
+                val clash = cast.stranger.client.requestWaiver(adr.id, waiverRequest("asset-1"))
+                assertEquals(ProblemTypes.WAIVER_DUPLICATE, clash.body<ProblemDetail>().type)
+                assertEquals(HttpStatusCode.Created, cast.informed.client.requestWaiver(adr.id, waiverRequest("asset-over")).status)
+                val other = cast.activeScoped()
+                assertEquals(HttpStatusCode.Created, cast.stranger.client.requestWaiver(other.id, waiverRequest("asset-over")).status)
+
+                // A withdrawal makes room, and so does a decision (a rejected request is not pending).
+                assertEquals(HttpStatusCode.NoContent, cast.stranger.client.deleteWaiver(adr.id, mine[0].id).status)
+                assertEquals(HttpStatusCode.Created, cast.stranger.client.requestWaiver(adr.id, waiverRequest("asset-a")).status)
+                assertEquals(
+                    ProblemTypes.WAIVER_REQUEST_LIMIT,
+                    cast.stranger.client.requestWaiver(adr.id, waiverRequest("asset-b")).body<ProblemDetail>().type,
+                )
+                cast.approver.client.rejectWaiver(adr.id, mine[1].id).waiverOk()
+                assertEquals(HttpStatusCode.Created, cast.stranger.client.requestWaiver(adr.id, waiverRequest("asset-b")).status)
+            }
+        }
 
     @Test
     fun `two simultaneous requests for one asset give exactly one 201 and one typed waiver-duplicate 409`() = testApplication {

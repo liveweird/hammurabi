@@ -109,13 +109,18 @@ describe("the enforcement write and the conformance reads", () => {
     expect(toadieUnavailableDetail(new Error("x"))).toBeNull();
   });
 
-  test("the three typed waiver conflicts have their own words, and every other status of a waiver write is told too", () => {
+  test("the four typed waiver conflicts have their own words, and every other status of a waiver write is told too", () => {
     const type = (name: string) => `urn:hammurabi:problem:${name}`;
     expect(adrConflict(problem(409, type("waiver-closed")))).toBe("waiverClosed");
     expect(adrConflict(problem(409, type("waiver-duplicate")))).toBe("waiverDuplicate");
+    expect(adrConflict(problem(409, type("waiver-request-limit")))).toBe("waiverRequestLimit");
     expect(adrConflict(problem(409, type("waiver-settled")))).toBe("waiverSettled");
     expect(adrWriteError(problem(409, type("waiver-closed")), t, "waiver")).toMatch(/not in force, has no scope/);
     expect(adrWriteError(problem(409, type("waiver-duplicate")), t, "waiver")).toMatch(/already has a waiver request pending/);
+    // The request's own cap is told in its own words, never as the in-force cap ("revoke one first") a plain 409 reads as.
+    const limit = adrWriteError(problem(409, type("waiver-request-limit")), t, "waiver");
+    expect(limit).toMatch(/already have 20 waiver requests pending/);
+    expect(limit).not.toMatch(/1,000|Revoke/);
     expect(adrWriteError(problem(409, type("waiver-settled")), t, "waiver")).toMatch(/Someone already decided or withdrew this waiver/);
     // The plain 409s (1000 in force, the size of the set) have no type.
     expect(adrWriteError(problem(409), t, "waiver")).toMatch(/at most 1,000 in force/);

@@ -91,7 +91,6 @@ class ToadieOutboxFailureTest {
                 val cast = adrCast()
                 for ((case, event) in listOf(
                     "UNAUTHORIZED" to "toadie.auth_rejected", "FORBIDDEN" to "toadie.auth_rejected", "NOT_FOUND" to "toadie.push_rejected",
-                    "REGISTRY_FULL" to "toadie.registry_full",
                 )) {
                     clearOutbox()
                     val rules = List(2) { cast.activeRule() }
@@ -113,7 +112,7 @@ class ToadieOutboxFailureTest {
                     // The whole sweep backs off, whatever is due.
                     assertTrue(rig.sweep.tick().paused, "$case: paused")
                     assertEquals(1, fake.requests.size)
-                    assertEquals(case == "REGISTRY_FULL", rig.stats.snapshot().getValue("toadie").registryFull)
+                    assertFalse(rig.stats.snapshot().getValue("toadie").registryFull, case)
                     // Toadie takes a push again: the parked row is due at once and the flag clears.
                     fake.status = null
                     fake.statusJson = null
@@ -125,6 +124,58 @@ class ToadieOutboxFailureTest {
                     assertEquals(1, rig.sweep.tick().delivered, "$case: and the woken one goes out")
                     assertNull(rawOutbox(rules[woken].id), "$case: settled")
                 }
+            }
+        }
+
+    @Test
+    fun `a rule answered registry-full is parked for the hour - no pause, the tick goes on, no delivery wakes it, the flag is raised`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                clearOutbox()
+                val cast = adrCast()
+                val full = List(2) { cast.activeRule() }
+                val rig = sweepRig()
+                fake.requests.clear()
+                fake.refuse("REGISTRY_FULL")
+                withAuditCapture { audit ->
+                    val tick = rig.sweep.tick()
+                    assertEquals(2, tick.rejected, "both rows were tried: a full registry does not end the tick")
+                    assertFalse(tick.endedEarly)
+                    assertFalse(tick.paused)
+                    assertEquals(2, audit.events.count { it.message == "toadie.registry_full" })
+                }
+                assertEquals(2, fake.requests.size)
+                for (rule in full) {
+                    val row = assertNotNull(rawOutbox(rule.id))
+                    assertEquals("REGISTRY_FULL", row.lastError)
+                    assertEquals(rig.now + OutboxBackoff.CAP_MILLIS, row.nextAttemptAt, "parked for the hour")
+                }
+                assertTrue(rig.stats.snapshot().getValue("toadie").registryFull, "the panel's flag")
+                assertFalse(rig.sweep.tick().paused, "the sweep is not paused")
+
+                // Another ADR's delivery neither wakes the parked rows nor leaves the flag up.
+                fake.status = null
+                fake.statusJson = null
+                val other = cast.activeRule()
+                assertEquals(1, rig.sweep.tick().delivered)
+                assertNull(rawOutbox(other.id))
+                for (rule in full) {
+                    val row = assertNotNull(rawOutbox(rule.id))
+                    assertEquals(rig.now + OutboxBackoff.CAP_MILLIS, row.nextAttemptAt, "still parked after a delivery")
+                    assertEquals("REGISTRY_FULL", row.lastError)
+                }
+                assertTrue(
+                    rig.stats.snapshot().getValue("toadie").registryFull,
+                    "a delivery does not clear the flag while rows stay parked as registry-full",
+                )
+                assertEquals(0, rig.sweep.tick().delivered, "nothing is due until the hour has passed")
+                assertTrue(rig.stats.snapshot().getValue("toadie").registryFull)
+
+                // After the hour they are tried again, Toadie has room, and with none left parked the flag clears.
+                rig.now += OutboxBackoff.CAP_MILLIS + 1
+                assertEquals(2, rig.sweep.tick().delivered)
+                assertFalse(rig.stats.snapshot().getValue("toadie").registryFull, "no row is parked as registry-full any more")
             }
         }
 

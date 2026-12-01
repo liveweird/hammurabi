@@ -1352,9 +1352,11 @@ export interface paths {
         /**
          * Request a waiver for one asset
          * @description Any authenticated user may ask that one asset be exempt from the ADR's rule until a day; there is no role guard, so no `403`. The
-         *     ADR must be `ACTIVE`, have a scope, and the conformance integration must be on (the waiver routes have no `503`): otherwise `409`
+         *     ADR must be `ACTIVE`, have a scope, not be past its expiry date (an `ACTIVE` ADR the expiry sweep has not yet reached) and the
+         *     conformance integration must be on (the waiver routes have no `503`): otherwise `409`
          *     `urn:hammurabi:problem:waiver-closed`. One request per asset may be pending on an ADR at a time, the asset compared
-         *     case-insensitively: another is `409` `urn:hammurabi:problem:waiver-duplicate`. The asset is `entity` (`blueprint` + `identifier`,
+         *     case-insensitively: another is `409` `urn:hammurabi:problem:waiver-duplicate`. One person may hold at most 20 pending requests on an
+         *     ADR: the 21st is `409` `urn:hammurabi:problem:waiver-request-limit` (judged after the duplicate check, under the ADR lock). The asset is `entity` (`blueprint` + `identifier`,
          *     Toadie's identity grammar; a repository is not accepted), `entityTitle` an optional label of at most 200 characters (a snapshot the
          *     requester supplied: never trusted, never matched on), `reason` one line of 1 to 2,000 characters (no control character, line or
          *     paragraph separator or bidirectional control, the three bidirectional marks U+061C, U+200E and U+200F included: Toadie refuses them)
@@ -1424,7 +1426,7 @@ export interface paths {
          *     waiver's decision note (a revocation overwrites the approval's; the history keeps who approved and when). **Who:** the ADR's Approver
          *     or an `ADMIN` (`403` before the body is read); a non-`ADMIN` may not APPROVE a waiver they requested themselves (`403`, the generic
          *     denial: they may still reject it or withdraw it with `DELETE`), an `ADMIN` may. Rejecting and revoking are open in every ADR status;
-         *     approving needs the window of a request (the ADR `ACTIVE`, with a scope, the integration on). **Order:** the per-user `adr-write`
+         *     approving needs the window of a request (the ADR `ACTIVE`, with a scope, not past its expiry date, the integration on). **Order:** the per-user `adr-write`
          *     bucket (`429`) -> the ADR and the waiver (`404`) -> the coarse guard (`403`) -> the body (`400`) -> under the ADR lock, after the
          *     actor's mail-budget row: the guard again (`403`), no self-approval (`403`), the move map (`409`
          *     `urn:hammurabi:problem:waiver-settled`: a waiver that is final, or that the move does not lead to; the state it already has, with
@@ -2151,7 +2153,7 @@ export interface components {
             overrides: components["schemas"]["AdrOverride"][];
             /** @description This caller may write the scope, enforcement and overrides now: the Driver, a Contributor or ADMIN while the ADR is pre-active; the Approver or ADMIN once it is `ACTIVE` (with a reason); nobody once it is terminal. */
             canEditEnforcement: boolean;
-            /** @description The ADR takes a waiver request now (1.7.0): it is `ACTIVE`, has a scope and the conformance integration is on. Anyone authenticated may ask, so this is not a per-caller role verdict. */
+            /** @description The ADR takes a waiver request now (1.7.0): it is `ACTIVE`, has a scope, its expiry date has not passed and the conformance integration is on. Anyone authenticated may ask, so this is not a per-caller role verdict. */
             canRequestWaiver: boolean;
             /** @description The conformance integration is on in this deployment (`TOADIE_ENABLED`). False: the SPA shows nothing of "Applies to" except a stored scope and its removal (a PUT with a null scope), and a PUT with a scope is `503`. */
             conformanceEnabled: boolean;
@@ -2883,7 +2885,7 @@ export interface components {
             inForce: boolean;
             /** @description This caller may withdraw it now: it is still `REQUESTED` and the caller is the requester or an ADMIN. */
             canDelete: boolean;
-            /** @description This caller may approve it now: it is still `REQUESTED`, they are the ADR's Approver or an ADMIN (a non-ADMIN never their own request), a day is left to grant (today or later, not after `requestedUntil` or the ADR's `expiresOn`) and the ADR is `ACTIVE` with a scope and the integration on. */
+            /** @description This caller may approve it now: it is still `REQUESTED`, they are the ADR's Approver or an ADMIN (a non-ADMIN never their own request), a day is left to grant (today or later, not after `requestedUntil` or the ADR's `expiresOn`), the ADR is `ACTIVE` with a scope, not past its `expiresOn`, and the integration on, the asset has no approval in force on this ADR, and the ADR holds fewer than 1,000 approvals in force. The size of the set Toadie accepts is judged only by the approval itself (a plain `409`). */
             canApprove: boolean;
             /** @description This caller may reject it now: it is still `REQUESTED` and they are the ADR's Approver or an ADMIN. */
             canReject: boolean;
@@ -2915,8 +2917,9 @@ export interface components {
              *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
              *     - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
-             *     - `urn:hammurabi:problem:waiver-closed` (409): a waiver request or approval the ADR does not take - it is not `ACTIVE`, has no scope, the conformance integration is off (the waiver routes have no `503`), or (an approval) its expiry date is already before today.
+             *     - `urn:hammurabi:problem:waiver-closed` (409): a waiver request or approval the ADR does not take - it is not `ACTIVE`, has no scope, its expiry date is already before today (the sweep has not run yet), or the conformance integration is off (the waiver routes have no `503`).
              *     - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending, or an approved waiver in force, on this ADR (compared case-insensitively).
+             *     - `urn:hammurabi:problem:waiver-request-limit` (409): the requester already holds 20 pending waiver requests on this ADR - withdraw one, or wait for a decision, before filing another.
              *     - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final).
              * @default about:blank
              */

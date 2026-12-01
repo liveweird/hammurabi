@@ -64,6 +64,10 @@ WHERE id = CAST(? AS int8) AND generation = CAST(? AS int8)"""
 
 private const val COUNT = "SELECT count(*) FROM toadie_outbox WHERE kind IN ($KINDS)"
 
+/** Whether any row (either kind) still waits because Toadie's registry was full for it: the telemetry flag stays up while one does. */
+private const val REGISTRY_FULL_PARKED =
+    "SELECT EXISTS (SELECT 1 FROM toadie_outbox WHERE kind IN ($KINDS) AND last_error = 'REGISTRY_FULL')"
+
 /**
  * The resync: every rule ever pushed (soft-deleted ones included: their push is `applied: false` and harmless) owed again, once each, as
  * `resync` rows (a real change's row is served first). A row already waiting is left as it is, its backoff included.
@@ -106,13 +110,13 @@ WHERE scope_query IS NOT NULL AND status IN ('ACTIVE', 'EXPIRED', 'SUPERSEDED') 
 
 /**
  * After a push went through, the rows parked by a deployment-wide refusal are due again: the key (`401`, `403`) of either kind, and a
- * RULE's `404` or full registry. A waiver set's full registry is a permanent refusal for the row (the 1 h cap, `rejected`) and is never
- * woken, nor is a `400` of either kind, or a registry that stays full would be asked again every tick.
+ * RULE's `404`. A full registry is NEVER woken, rule or waiver set (both are parked for the hour: a registry that stays full would be
+ * asked again, and refuse again, at every delivery, and a revocation would queue behind such rows), nor is a `400` of either kind.
  */
 private const val UNPARK = """
 UPDATE toadie_outbox SET next_attempt_at = CAST(? AS int8)
 WHERE kind IN ($KINDS) AND next_attempt_at > CAST(? AS int8)
-    AND (last_error IN ('UNAUTHORIZED', 'FORBIDDEN') OR (kind = '$KIND_RULE' AND last_error IN ('NOT_FOUND', 'REGISTRY_FULL')))"""
+    AND (last_error IN ('UNAUTHORIZED', 'FORBIDDEN') OR (kind = '$KIND_RULE' AND last_error = 'NOT_FOUND'))"""
 
 /**
  * ONE ADR's waiver set, waiting for ITS rule, is due now: [RULE_PENDING] (we had no acknowledgement yet) whenever the rule was delivered,
@@ -179,6 +183,13 @@ internal class ToadieOutbox(private val database: R2dbcDatabase) {
     suspend fun pending(): Long = short {
         TransactionManager.current().exec(COUNT, explicitStatementType = StatementType.SELECT) { it.get(0, Long::class.javaObjectType) }
             ?.toList().orEmpty().filterNotNull().singleOrNull() ?: 0L
+    }
+
+    /** True while some row is parked as [REGISTRY_FULL_PARKED] says: the registry is still full for it, whatever else was delivered. */
+    suspend fun registryFullParked(): Boolean = short {
+        TransactionManager.current().exec(REGISTRY_FULL_PARKED, explicitStatementType = StatementType.SELECT) {
+            it.get(0, Boolean::class.javaObjectType)
+        }?.toList().orEmpty().filterNotNull().singleOrNull() ?: false
     }
 
     /** Makes the rows parked by a deployment-wide refusal due now ([UNPARK]; their attempts stay: the next failure still backs off). */

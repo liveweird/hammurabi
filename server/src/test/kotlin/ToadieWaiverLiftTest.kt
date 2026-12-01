@@ -172,7 +172,7 @@ class ToadieWaiverLiftTest {
     // ---- registry full -----------------------------------------------------------------------------------------------------------
 
     @Test
-    fun `a set refused as the registry full raises the telemetry flag, a delivery in the same tick does not clear it, a later one does`() =
+    fun `a set refused as the registry full raises the flag, a delivery keeps it while the set stays parked, a later one clears it`() =
         testApplication {
             FakeToadie().use { fake ->
                 useToadie(fake)
@@ -193,7 +193,12 @@ class ToadieWaiverLiftTest {
                 fake.statusJson = null
                 cast.activeRule()
                 assertEquals(1, rig.sweep.tick().delivered)
-                assertFalse(rig.stats.snapshot().getValue("toadie").registryFull, "a tick that delivers and finds nothing full clears it")
+                assertTrue(rig.stats.snapshot().getValue("toadie").registryFull, "the set is still parked: a delivery elsewhere keeps it")
+                // The hour is up and Toadie has room: the set goes, none is parked any more, and the flag clears.
+                rig.now += OutboxBackoff.CAP_MILLIS + 1
+                assertEquals(1, rig.sweep.tick().delivered)
+                assertNull(waiversOutbox(full.id))
+                assertFalse(rig.stats.snapshot().getValue("toadie").registryFull, "a tick that delivers with nothing parked clears it")
             }
         }
 

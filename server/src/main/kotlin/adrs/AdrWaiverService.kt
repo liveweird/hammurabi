@@ -154,7 +154,7 @@ class AdrWaiverService(
      * the ADR still `ACTIVE`: Toadie is told `[]` when an ADR leaves it) and the verdicts are THIS caller's now, so the SPA never
      * re-derives any of them from its own clock or its own roles.
      */
-    private fun ResultRow.toResponse(names: Map<UInt, WaiverPerson>, viewer: WaiverViewer): WaiverResponse {
+    private fun ResultRow.toResponse(names: Map<UInt, WaiverPerson>, viewer: WaiverViewer, inForceKeys: List<String>?): WaiverResponse {
         val requesterId = this[waivers.requestedBy].value
         val decider = this[waivers.decidedBy]?.value
         val state = WaiverState.valueOf(this[waivers.state])
@@ -185,16 +185,36 @@ class AdrWaiverService(
             inForce = state == WaiverState.APPROVED && until != null && until >= viewer.today.toString() && adr.status == AdrStatus.ACTIVE,
             canDelete = pending && mayDeleteWaiver(standing.caller, requesterId),
             canApprove = pending && mayDecide && mayApproveWaiverOf(standing, requesterId) &&
-                waiverWindowOpen(adr.status, adr.hasScope, viewer.integrationEnabled) &&
-                waiverApprovable(requestedUntil, adr.expiresOn, viewer.today),
+                waiverWindowOpen(adr.status, adr.hasScope, viewer.integrationEnabled, adr.expiresOn, viewer.today) &&
+                waiverApprovable(requestedUntil, adr.expiresOn, viewer.today) && approvalHasRoom(this[waivers.entityKey], inForceKeys),
             canReject = pending && mayDecide,
             canRevoke = state == WaiverState.APPROVED && mayDecide,
         )
     }
 
-    private suspend fun toResponses(rows: List<ResultRow>, viewer: WaiverViewer): List<WaiverResponse> {
+    /**
+     * The entity keys of the approvals in force on the ADR (`APPROVED`, `until` not before today), one per approval: what the approval's
+     * "one in force per asset" and "at most 1,000 in force" rules judge (the same read as [requireApprovable]'s).
+     */
+    private suspend fun inForceKeys(adrId: UInt, today: LocalDate): List<String> =
+        waivers.select(waivers.entityKey).where { approvedOf(adrId) and (waivers.until greaterEq today.toString()) }
+            .map { it[waivers.entityKey] }.toList()
+
+    /**
+     * The in-force part of `canApprove`, ONE rule with the approval's `409`s: no approval of this asset in force (`waiver-duplicate`) and
+     * room under [MAX_WAIVERS_IN_FORCE]. [inForce] is null when the page was not read (the caller cannot decide, so the verdict is false
+     * anyway). The size of the set Toadie accepts is not folded in: its estimate needs the approval's own text, so only an approval
+     * judges it.
+     */
+    private fun approvalHasRoom(entityKey: String, inForce: List<String>?): Boolean =
+        inForce != null && entityKey !in inForce && inForce.size < MAX_WAIVERS_IN_FORCE
+
+    /** One read per page, and none when no row is pending or the caller cannot decide anything (their `canApprove` is false regardless). */
+    private suspend fun toResponses(adrId: UInt, rows: List<ResultRow>, viewer: WaiverViewer): List<WaiverResponse> {
         val names = usersOf(rows.flatMap { row -> listOfNotNull(row[waivers.requestedBy].value, row[waivers.decidedBy]?.value) })
-        return rows.map { it.toResponse(names, viewer) }
+        val pending = rows.any { it[waivers.state] == WaiverState.REQUESTED.name }
+        val inForce = if (pending && mayDecideWaiver(viewer.standing)) inForceKeys(adrId, viewer.today) else null
+        return rows.map { it.toResponse(names, viewer, inForce) }
     }
 
     /** One page of an ADR's live waivers, or null when there is no such ADR. */
@@ -205,7 +225,7 @@ class AdrWaiverService(
                 .let { op -> state?.let { op and (waivers.state eq it.name) } ?: op }
             val total = waivers.selectAll().where { predicate }.count()
             val rows = waivers.selectAll().where { predicate }.applyPaging(paging, sortColumns).toList()
-            WaiverListResult(toResponses(rows, viewerOf(adrId, caller, adr)), total)
+            WaiverListResult(toResponses(adrId, rows, viewerOf(adrId, caller, adr)), total)
         }
 
     /** One live waiver, or null when the ADR or the waiver does not exist (one of another ADR, or a deleted one, does not). */
@@ -213,7 +233,7 @@ class AdrWaiverService(
         val adr = readAdr(adrId) ?: return@suspendTransaction null
         val row = waivers.selectAll().where { (waivers.id eq waiverId) and (waivers.adrId eq adrId) and waivers.active() }.toList()
             .singleOrNull() ?: return@suspendTransaction null
-        toResponses(listOf(row), viewerOf(adrId, caller, adr)).single()
+        toResponses(adrId, listOf(row), viewerOf(adrId, caller, adr)).single()
     }
 
     /**
@@ -227,8 +247,9 @@ class AdrWaiverService(
 
     /**
      * Files a request: the body is judged first (400, [normalizedWaiverRequest] and the day against the clock), then under the lock the
-     * window (409 `waiver-closed`) and the asset's pending request (409 `waiver-duplicate`), then the row and its `WAIVER_REQUESTED`
-     * event. The unique index is the backstop of the duplicate check.
+     * window (409 `waiver-closed`), the asset's pending request (409 `waiver-duplicate`) and the requester's pending requests on the ADR
+     * (409 `waiver-request-limit`, at most [MAX_PENDING_WAIVER_REQUESTS], counted under the lock), then the row and its
+     * `WAIVER_REQUESTED` event. The unique index is the backstop of the duplicate check.
      */
     suspend fun request(adrId: UInt, caller: CallerPrincipal, raw: WaiverCreateRequest): WaiverRequested {
         val request = normalizedWaiverRequest(raw)
@@ -236,14 +257,24 @@ class AdrWaiverService(
         return suspendTransaction(database) {
             events.reserveNotices(caller.userId, adrId) // the budget row before the ADR row
             val adr = lockedAdr(adrId)
-            requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled)
+            requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled, adr.expiresOn, today())
             val key = waiverEntityKey(request.entity)
+            // Both reads spell the predicate of `uq_adr_waivers_requested` as LITERALS: the partial index is provable (`persistence.md`).
             val pending = waivers.select(waivers.id).where {
                 (waivers.adrId eq adrId) and (waivers.entityKey eq key) and
-                    (waivers.state eq WaiverState.REQUESTED.name) and waivers.active()
+                    (waivers.state eq stringLiteral(WaiverState.REQUESTED.name)) and (waivers.markedAsDeleted eq booleanLiteral(false))
             }.toList()
             if (pending.isNotEmpty()) {
                 throw ConflictException("This asset already has a waiver request pending on this ADR", ProblemTypes.WAIVER_DUPLICATE)
+            }
+            val holding = waivers.selectAll().where {
+                (waivers.adrId eq adrId) and (waivers.requestedBy eq caller.userId) and
+                    (waivers.state eq stringLiteral(WaiverState.REQUESTED.name)) and (waivers.markedAsDeleted eq booleanLiteral(false))
+            }.count()
+            if (holding >= MAX_PENDING_WAIVER_REQUESTS) {
+                throw ConflictException(
+                    "You already have $MAX_PENDING_WAIVER_REQUESTS waiver requests pending on this ADR", ProblemTypes.WAIVER_REQUEST_LIMIT,
+                )
             }
             val stamp = nowMillis()
             val id = waivers.insert {
@@ -325,11 +356,10 @@ class AdrWaiverService(
      * asset (409), the cap (409), the size of the set (409).
      */
     private suspend fun requireApprovable(adrId: UInt, adr: WaiverAdr, row: ResultRow, until: String) {
-        requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled)
         val today = today()
+        requireWaiverWindow(adr.status, adr.hasScope, integrationEnabled, adr.expiresOn, today)
         requireApprovalDay(until, row[waivers.requestedUntil], adr.expiresOn, today)
-        val inForce = waivers.select(waivers.entityKey).where { approvedOf(adrId) and (waivers.until greaterEq today.toString()) }
-            .map { it[waivers.entityKey] }.toList()
+        val inForce = inForceKeys(adrId, today)
         if (row[waivers.entityKey] in inForce) {
             throw ConflictException("This asset already has an approved waiver in force on this ADR", ProblemTypes.WAIVER_DUPLICATE)
         }

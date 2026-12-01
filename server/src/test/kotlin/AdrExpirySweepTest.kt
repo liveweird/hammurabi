@@ -1,13 +1,16 @@
 package ch.nokillswit
 
 import ch.nokillswit.adrs.AdrEventService
+import ch.nokillswit.adrs.AdrEventServiceKey
 import ch.nokillswit.adrs.AdrEventType
 import ch.nokillswit.adrs.AdrExpiryConfig
 import ch.nokillswit.adrs.AdrExpirySweep
 import ch.nokillswit.adrs.AdrExpirySweepKey
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.AdrWaiverExpiry
 import ch.nokillswit.adrs.WaiverState
 import ch.nokillswit.adrs.readAdrExpiryConfig
+import ch.nokillswit.adrs.runExpiryPass
 import ch.nokillswit.notifications.NotificationType
 import io.ktor.client.request.delete
 import io.ktor.http.HttpStatusCode
@@ -160,6 +163,62 @@ class AdrExpirySweepTest {
             assertEquals(1, cast.driver.client.waiverEvents(adr.id).count { it.type == AdrEventType.WAIVER_EXPIRED })
         }
     }
+
+    @Test
+    fun `the loop expires the waiver BEFORE its ADR, so an approval ending on the ADR's own last day is still expired and told`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake, "adrs.expiry.enabled" to "true", "adrs.expiry.intervalSeconds" to "1")
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                val asked = cast.stranger.client.requestWaiverOk(adr.id)
+                cast.approver.client.approveWaiver(adr.id, asked.id, waiverDay(2)).waiverOk()
+                // The waiver's last day and the ADR's are the SAME day, both before today: the ADR's expiry in the same pass would take
+                // the ADR out of ACTIVE first, and the waiver pass (live ACTIVE ADRs only) would then never see the waiver.
+                forceWaiverState(asked.id, WaiverState.APPROVED, until = "2001-01-01", decidedBy = cast.approver.id)
+                forceAdrExpiry(adr.id, "2001-01-01")
+                withTimeout(30_000) {
+                    while (rawWaiverState(asked.id) != WaiverState.EXPIRED.name ||
+                        cast.admin.client.getAdr(adr.id).status != AdrStatus.EXPIRED
+                    ) {
+                        delay(200)
+                    }
+                }
+                assertEquals(1, cast.driver.client.waiverEvents(adr.id).count { it.type == AdrEventType.WAIVER_EXPIRED })
+                val told = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
+                val details = told.map { it.detail }
+                assertTrue(details.any { it?.startsWith("EXPIRED") == true }, "the requester is told it expired: $details")
+                // The ADR's own expiry then closed the set: approval -> 1, the waiver's expiry -> 2, the ADR leaving ACTIVE -> 3.
+                assertEquals(3, rawWaiverRevision(adr.id))
+            }
+        }
+
+    @Test
+    fun `one pass at one day expires the waiver before its ADR - an approval ending on the ADR's last day is expired and told`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                val cast = adrCast()
+                val adr = cast.activeScoped()
+                val asked = cast.stranger.client.requestWaiverOk(adr.id)
+                cast.approver.client.approveWaiver(adr.id, asked.id, waiverDay(2)).waiverOk()
+                // Strict pin: BOTH lapse on the same day, and the pass is driven once at a fixed later day by the loop's own function, so
+                // no timing decides it. Run the ADR sweep first and the waiver pass would find no live ACTIVE ADR.
+                val last = LocalDate.now(ZoneOffset.UTC).plusDays(5)
+                forceWaiverState(asked.id, WaiverState.APPROVED, until = last.toString(), decidedBy = cast.approver.id)
+                forceAdrExpiry(adr.id, last.toString())
+                val day = last.plusDays(1)
+                val events = application.attributes[AdrEventServiceKey]
+                val adrSweep = AdrExpirySweep(sharedDatabaseForTests(), events, clockAt(day))
+                runExpiryPass(adrSweep, AdrWaiverExpiry(sharedDatabaseForTests(), events, clockAt(day)), day)
+                assertEquals(WaiverState.EXPIRED.name, rawWaiverState(asked.id))
+                assertEquals(AdrStatus.EXPIRED, cast.admin.client.getAdr(adr.id).status)
+                assertEquals(1, cast.driver.client.waiverEvents(adr.id).count { it.type == AdrEventType.WAIVER_EXPIRED })
+                val details = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).map { it.detail }
+                assertTrue(details.any { it?.startsWith("EXPIRED") == true }, "the requester is told it expired: $details")
+                assertEquals(3, rawWaiverRevision(adr.id), "approval, the waiver's expiry, then the ADR leaving ACTIVE")
+            }
+        }
 
     @Test
     fun `the sweep config is boot-validated, enabled or not`() {

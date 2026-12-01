@@ -52,9 +52,13 @@ class AdrExpirySweep(
 ) {
     private val adrs = AdrService.Adrs
 
-    /** Expires every candidate; returns how many THIS call moved. A failure of one ADR is logged and does not stop the rest. */
-    suspend fun sweep(): Int {
-        val today = LocalDate.now(clock).toString()
+    /**
+     * Expires every candidate; returns how many THIS call moved. A failure of one ADR is logged and does not stop the rest. [day] is
+     * "today" (UTC): the loop passes ONE day to both of its passes ([runExpiryPass]), so a pass that straddles midnight cannot judge
+     * the ADR and its waivers by different days.
+     */
+    suspend fun sweep(day: LocalDate = LocalDate.now(clock)): Int {
+        val today = day.toString()
         var after = 0u
         var expired = 0
         while (true) {
@@ -129,15 +133,32 @@ val AdrExpirySweepKey = AttributeKey<AdrExpirySweep>("AdrExpirySweep")
 
 /**
  * One pass of the loop beside the ADR sweep: the approved waivers past their day ([AdrWaiverExpiry]), in its OWN try/catch so a failed
- * ADR sweep never skips it and a failed waiver pass never skips the next ADR sweep.
+ * waiver pass never skips the ADR sweep that follows it (it runs BEFORE the ADR sweep, see the loop) and vice versa.
  */
-private suspend fun sweepWaivers(waiverExpiry: AdrWaiverExpiry) {
+private suspend fun sweepWaivers(waiverExpiry: AdrWaiverExpiry, today: LocalDate) {
     try {
-        waiverExpiry.sweep()
+        waiverExpiry.sweep(today)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
         log.warn("The waiver expiry pass failed: {}", failure.javaClass.name)
+    }
+}
+
+/**
+ * One iteration of the loop, at ONE [today]: the waiver pass FIRST, then the ADR sweep, each in its own try/catch. The waiver pass only
+ * sees live `ACTIVE` ADRs, so with the ADR sweep first a waiver whose `until` equals the ADR's `expires_on` (both lapse the same day)
+ * would never become `EXPIRED` and its requester would never be told; one shared day means a pass that straddles midnight cannot
+ * expire the ADR while skipping its waiver either (`AdrExpirySweepTest` pins the order by calling this with a fixed day).
+ */
+internal suspend fun runExpiryPass(sweep: AdrExpirySweep, waiverExpiry: AdrWaiverExpiry, today: LocalDate) {
+    sweepWaivers(waiverExpiry, today)
+    try {
+        sweep.sweep(today)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.warn("The ADR expiry sweep failed: {}", failure.javaClass.name)
     }
 }
 
@@ -151,21 +172,16 @@ fun Application.configureAdrExpirySweep() {
     val config = readAdrExpiryConfig(environment.config)
     if (!config.enabled) return
     monitor.subscribe(ApplicationStarted) { app ->
+        val clock = Clock.systemUTC()
         val sweep = AdrExpirySweep(
-            app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey], successors = app.attributes[AdrServiceKey].successors,
+            app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey], clock,
+            successors = app.attributes[AdrServiceKey].successors,
         )
         app.attributes.put(AdrExpirySweepKey, sweep)
-        val waiverExpiry = AdrWaiverExpiry(app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey])
+        val waiverExpiry = AdrWaiverExpiry(app.attributes[R2dbcDatabaseKey], app.attributes[AdrEventServiceKey], clock)
         app.backgroundScope("hammurabi-adr-expiry").launch {
             while (isActive) {
-                try {
-                    sweep.sweep()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    log.warn("The ADR expiry sweep failed: {}", failure.javaClass.name)
-                }
-                sweepWaivers(waiverExpiry)
+                runExpiryPass(sweep, waiverExpiry, LocalDate.now(clock)) // ONE day for both passes
                 delay(config.intervalSeconds * 1000)
             }
         }

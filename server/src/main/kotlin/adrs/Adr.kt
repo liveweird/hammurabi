@@ -5,6 +5,7 @@ import ch.nokillswit.infra.db.nameOnlyChange
 import ch.nokillswit.infra.db.scalarChange
 import ch.nokillswit.infra.paging.PageResponse
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 
 /**
  * The Architecture Decision Record (V10, `.claude/docs/adr-model.md`): a name, the problem, the context, the decision, the alternatives
@@ -168,7 +169,7 @@ data class AdrResponse(
     val canEditEnforcement: Boolean,
     /** The conformance integration is on (`TOADIE_ENABLED`): the SPA shows nothing of "Applies to" otherwise. */
     val conformanceEnabled: Boolean,
-    /** The ADR takes a waiver request now (1.7.0): `ACTIVE`, with a scope, the integration on ([waiverWindowOpen]); anyone may ask. */
+    /** The ADR takes a waiver request now (1.7.0): `ACTIVE`, with a scope, expiry date not passed, integration on; anyone may ask. */
     val canRequestWaiver: Boolean,
 )
 
@@ -248,7 +249,12 @@ data class AdrView(
  * The response as [standing]'s caller sees it; its verdicts (`allowedTransitions`, `canEditContent`, ...) come from `AdrAccess.kt`,
  * the counts from the discussion.
  */
-fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts, conformanceEnabled: Boolean): AdrResponse = AdrResponse(
+fun AdrView.toResponse(
+    standing: AdrStanding,
+    counts: DiscussionCounts,
+    conformanceEnabled: Boolean,
+    today: LocalDate,
+): AdrResponse = AdrResponse(
     id = record.id,
     number = record.number,
     key = adrKey(record.number),
@@ -289,7 +295,7 @@ fun AdrView.toResponse(standing: AdrStanding, counts: DiscussionCounts, conforma
     overrides = record.overrides,
     canEditEnforcement = canEditEnforcement(standing, record.status),
     conformanceEnabled = conformanceEnabled,
-    canRequestWaiver = waiverWindowOpen(record.status, record.scopeQuery != null, conformanceEnabled),
+    canRequestWaiver = waiverWindowOpen(record.status, record.scopeQuery != null, conformanceEnabled, record.expiresOn, today),
 )
 
 data class AdrListResult(val items: List<AdrListItem>, val total: Long)

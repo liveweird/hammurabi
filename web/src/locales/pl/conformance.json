@@ -340,6 +340,7 @@
       "conflictTitle": "To zwolnienie się zmieniło",
       "closed": "Nie można teraz złożyć ani zatwierdzić wniosku: ADR nie obowiązuje, nie ma zakresu, minęła jego data wygaśnięcia albo usługa zgodności jest wyłączona. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
       "duplicate": "Ten zasób ma już oczekujący wniosek albo obowiązujące zwolnienie. Wczytaj ADR ponownie, aby je zobaczyć; aby zmienić obowiązujące zwolnienie, najpierw je cofnij.",
+      "requestLimit": "Masz już 20 oczekujących wniosków o zwolnienie w tym ADR. Wycofaj jeden albo poczekaj na decyzję, zanim złożysz kolejny.",
       "settled": "Ktoś już rozpatrzył albo wycofał to zwolnienie, więc ta zmiana nie jest możliwa. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
       "capacity": "Zwolnienia tego ADR przekroczyłyby limity Toadie: najwyżej 1000 obowiązujących i limit łącznej długości tekstów. Najpierw cofnij jedno z nich.",
       "invalid": "Serwer odrzucił zmianę: sprawdź zasób, uzasadnienie i dni.",

@@ -53,9 +53,11 @@ class AdrWaiverExpiry(
     /** What one transaction expired on one ADR: its number (for the audit), how many, and the set's new revision. */
     private data class Expired(val number: Int, val count: Int, val revision: Long)
 
-    /** Expires every lapsed approval; answers how many waivers THIS call moved. One ADR failing is logged and does not stop the rest. */
-    suspend fun sweep(): Int {
-        val today = LocalDate.now(clock)
+    /**
+     * Expires every lapsed approval at [today] (UTC; the loop passes the SAME day to the ADR sweep, `runExpiryPass`); answers how many
+     * waivers THIS call moved. One ADR failing is logged and does not stop the rest.
+     */
+    suspend fun sweep(today: LocalDate = LocalDate.now(clock)): Int {
         var after = 0u
         var total = 0
         while (true) {

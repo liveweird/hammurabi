@@ -8,11 +8,12 @@ import FormErrorAlert from "./FormErrorAlert";
 
 /**
  * The notice's title: "moved on" is right for a stale page and for a waiver that was decided meanwhile (`waiver-settled`); a waiver request
- * or approval the window or a rival refuses (`waiver-closed`, `waiver-duplicate`) has not "moved on", it cannot be done now.
+ * or approval the window or a rival refuses (`waiver-closed`, `waiver-duplicate`, `waiver-request-limit`) has not "moved on", it cannot be done now.
  */
 function conflictTitle(conflict: AdrConflict, t: TFunction): string {
   if (conflict === "waiverSettled") return t("conformance.waivers.error.conflictTitle");
-  return conflict === "waiverClosed" || conflict === "waiverDuplicate" ? t("conformance.waivers.error.blockedTitle") : t("adrs.error.conflictTitle");
+  const blocked = conflict === "waiverClosed" || conflict === "waiverDuplicate" || conflict === "waiverRequestLimit";
+  return blocked ? t("conformance.waivers.error.blockedTitle") : t("adrs.error.conflictTitle");
 }
 
 /**

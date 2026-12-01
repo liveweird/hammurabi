@@ -44,8 +44,15 @@ private enum class Handling {
     /** The request itself is refused (`400`): this row's, for good. */
     PERMANENT,
 
-    /** Deployment-wide (the key, a missing integration, a full registry): park the row, end the tick, back the whole sweep off. */
+    /** Deployment-wide (the key, a missing integration): park the row, end the tick, back the whole sweep off. */
     SERVICE,
+
+    /**
+     * Toadie's mirror is full (a rule's and a waiver set's alike): this row is parked for the hour like a permanent refusal, the telemetry
+     * flag is raised, and nothing else happens: the tick goes on, the sweep is NOT paused and no later delivery wakes the row (it would
+     * re-send, be refused and pause again, and a revocation would queue behind it for hours).
+     */
+    REGISTRY_FULL,
 
     /** Decided here, nothing was sent (a busy slot, our own cap, a disabled integration): no attempt, no backoff, end the tick. */
     LOCAL,
@@ -54,7 +61,8 @@ private enum class Handling {
 
 private fun ToadieFailure.handling() = when (this) {
     ToadieFailure.BAD_REQUEST -> Handling.PERMANENT
-    ToadieFailure.UNAUTHORIZED, ToadieFailure.FORBIDDEN, ToadieFailure.NOT_FOUND, ToadieFailure.REGISTRY_FULL -> Handling.SERVICE
+    ToadieFailure.UNAUTHORIZED, ToadieFailure.FORBIDDEN, ToadieFailure.NOT_FOUND -> Handling.SERVICE
+    ToadieFailure.REGISTRY_FULL -> Handling.REGISTRY_FULL
     ToadieFailure.BUSY, ToadieFailure.LOCAL_LIMIT, ToadieFailure.DISABLED -> Handling.LOCAL
     else -> Handling.TRANSIENT
 }
@@ -88,7 +96,7 @@ internal class PushOutcomes(
         registryFullRaised = false
     }
 
-    /** Raises the telemetry panel's "registry full" flag, for a rule (deployment-wide) and a waiver set (this row's) alike. */
+    /** Raises the telemetry panel's "registry full" flag, for a rule and a waiver set alike (a flag only, no pause). */
     fun raiseRegistryFull() {
         registryFullRaised = true
         stats.registryFull(OUTBOUND_TARGET_TOADIE, true)
@@ -116,12 +124,19 @@ internal class PushOutcomes(
         return Pushed.Failed(null)
     }
 
-    /** A push Toadie did not accept, by its code: `400` permanent, the deployment-wide four, our own limits, the rest transient. */
+    /**
+     * A push Toadie did not accept, by code: `400` permanent, a full registry the row's own, the deployment-wide three, our own limits,
+     * the rest transient.
+     */
     suspend fun failed(row: LeasedRule, key: String, result: ToadieResult.Failed): Pushed {
         val failure = result.failure
         return when (failure.handling()) {
             Handling.PERMANENT -> refuse(row, key, failure.name)
             Handling.SERVICE -> parkService(row, key, failure)
+            Handling.REGISTRY_FULL -> {
+                raiseRegistryFull()
+                refuse(row, key, failure.name)
+            }
             Handling.LOCAL -> Pushed.Deferred
             Handling.TRANSIENT -> {
                 outbox.reschedule(row, retryAt(row, result.retryAfterSeconds), failure.name)
@@ -133,22 +148,19 @@ internal class PushOutcomes(
     }
 
     /**
-     * A refusal that is about the DEPLOYMENT, not this row (the key, a missing integration, a full registry): the row is parked at the
-     * cap with the code, the tick ends (the rest of the batch keeps its lease), and the whole sweep backs off by one growing delay; ONE
-     * audit line and ONE WARN per tick. A later push that goes through wakes the parked rows (`ToadieSweep.finish`).
+     * A refusal that is about the DEPLOYMENT, not this row (the key, a missing integration): the row is parked at the cap with the code,
+     * the tick ends (the rest of the batch keeps its lease), and the whole sweep backs off by one growing delay; ONE audit line and ONE
+     * WARN per tick. A later push that goes through wakes the parked rows (`ToadieSweep.finish`).
      */
     private suspend fun parkService(row: LeasedRule, key: String, failure: ToadieFailure): Pushed {
         outbox.reschedule(row, clock() + OutboxBackoff.CAP_MILLIS, failure.name)
         pausedUntil = clock() + OutboxBackoff.delayMillis(serviceFailures++, null, random)
-        val rejected = failure == ToadieFailure.NOT_FOUND || failure == ToadieFailure.REGISTRY_FULL
+        val rejected = failure == ToadieFailure.NOT_FOUND
         if (rejected) stats.rejected(OUTBOUND_TARGET_TOADIE) else stats.failed(OUTBOUND_TARGET_TOADIE)
-        when (failure) {
-            ToadieFailure.REGISTRY_FULL -> {
-                raiseRegistryFull()
-                audit("toadie.registry_full", "adrId" to row.adrId, "key" to key)
-            }
-            ToadieFailure.NOT_FOUND -> audit("toadie.push_rejected", "adrId" to row.adrId, "key" to key, "code" to failure.name)
-            else -> audit("toadie.auth_rejected", "code" to failure.name)
+        if (rejected) {
+            audit("toadie.push_rejected", "adrId" to row.adrId, "key" to key, "code" to failure.name)
+        } else {
+            audit("toadie.auth_rejected", "code" to failure.name)
         }
         val what = if (row.kind == KIND_WAIVERS) "waivers push" else "push"
         log.warn("Toadie refused the {} of ADR {} for the whole deployment: {} (sweep paused)", what, row.adrId, failure)
@@ -157,12 +169,17 @@ internal class PushOutcomes(
 
     /**
      * A push Toadie will never accept as it stands (or one we cannot build): the 1 h cap, counted `rejected`, audited by code
-     * (`toadie.push_rejected` for a rule, `toadie.waivers_rejected` for a waiver set).
+     * (`toadie.push_rejected` for a rule, `toadie.waivers_rejected` for a waiver set; a rule refused as the registry full keeps its own
+     * line, `toadie.registry_full`).
      */
     suspend fun refuse(row: LeasedRule, key: String, code: String): Pushed {
         outbox.reschedule(row, clock() + OutboxBackoff.CAP_MILLIS, code)
         stats.rejected(OUTBOUND_TARGET_TOADIE)
-        val event = if (row.kind == KIND_WAIVERS) "toadie.waivers_rejected" else "toadie.push_rejected"
+        val event = when {
+            row.kind == KIND_WAIVERS -> "toadie.waivers_rejected"
+            code == ToadieFailure.REGISTRY_FULL.name -> "toadie.registry_full"
+            else -> "toadie.push_rejected"
+        }
         audit(event, "adrId" to row.adrId, "key" to key, "code" to code)
         log.warn("Toadie {} push refused: ADR {} {} (attempt {})", row.noun(), row.adrId, code, row.attempts + 1)
         return Pushed.Refused

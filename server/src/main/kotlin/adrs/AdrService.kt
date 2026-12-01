@@ -189,7 +189,7 @@ class AdrService(
         )
         val counts = discussion.countsOf(listOf(id))[id] ?: DiscussionCounts()
         view.toResponse(
-            AdrStanding(caller, view.participants.firstOrNull { it.userId == caller.userId }?.role), counts, conformance.enabled,
+            AdrStanding(caller, view.participants.firstOrNull { it.userId == caller.userId }?.role), counts, conformance.enabled, today(),
         )
     }
 

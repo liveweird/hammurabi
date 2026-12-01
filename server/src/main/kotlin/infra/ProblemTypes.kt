@@ -69,12 +69,16 @@ object ProblemTypes {
     /** The asset already has a waiver request pending on this ADR (409; `adrs/AdrWaiverService.kt`). */
     const val WAIVER_DUPLICATE = "urn:hammurabi:problem:waiver-duplicate"
 
+    /** The requester already holds the most pending waiver requests one person may on this ADR (409; `adrs/AdrWaiverService.kt`). */
+    const val WAIVER_REQUEST_LIMIT = "urn:hammurabi:problem:waiver-request-limit"
+
     /** A waiver that is no longer a pending request, so it cannot be withdrawn (409; `adrs/AdrWaiverService.kt`): revoke it instead. */
     const val WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled"
 
     /** Every registered URI; the spec's list and the main sources are diffed against it. */
     val ALL: Set<String> = setOf(
         REVISION_CONFLICT, ILLEGAL_TRANSITION, ADR_FROZEN, DISCUSSION_CLOSED, SEARCH_TIMEOUT, SEARCH_BUSY, EXPORT_BUSY,
-        SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY, WAIVER_CLOSED, WAIVER_DUPLICATE, WAIVER_SETTLED,
+        SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY, WAIVER_CLOSED, WAIVER_DUPLICATE, WAIVER_REQUEST_LIMIT,
+        WAIVER_SETTLED,
     )
 }

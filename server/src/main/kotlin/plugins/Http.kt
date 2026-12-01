@@ -95,9 +95,10 @@ private fun discussionBodyLimit(method: HttpMethod, path: String): Long? = when 
 }
 
 /**
- * A waiver request (1.7.0): `POST /api/v1/adrs/{id}/waivers`, the asset's two names (200 units each), an optional title of 200 units,
- * a reason of 2,000 and a day. A raw non-ASCII BMP unit is at most 3 bytes in UTF-8, so the text is at most about 7.9 KB, and a client
- * that `\u`-escapes every unit (6 bytes a unit) sends at most about 15.7 KB: inside [MAX_SMALL_REQUEST_BODY_BYTES].
+ * A waiver request (1.7.0): `POST /api/v1/adrs/{id}/waivers`, the asset's blueprint (ASCII, at most 100) and identifier (at most 200
+ * units), an optional title of 200 units, a reason of 2,000 and a day. A raw non-ASCII BMP unit is at most 3 bytes in UTF-8, so the text
+ * is at most about 7.5 KB, and a client that `\u`-escapes every unit (6 bytes a unit) sends at most about 15 KB: inside
+ * [MAX_SMALL_REQUEST_BODY_BYTES].
  */
 private val WAIVER_REQUEST_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers$")
 

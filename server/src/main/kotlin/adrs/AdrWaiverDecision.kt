@@ -1,7 +1,5 @@
 package ch.nokillswit.adrs
 
-import ch.nokillswit.authz.ConflictException
-import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.validation.sanitizeMultiLine
 import io.ktor.server.plugins.BadRequestException
 import kotlinx.serialization.Serializable
@@ -74,14 +72,10 @@ fun waiverApprovable(requestedUntil: String, adrExpiresOn: String?, today: Local
     waiverLastDay(requestedUntil, adrExpiresOn) >= today.toString()
 
 /**
- * An ADR whose expiry date is before today (still `ACTIVE`: the expiry sweep has not run yet) takes no approval whatever the day: `409
- * waiver-closed`, judged BEFORE the day checks and the same verdict as `canApprove` (`waiverApprovable`). Then `400` unless
- * today <= [until] <= the requested day and the ADR's expiry date (judged under the lock, against the locked rows).
+ * The approval's day bounds, judged under the lock AFTER the window ([requireWaiverWindow], which already refuses an `ACTIVE` ADR whose
+ * expiry date is before today with `409 waiver-closed`): `400` unless today <= [until] <= the requested day and the ADR's expiry date.
  */
 fun requireApprovalDay(until: String, requestedUntil: String, adrExpiresOn: String?, today: LocalDate) {
-    if (adrExpiresOn != null && adrExpiresOn < today.toString()) {
-        throw ConflictException("This ADR's expiry date has passed: no waiver can be approved", ProblemTypes.WAIVER_CLOSED)
-    }
     requireNotPast(until, today, "until")
     if (until > requestedUntil) throw BadRequestException("until must not be after the requested day ($requestedUntil)")
     if (adrExpiresOn != null && until > adrExpiresOn) {

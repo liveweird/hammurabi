@@ -185,6 +185,32 @@ private fun ApplicationCall.hasNegativeIdSegment(): Boolean {
         path.split('/').any { NEGATIVE_ID_SEGMENT.matches(it.decodeURLPart()) }
 }
 
+// Ktor decodes an id segment with Integer.parseInt, which ALSO takes a leading `+` and any Unicode decimal digit, so
+// `POST /api/v1/adrs/+5/waivers` (or an Arabic-Indic `٥`) routed to ADR 5 while every per-path body ceiling (plugins/Http.kt) matches
+// only `[0-9]+` and let the call through to the 512 KiB global one. An id segment is therefore refused here, before routing and
+// before any body is read, unless it is ASCII digits. The table is the id-shaped positions the routes parse as a number: the segment
+// after each of these collections (but for its literal sub-routes), and the entry or waiver id under an ADR.
+private val ID_AFTER_COLLECTION: Map<String, Set<String>> = mapOf(
+    "users" to setOf("directory"),
+    "teams" to emptySet(),
+    "tag-categories" to emptySet(),
+    "adrs" to setOf("export", "overview", "my-work", "scope"),
+    "lenses" to emptySet(),
+    "notifications" to setOf("seen-all"),
+)
+private val ADR_SUB_COLLECTIONS_WITH_IDS = setOf("discussion", "waivers")
+private val ASCII_ID = Regex("^[0-9]+$")
+
+/** `/api/v1/<collection>/<id>[/<sub>/<id>...]`: an id position that is not ASCII digits (a `+5`, `٥`, `abc`), judged on the ROUTED path. */
+internal fun hasMalformedIdSegment(rawPath: String): Boolean {
+    val segments = routedPath(rawPath).split('/').filter { it.isNotEmpty() }
+    if (segments.size < 4 || segments[0] != "api" || segments[1] != "v1") return false
+    val literals = ID_AFTER_COLLECTION[segments[2]] ?: return false
+    if (segments[3] !in literals && !ASCII_ID.matches(segments[3])) return true
+    val underAdr = segments[2] == "adrs" && segments.size >= 6 && segments[4] in ADR_SUB_COLLECTIONS_WITH_IDS
+    return underAdr && !ASCII_ID.matches(segments[5])
+}
+
 fun Application.configureErrorHandling() {
     val rateLimitAudit = RateLimitAuditThrottle()
     install(StatusPages) {
@@ -286,11 +312,11 @@ fun Application.configureErrorHandling() {
             call.respondInternalError(cause)
         }
     }
-    // The negative-id rejection (MT-005) runs before routing, so no handler ever sees the
+    // The negative-id rejection (MT-005) and the malformed-id one above run before routing, so no handler ever sees the
     // silently wrapped value; StatusPages above turns the throw into the problem body.
     intercept(ApplicationCallPipeline.Plugins) {
-        if (call.hasNegativeIdSegment()) {
-            throw BadRequestException("Path id must be a non-negative integer")
+        if (call.hasNegativeIdSegment() || hasMalformedIdSegment(call.request.path())) {
+            throw BadRequestException("Path id must be a non-negative integer written in ASCII digits")
         }
     }
 }

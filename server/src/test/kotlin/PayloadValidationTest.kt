@@ -2,6 +2,7 @@ package ch.nokillswit
 
 import ch.nokillswit.plugins.MAX_REQUEST_BODY_BYTES
 import ch.nokillswit.plugins.hasEncodedBody
+import ch.nokillswit.plugins.hasMalformedIdSegment
 import ch.nokillswit.plugins.routedPath
 import ch.nokillswit.users.UserRole
 import io.ktor.client.request.delete
@@ -9,10 +10,12 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.header
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -178,6 +181,63 @@ class PayloadValidationTest {
         assertContains(response.bodyAsText(), "non-negative")
         // The intercept runs pre-routing, so it covers every verb — DELETE included.
         assertEquals(HttpStatusCode.BadRequest, jsonClient().delete("/api/v1/users/-1").status)
+    }
+
+    @Test
+    fun `an id segment that is not ASCII digits is 400 before routing and before any body is read - a plus sign, other scripts' digits`() =
+        testApplication {
+            usePostgresTestcontainer()
+            // Ktor parses an id with Integer.parseInt: `+5` and an Arabic-Indic digit route to ADR 5, past every `[0-9]+` body ceiling.
+            // `createClient {}` on purpose, not `jsonClient()`: the conformance plugin would reject these paths (a non-integer id is
+            // outside the spec's `{id}` schema). No token: the intercept answers first, so an unauthenticated call is 400, not 401, and
+            // a body far over the 16 KiB ceilings would be a 413 had it been read.
+            val plain = createClient { }
+            val big = """{"reason":"${"r".repeat(100 * 1024)}"}"""
+            val spellings = listOf("+5", "%2B5", "\u0665", "%D9%A5", "5x", "abc")
+            for (id in spellings) {
+                for ((method, path) in listOf(
+                    "POST" to "/api/v1/adrs/$id/waivers",
+                    "PUT" to "/api/v1/adrs/$id/waivers/7/state",
+                    "PUT" to "/api/v1/adrs/5/waivers/$id/state",
+                    "PUT" to "/api/v1/adrs/$id",
+                    "PUT" to "/api/v1/adrs/$id/enforcement",
+                    "PUT" to "/api/v1/adrs/5/discussion/$id",
+                    "PUT" to "/api/v1/users/$id/features",
+                    "DELETE" to "/api/v1/adrs/5/waivers/$id",
+                )) {
+                    val response = plain.request(path) {
+                        this.method = HttpMethod.parse(method)
+                        contentType(ContentType.Application.Json)
+                        setBody(big)
+                    }
+                    assertEquals(HttpStatusCode.BadRequest, response.status, "$method $path")
+                    assertContains(response.bodyAsText(), "written in ASCII digits", message = "$method $path")
+                }
+            }
+            // The plain spellings are not caught: an unauthenticated call reaches authentication (401), a literal sub-route is no id.
+            assertEquals(HttpStatusCode.Unauthorized, plain.get("/api/v1/adrs/5/waivers").status)
+            assertEquals(HttpStatusCode.Unauthorized, plain.get("/api/v1/adrs/export").status)
+            assertEquals(HttpStatusCode.Unauthorized, plain.get("/api/v1/users/directory").status)
+        }
+
+    @Test
+    fun `hasMalformedIdSegment judges the id positions of every id-carrying collection, on the routed path`() {
+        for (path in listOf(
+            "/api/v1/users/5", "/api/v1/teams/5", "/api/v1/tag-categories/5", "/api/v1/adrs/5/waivers/9/state", "/api/v1/lenses/5",
+            "/api/v1/notifications/5/seen", "/api/v1/users/5/notification-preferences", "/api/v1/adrs/export", "/api/v1/adrs/scope/preview",
+            "/api/v1/users/directory", "/api/v1/notifications/seen-all", "/api/v1/adrs/05/discussion/0012", "/api/v1/adrs//5/",
+            "/api/v1/login",
+            "/api/v1/adrs", "/openapi/documentation.yaml", "/something/else/+5/x",
+        )) {
+            assertFalse(hasMalformedIdSegment(path), path)
+        }
+        for (path in listOf(
+            "/api/v1/users/+5", "/api/v1/teams/+5", "/api/v1/tag-categories/+5", "/api/v1/adrs/+5/waivers", "/api/v1/adrs/%2B5",
+            "/api/v1/lenses/+5", "/api/v1/notifications/+5/seen", "/api/v1/users/+5/notification-preferences", "/api/v1/adrs/\u0665",
+            "/api/v1/adrs/5/discussion/+1", "/api/v1/adrs/5/waivers/\uff15/state", "/api/v1/adrs//+5//waivers/",
+        )) {
+            assertTrue(hasMalformedIdSegment(path), path)
+        }
     }
 
     @Test

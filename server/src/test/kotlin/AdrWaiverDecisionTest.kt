@@ -243,8 +243,15 @@ class AdrWaiverDecisionTest {
             assertEquals(0, rawWaiverRevision(adr.id))
 
             // Today itself, and the nearest of the two upper bounds, are granted.
-            val today = LocalDate.now(ZoneOffset.UTC).toString()
-            assertEquals(today, approve(today).waiverOk().until)
+            // Today is granted unless the UTC day rolled over during the call (then the server judged it as yesterday: a 400).
+            val today = LocalDate.now(ZoneOffset.UTC)
+            val todays = approve(today.toString())
+            if (LocalDate.now(ZoneOffset.UTC) == today) {
+                assertEquals(today.toString(), todays.waiverOk().until)
+            } else {
+                assertTrue(todays.status in setOf(HttpStatusCode.OK, HttpStatusCode.BadRequest), "today across midnight: ${todays.status}")
+                if (todays.status == HttpStatusCode.BadRequest) assertEquals(WaiverState.REQUESTED.name, rawWaiverState(asked.id))
+            }
             val other = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("other", requestedUntil = waiverDay(20)))
             assertEquals(waiverDay(8), client.approveWaiver(adr.id, other.id, waiverDay(8)).waiverOk().until, "the expiry date itself")
         }
@@ -346,6 +353,15 @@ class AdrWaiverDecisionTest {
             val first = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("Shared-Asset"))
             client.approveWaiver(adr.id, first.id).waiverOk()
             val second = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("shared-asset"))
+            // The verdict follows the rule, in the read and in the list: a request for an asset with a live approval cannot be approved,
+            // though it can still be rejected; another asset's request is unaffected.
+            val unrelated = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("another-asset"))
+            val blocked = client.waiver(adr.id, second.id)
+            assertFalse(blocked.canApprove, "an approval of this asset is in force")
+            assertTrue(blocked.canReject)
+            val listed = client.waivers(adr.id).items.associateBy { it.id }
+            assertFalse(listed.getValue(second.id).canApprove)
+            assertTrue(listed.getValue(unrelated.id).canApprove)
             val refused = client.approveWaiver(adr.id, second.id)
             assertEquals(HttpStatusCode.Conflict, refused.status, "the spelling does not matter")
             assertEquals(ProblemTypes.WAIVER_DUPLICATE, refused.body<ProblemDetail>().type)
@@ -354,6 +370,7 @@ class AdrWaiverDecisionTest {
             // Lapsed but not yet swept: not in force, so it blocks nothing; the new approval stands beside it until the sweep.
             forceWaiverState(first.id, WaiverState.APPROVED, until = yesterday(), decidedBy = cast.approver.id)
             assertFalse(cast.stranger.client.waiver(adr.id, first.id).inForce)
+            assertTrue(client.waiver(adr.id, second.id).canApprove, "a lapsed approval does not block the verdict")
             assertEquals(WaiverState.APPROVED, client.approveWaiver(adr.id, second.id).waiverOk().state)
 
             // Revoke the live one and a third request for the asset may be approved again.

@@ -19,6 +19,13 @@ import java.time.LocalDate
  */
 const val MAX_WAIVER_REASON_LENGTH = 2_000
 
+/**
+ * The most pending (`REQUESTED`) waiver requests one person may hold on one ADR: the 21st is the typed `409 waiver-request-limit`. A
+ * request is a row, two history events' worth of notices to the leads and a place in the Approver's list, and any signed-in user may
+ * file one, so the bound is per requester and ADR (counted under the ADR row lock). Withdrawing or having one decided makes room.
+ */
+const val MAX_PENDING_WAIVER_REQUESTS = 20
+
 /** The label a requester may attach to the asset (the title Toadie's records showed): never trusted, never used to match. */
 const val MAX_WAIVER_TITLE_LENGTH = 200
 

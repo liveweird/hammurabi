@@ -81,11 +81,6 @@ internal class ToadieWaiverPush(
 
     private suspend fun failed(row: LeasedRule, key: String, result: ToadieResult.Failed): Pushed = when (result.failure) {
         ToadieFailure.NOT_FOUND -> ruleMissing(row)
-        // A full registry is deployment-wide for a rule, but a waiver set is refused per row here (1 h, no pause): see the class doc.
-        ToadieFailure.REGISTRY_FULL -> {
-            outcomes.raiseRegistryFull()
-            outcomes.refuse(row, key, ToadieFailure.REGISTRY_FULL.name)
-        }
         else -> outcomes.failed(row, key, result)
     }
 

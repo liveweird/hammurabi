@@ -99,11 +99,11 @@ class AnonymousAccessTest {
         val PATH_PARAMETER = Regex("\\{[^}]+}")
 
         /**
-         * The tripwire floor for the secured surface: 51 of the 58 declared operations at 0.9.0 (the seven public ones declare
-         * `security: []`), less a small margin - a shrink is worth a look. The sweep itself covers EVERY secured operation whatever
-         * this number says; the floor only catches the spec silently losing operations. When the secured count grows by a dozen or
-         * more, raise it to the new count minus about 5 (read the current figure from `secured.size` in the sweep test).
+         * The tripwire floor for the secured surface: the count of secured operations at 1.7.0 (62; the public ones declare
+         * `security: []`), so a shrink is worth a look. The sweep itself covers EVERY secured operation whatever this number says; the
+         * floor only catches the spec silently losing operations. When the secured count grows, raise it to the new count (read the
+         * current figure from `secured.size` in the sweep test).
          */
-        const val MIN_SECURED_OPERATIONS = 46
+        const val MIN_SECURED_OPERATIONS = 62
     }
 }

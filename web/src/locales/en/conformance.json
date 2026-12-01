@@ -334,6 +334,7 @@
       "conflictTitle": "This waiver has moved on",
       "closed": "Waivers cannot be requested or approved now: the ADR is not in force, has no scope, its expiry date has passed or the conformance service is off. Reload the ADR to see its latest state.",
       "duplicate": "This asset already has a waiver request pending or a waiver in force. Reload the ADR to see it; to change one in force, revoke it first.",
+      "requestLimit": "You already have 20 waiver requests pending on this ADR. Withdraw one, or wait for a decision, before asking for another.",
       "settled": "Someone already decided or withdrew this waiver, so it cannot change this way. Reload the ADR to see its latest state.",
       "capacity": "This ADR's waivers would exceed what Toadie accepts: at most 1,000 in force, and a limit on their total text. Revoke one first.",
       "invalid": "The server refused this: check the asset, the reason and the days.",

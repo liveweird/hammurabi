@@ -5,6 +5,7 @@ import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.ForbiddenException
 import ch.nokillswit.authz.isAdmin
 import ch.nokillswit.infra.ProblemTypes
+import java.time.LocalDate
 
 /**
  * The waiver verdicts (`.claude/docs/adr-model.md` "Waivers"). Pure, like `AdrDiscussionAccess.kt`. Anyone signed in reads and requests (an
@@ -13,19 +14,20 @@ import ch.nokillswit.infra.ProblemTypes
  */
 
 /**
- * Whether the ADR takes a waiver request now: it is `ACTIVE`, it has a scope (a waiver exempts an asset from a rule) and the conformance
- * integration is on (a waiver is only ever worth something to Toadie). A disabled deployment is folded in, so the waiver routes have no
- * `503`. The SPA reads the same verdict as `canRequestWaiver`.
+ * Whether the ADR takes a waiver request now: it is `ACTIVE`, it has a scope (a waiver exempts an asset from a rule), its expiry date, when
+ * it has one, is not before [today] (UTC: an `ACTIVE` ADR past its date is only waiting for the expiry sweep, and a waiver asked of it
+ * would lapse unseen), and the conformance integration is on (a waiver is only ever worth something to Toadie). A disabled deployment is
+ * folded in, so the waiver routes have no `503`. The SPA reads the same verdict as `canRequestWaiver`.
  */
-fun waiverWindowOpen(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean): Boolean =
-    integrationEnabled && hasScope && status == AdrStatus.ACTIVE
+fun waiverWindowOpen(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean, expiresOn: String?, today: LocalDate): Boolean =
+    integrationEnabled && hasScope && status == AdrStatus.ACTIVE && (expiresOn == null || expiresOn >= today.toString())
 
 /** The typed `waiver-closed` 409 for a request or an approval the ADR does not take (judged under the ADR row lock). */
-fun requireWaiverWindow(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean) {
-    if (!waiverWindowOpen(status, hasScope, integrationEnabled)) {
+fun requireWaiverWindow(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean, expiresOn: String?, today: LocalDate) {
+    if (!waiverWindowOpen(status, hasScope, integrationEnabled, expiresOn, today)) {
         throw ConflictException(
-            "A waiver can be requested or approved only while the ADR is ${AdrStatus.ACTIVE}, has a scope, " +
-                "and the conformance integration is on",
+            "A waiver can be requested or approved only while the ADR is ${AdrStatus.ACTIVE}, has a scope, its expiry date has not " +
+                "passed, and the conformance integration is on",
             ProblemTypes.WAIVER_CLOSED,
         )
     }

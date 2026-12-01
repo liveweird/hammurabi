@@ -59,8 +59,9 @@ private fun ToadieFailure.isTransport() = when (this) {
  * its row), records `rule_delivered_revision` (the rule) and drops the summary cache's entry ([onDelivered]); `applied: false` at an
  * equal revision is a delivery too, but `applied: false` at a HIGHER revision (Toadie was restored, or holds another history), or under
  * another key, is DIVERGED: audited, counted and parked at the cap, never settled. Failures ([PushOutcomes]): a `400` and an unbuildable
- * row are permanent for their row (the 1 h cap, `rejected`, audited); a deployment-wide refusal (`401`, `403`, `404` on a rule PUT, the
- * registry full) parks its row, ends the tick and pauses the whole sweep by one backoff; our own busy slot or cap ends the tick and costs
+ * row are permanent for their row (the 1 h cap, `rejected`, audited), and so is a full registry (the flag is raised too: no pause, and
+ * no delivery wakes the row); a deployment-wide refusal (`401`, `403`, `404` on a rule PUT) parks its row, ends the tick and pauses the
+ * whole sweep by one backoff; our own busy slot or cap ends the tick and costs
  * no attempt; everything else waits 30 s doubling to 1 h; an exception while reading ONE ADR reschedules that row (`LOAD_FAILED`) and
  * the batch continues. Nothing here logs or audits a query, instructions, a reason, a name, a URL or the key, and a log line names an
  * exception by CLASS only.
@@ -128,16 +129,17 @@ internal class ToadieSweep(
     }
 
     /**
-     * The end of a tick: a push that went through proves the deployment-wide trouble over (the pause and the registry-full flag clear, the
-     * parked rows are due again, and the sets waiting for a rule delivered in the tick are woken: [ToadieOutbox.wakeSets]), unless the
-     * same tick ended in a deployment-wide refusal ([refused]: that is the newer evidence, and the pause it set stands) or a waiver set
-     * found the registry full ([PushOutcomes.registryFullRaised]: the flag it raised stays); then the pending gauge
-     * the telemetry sampler reads (a failed step leaves the previous figure).
+     * The end of a tick: a push that went through proves the deployment-wide trouble over (the pause clears, the parked rows are due
+     * again, and the sets waiting for a rule delivered in the tick are woken: [ToadieOutbox.wakeSets]), unless the same tick ended in a
+     * deployment-wide refusal ([refused]: that is the newer evidence, and the pause it set stands). The registry-full flag clears with
+     * it only when NO row is left parked as registry-full: a rule or a set found the registry full in this tick
+     * ([PushOutcomes.registryFullRaised]) or in an earlier one (a row still parked for its hour, [ToadieOutbox.registryFullParked]; a
+     * failed read keeps the flag up); then the pending gauge the telemetry sampler reads (a failed step leaves the previous figure).
      */
     private suspend fun finish(tick: SweepTick, refused: Boolean): SweepTick {
         if (tick.delivered > 0 && !refused) {
             outcomes.resume()
-            if (!outcomes.registryFullRaised) stats.registryFull(OUTBOUND_TARGET_TOADIE, false)
+            if (!outcomes.registryFullRaised && !registryFullStillParked()) stats.registryFull(OUTBOUND_TARGET_TOADIE, false)
             catchingFailures(
                 block = {
                     outbox.unpark(clock())
@@ -152,6 +154,15 @@ internal class ToadieSweep(
         )
         return tick
     }
+
+    /** Whether a row is still parked as registry-full; a failed read says yes (the flag is only cleared on evidence). */
+    private suspend fun registryFullStillParked(): Boolean = catchingFailures(
+        block = { outbox.registryFullParked() },
+        onFailure = {
+            log.warn("Toadie outbox could not look for registry-full rows: {}", it.javaClass.name)
+            true
+        },
+    )
 
     /** Owes Toadie every rule it was ever given and every waiver set (the periodic full resync); the sweep drains them at its own pace. */
     suspend fun resync(): Int {

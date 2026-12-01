@@ -10,6 +10,7 @@ const DISCUSSION_CLOSED = "urn:hammurabi:problem:discussion-closed";
 const SUCCESSOR_NOT_ACCEPTED = "urn:hammurabi:problem:successor-not-accepted";
 const WAIVER_CLOSED = "urn:hammurabi:problem:waiver-closed";
 const WAIVER_DUPLICATE = "urn:hammurabi:problem:waiver-duplicate";
+const WAIVER_REQUEST_LIMIT = "urn:hammurabi:problem:waiver-request-limit";
 const WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled";
 /** The typed 429 of everything the conformance service's shared limit causes; our own `adr-write` bucket's 429 is a plain one. */
 const TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy";
@@ -19,7 +20,8 @@ const TOADIE_UNAVAILABLE = "urn:hammurabi:problem:toadie-unavailable";
 /**
  * What went stale or is still missing under a write: the document moved on, the content froze, the lifecycle map refused the move, the
  * status closed the discussion, the decision a successor replaces has not accepted it yet, or a waiver write met the window (the ADR is not
- * in force, has no scope or the integration is off), a request already pending or in force for the asset, or a waiver that moved on.
+ * in force, has no scope or the integration is off), a request already pending or in force for the asset, the most pending requests one
+ * person may hold on the ADR, or a waiver that moved on.
  */
 export type AdrConflict =
   | "revision"
@@ -29,6 +31,7 @@ export type AdrConflict =
   | "successorNotAccepted"
   | "waiverClosed"
   | "waiverDuplicate"
+  | "waiverRequestLimit"
   | "waiverSettled";
 
 const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
@@ -39,6 +42,7 @@ const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
   [SUCCESSOR_NOT_ACCEPTED]: "successorNotAccepted",
   [WAIVER_CLOSED]: "waiverClosed",
   [WAIVER_DUPLICATE]: "waiverDuplicate",
+  [WAIVER_REQUEST_LIMIT]: "waiverRequestLimit",
   [WAIVER_SETTLED]: "waiverSettled",
 };
 
@@ -105,6 +109,7 @@ const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
   successorNotAccepted: "adrs.error.successorNotAccepted",
   waiverClosed: "conformance.waivers.error.closed",
   waiverDuplicate: "conformance.waivers.error.duplicate",
+  waiverRequestLimit: "conformance.waivers.error.requestLimit",
   waiverSettled: "conformance.waivers.error.settled",
 };
 

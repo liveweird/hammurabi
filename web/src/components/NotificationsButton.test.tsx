@@ -485,6 +485,8 @@ describe("NotificationsButton waiver notices", () => {
       notice({ id: 1, type: "WAIVER_REQUESTED", actorId: 9, actorName: "Eve" }),
       notice({ id: 2, type: "WAIVER_DECIDED", detail: "APPROVED,2027-06-30", adrId: 43, adrKey: "ADR-0043" }),
       notice({ id: 3, type: "WAIVER_DECIDED", detail: "damaged", adrId: 44, adrKey: "ADR-0044", actorId: null, actorName: null }),
+      notice({ id: 4, type: "WAIVER_EXPIRY_REMINDER", detail: "2027-06-30", adrId: 45, adrKey: "ADR-0045", actorId: null, actorName: null }),
+      notice({ id: 5, type: "WAIVER_EXPIRY_REMINDER", detail: "damaged", adrId: 46, adrKey: "ADR-0046", actorId: null, actorName: null }),
     ]);
     const user = userEvent.setup();
     renderBell();
@@ -493,5 +495,7 @@ describe("NotificationsButton waiver notices", () => {
     expect(await within(drawer).findByRole("link", { name: /ADR-0042: a waiver was requested/ })).toHaveAttribute("href", "/adrs/42#waivers");
     expect(within(drawer).getByRole("link", { name: /ADR-0043: your waiver was approved until 2027-06-30/ })).toHaveAttribute("href", "/adrs/43#waivers");
     expect(within(drawer).getByRole("link", { name: /ADR-0044: your waiver request was decided/ })).toHaveAttribute("href", "/adrs/44#waivers");
+    expect(within(drawer).getByRole("link", { name: /ADR-0045: your waiver ends on 2027-06-30/ })).toHaveAttribute("href", "/adrs/45#waivers");
+    expect(within(drawer).getByRole("link", { name: /ADR-0046: your waiver ends soon/ })).toHaveAttribute("href", "/adrs/46#waivers");
   });
 });

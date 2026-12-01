@@ -26,10 +26,12 @@ const TYPES = [
   "CONFORMANCE_REPORT",
   "WAIVER_REQUESTED",
   "WAIVER_DECIDED",
+  "WAIVER_EXPIRY_REMINDER",
 ] as const;
 const CONFORMANCE = "The weekly conformance report of a decision in force";
 const WAIVER_ASKED = "A waiver is requested";
 const WAIVER_DECIDED = "Your waiver request is decided";
+const WAIVER_ENDING = "Your waiver is about to end";
 
 /** Every kind on the bell and the email unless `off` names it: `"ROLE_REMOVED:email"` or `"ROLE_REMOVED:inApp"`. */
 function prefs(off: string[] = [], emailAvailable = true, conformanceAvailable = true, waiversAvailable = true): Preferences {
@@ -189,7 +191,7 @@ describe("NotificationPreferences page", () => {
     stubApi(prefs());
     renderWithProviders(<NotificationPreferences />);
     await screen.findByRole("switch", { name: `Bell: ${ASSIGNED}` });
-    expect(screen.getAllByRole("switch")).toHaveLength(16 * 2);
+    expect(screen.getAllByRole("switch")).toHaveLength(17 * 2);
     expect(bell(CONFORMANCE)).toBeChecked();
     expect(email(CONFORMANCE)).toBeChecked();
     expect(screen.getByText(/Once a week, when an ADR in force that you drive or approve/)).toBeInTheDocument();
@@ -201,7 +203,7 @@ describe("NotificationPreferences page", () => {
     const user = userEvent.setup();
     renderWithProviders(<NotificationPreferences />);
     await user.click(await screen.findByRole("switch", { name: `Email: ${ASSIGNED}` }));
-    expect(screen.getAllByRole("switch")).toHaveLength(15 * 2);
+    expect(screen.getAllByRole("switch")).toHaveLength(16 * 2);
     expect(screen.queryByText(CONFORMANCE)).not.toBeInTheDocument();
     await user.click(save());
     await waitFor(() => expect(putBodies(fetchMock)).toHaveLength(1));
@@ -214,18 +216,23 @@ describe("NotificationPreferences page", () => {
     await screen.findByRole("switch", { name: `Bell: ${ASSIGNED}` });
     expect(bell(WAIVER_ASKED)).toBeChecked();
     expect(email(WAIVER_DECIDED)).toBeChecked();
+    expect(bell(WAIVER_ENDING)).toBeChecked();
+    // The reminder is the last row, after the decision (the server's order).
+    const rows = screen.getAllByRole("row").map((r) => r.textContent ?? "");
+    expect(rows.findIndex((r) => r.includes(WAIVER_ENDING))).toBe(rows.findIndex((r) => r.includes(WAIVER_DECIDED)) + 1);
     expect(screen.getByText(/Someone asks for a waiver on an ADR you drive or approve/)).toBeInTheDocument();
   });
 
-  test("with waivers unavailable only the request row is hidden: a decision can still arrive, and both stored switches go back on save", async () => {
+  test("with waivers unavailable the request and reminder rows are hidden: a decision can still arrive, and every stored switch goes back on save", async () => {
     vi.spyOn(notifications, "show").mockReturnValue("id");
-    const off = ["WAIVER_REQUESTED:email", "WAIVER_DECIDED:inApp", "WAIVER_DECIDED:email"];
+    const off = ["WAIVER_REQUESTED:email", "WAIVER_DECIDED:inApp", "WAIVER_DECIDED:email", "WAIVER_EXPIRY_REMINDER:inApp"];
     const fetchMock = stubApi(prefs(off, true, true, false));
     const user = userEvent.setup();
     renderWithProviders(<NotificationPreferences />);
     await user.click(await screen.findByRole("switch", { name: `Email: ${ASSIGNED}` }));
     expect(screen.getAllByRole("switch")).toHaveLength(15 * 2);
     expect(screen.queryByText(WAIVER_ASKED)).not.toBeInTheDocument();
+    expect(screen.queryByText(WAIVER_ENDING)).not.toBeInTheDocument();
     expect(screen.getByText(WAIVER_DECIDED)).toBeInTheDocument();
     expect(screen.getByText(CONFORMANCE)).toBeInTheDocument();
     await user.click(save());

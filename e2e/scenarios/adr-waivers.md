@@ -89,6 +89,8 @@
 
 - Waiver expiry (a waiver cannot be dated in the past through the API, and the sweep runs hourly): `AdrWaiverExpiryTest` and the joint
   journey against the real Toadie.
+- The waiver expiry reminder (a notice to the requester a few days before the waiver's last day) is clock-driven (a day within the
+  reminder window, the hourly pass): `WaiverRemindersTest` and the web unit tests (`notificationText`, the bell, the preferences page).
 - The bounds of the forms, the typed 409s (`waiver-closed`, `waiver-duplicate`, `waiver-settled`), the caps and the failing push: the web unit
   tests and the server suite (`AdrWaiverTest`, `ToadieWaiverPushTest`).
 - The bounds the fake Toadie checks on the pushed set (README "The fake Toadie") are our reading of the contract's 6.5; the real Toadie settles

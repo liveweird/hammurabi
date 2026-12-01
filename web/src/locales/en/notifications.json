@@ -36,7 +36,9 @@
     "WAIVER_REVOKED": "{{key}}: your waiver was revoked",
     "WAIVER_EXTENDED": "{{key}}: your waiver was extended until {{date}}",
     "WAIVER_LAPSED": "{{key}}: your waiver expired (its last day was {{date}})",
-    "WAIVER_DECIDED_PLAIN": "{{key}}: your waiver request was decided"
+    "WAIVER_DECIDED_PLAIN": "{{key}}: your waiver request was decided",
+    "WAIVER_ENDS": "{{key}}: your waiver ends on {{date}}",
+    "WAIVER_ENDS_PLAIN": "{{key}}: your waiver ends soon"
   },
   "toast": {
     "preferencesSaved": "Notification preferences saved"

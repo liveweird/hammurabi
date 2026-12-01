@@ -24,7 +24,7 @@ const PAGE_SIZE = 20;
 
 function noticePath(n: Pick<NotificationItem, "adrId" | "type">): string {
   if (n.type === "EXPIRY_REMINDER") return adrValidityPath(n.adrId);
-  if (n.type === "WAIVER_REQUESTED" || n.type === "WAIVER_DECIDED") return adrWaiversPath(n.adrId);
+  if (n.type === "WAIVER_REQUESTED" || n.type === "WAIVER_DECIDED" || n.type === "WAIVER_EXPIRY_REMINDER") return adrWaiversPath(n.adrId);
   return n.type === "CONFORMANCE_REPORT" ? adrAppliesToPath(n.adrId) : adrPath(n.adrId);
 }
 

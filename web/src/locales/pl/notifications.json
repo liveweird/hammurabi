@@ -38,7 +38,9 @@
     "WAIVER_REVOKED": "{{key}}: cofnięto Twoje zwolnienie",
     "WAIVER_EXTENDED": "{{key}}: przedłużono Twoje zwolnienie do {{date}}",
     "WAIVER_LAPSED": "{{key}}: Twoje zwolnienie wygasło (ostatni dzień: {{date}})",
-    "WAIVER_DECIDED_PLAIN": "{{key}}: rozpatrzono Twój wniosek o zwolnienie"
+    "WAIVER_DECIDED_PLAIN": "{{key}}: rozpatrzono Twój wniosek o zwolnienie",
+    "WAIVER_ENDS": "{{key}}: Twoje zwolnienie kończy się {{date}}",
+    "WAIVER_ENDS_PLAIN": "{{key}}: Twoje zwolnienie wkrótce się kończy"
   },
   "toast": {
     "preferencesSaved": "Zapisano preferencje powiadomień"

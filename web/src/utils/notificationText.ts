@@ -51,6 +51,12 @@ function waiverSentence(detail: string | null): { key: WaiverSentence; day?: str
   return { key: DAY_SENTENCE[match[2] as keyof typeof DAY_SENTENCE], day: match[3] };
 }
 
+/**
+ * A waiver expiry reminder's `detail` (its last exempt day, `YYYY-MM-DD`), parsed as strictly as the server's email does: an anchored ASCII day
+ * and nothing else. Anything else (a later release's detail, damage) is null and the sentence goes without the day.
+ */
+const WAIVER_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** One sentence per notice, text only (`escapeValue` is off in i18n because React escapes). An unknown type shows its raw name. */
 export function describeNotification(n: NotificationItem, t: TFunction): string {
   const params = { actor: n.actorName ?? t("notifications.system"), key: n.adrKey, other: n.otherAdrKey ?? DASH, date: n.detail ?? DASH };
@@ -95,6 +101,10 @@ export function describeNotification(n: NotificationItem, t: TFunction): string 
       const { key, day } = waiverSentence(n.detail);
       return t(`notifications.event.${key}`, { ...params, date: day });
     }
+    case "WAIVER_EXPIRY_REMINDER":
+      return n.detail !== null && WAIVER_DAY.test(n.detail)
+        ? t("notifications.event.WAIVER_ENDS", { ...params, date: n.detail })
+        : t("notifications.event.WAIVER_ENDS_PLAIN", params);
     default:
       return n.type;
   }

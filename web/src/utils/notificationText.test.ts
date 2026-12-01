@@ -59,6 +59,7 @@ describe("describeNotification", () => {
     [{ type: "WAIVER_DECIDED", detail: "REVOKED" }, "ADR-0042: your waiver was revoked"],
     [{ type: "WAIVER_DECIDED", detail: "EXPIRED,2027-06-30", actorId: null, actorName: null }, "ADR-0042: your waiver expired (its last day was 2027-06-30)"],
     [{ type: "WAIVER_DECIDED", detail: "EXTENDED,2027-09-30" }, "ADR-0042: your waiver was extended until 2027-09-30"],
+    [{ type: "WAIVER_EXPIRY_REMINDER", detail: "2027-06-30", actorId: null, actorName: null }, "ADR-0042: your waiver ends on 2027-06-30"],
   ])("%j reads as one sentence", (over, sentence) => {
     expect(describeNotification(notice(over), t)).toBe(sentence);
   });
@@ -92,6 +93,13 @@ describe("describeNotification", () => {
     },
   );
 
+  test.each([null, "", "soon", "2027-6-30", "2027-06-3", "20270630", "2027-06-30,x", " 2027-06-30", "2027-06-30 ", "2027-06-30\n", "２０２７-06-30", "APPROVED,2027-06-30"])(
+    "a waiver expiry reminder whose detail is %j reads without a day",
+    (detail) => {
+      expect(describeNotification(notice({ type: "WAIVER_EXPIRY_REMINDER", detail, actorId: null, actorName: null }), t)).toBe("ADR-0042: your waiver ends soon");
+    },
+  );
+
   test("the waiver notices read in Polish as the email does", async () => {
     await i18n.changeLanguage("pl");
     try {
@@ -103,6 +111,8 @@ describe("describeNotification", () => {
       expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "EXPIRED,2027-06-30" }), pl)).toBe("ADR-0042: Twoje zwolnienie wygasło (ostatni dzień: 2027-06-30)");
       expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "EXTENDED,2027-09-30" }), pl)).toBe("ADR-0042: przedłużono Twoje zwolnienie do 2027-09-30");
       expect(describeNotification(notice({ type: "WAIVER_DECIDED", detail: "?" }), pl)).toBe("ADR-0042: rozpatrzono Twój wniosek o zwolnienie");
+      expect(describeNotification(notice({ type: "WAIVER_EXPIRY_REMINDER", detail: "2027-06-30" }), pl)).toBe("ADR-0042: Twoje zwolnienie kończy się 2027-06-30");
+      expect(describeNotification(notice({ type: "WAIVER_EXPIRY_REMINDER", detail: "soon" }), pl)).toBe("ADR-0042: Twoje zwolnienie wkrótce się kończy");
     } finally {
       await i18n.changeLanguage("en");
     }

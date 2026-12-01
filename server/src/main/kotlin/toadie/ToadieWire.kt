@@ -5,8 +5,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
 /**
- * The `conformance/v1` wire shapes (`ADR-CONFORMANCE-DESIGN.md` section 6.3, 6.4, 6.6 and 6.7; the fixtures under
- * `server/src/test/resources/conformance-contract/v1/` are the contract, `ToadieClientContractTest` pins both directions).
+ * The `conformance/v1` wire shapes (contract 6.3, 6.4, 6.6 and 6.7: "contract N.N" in this codebase is a section of
+ * `server/src/test/resources/conformance-contract/v1/CONTRACT.md`, mirrored in Toadie; the fixtures beside it are its examples, and
+ * `ToadieClientContractTest` pins both directions).
  *
  * Request shapes (what Hammurabi SENDS) carry no default for a field that is always emitted, a null included
  * (`supersededBy`, `complyBy`, `enforcement.automated`/`manual`): [ToadieJson] does not encode defaults, so a default would drop the key.

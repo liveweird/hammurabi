@@ -8,7 +8,7 @@ import org.jetbrains.exposed.v1.r2dbc.transactions.TransactionManager
 import java.time.LocalDate
 
 /**
- * Toadie takes a waiver set of at most 4 MiB (T-CR-7, `ADR-CONFORMANCE-DESIGN.md` 6.5: a `413` beyond) and the sweep's builder refuses a
+ * Toadie takes a waiver set of at most 4 MiB (T-CR-7, contract 6.5: a `413` beyond) and the sweep's builder refuses a
  * larger one for good (`toadie/ToadieWaiverDocument.kt`, "unbuildable, never cut"), after which the set, a REVOCATION included, could
  * never be sent and nobody would be told. So an APPROVAL is refused (`409`) while it would still fit, by an ESTIMATE of the encoded
  * set (the builder stays the backstop): this is the byte budget, the limit Toadie states.

@@ -67,7 +67,7 @@ private val ISO_DAY = Regex("""^\d{4}-\d{2}-\d{2}$""")
 private val LINE_BREAK = Regex("[\\r\\n\\u2028\\u2029]")
 
 /**
- * Builds the 6.4 document from the CURRENT [input] (`ADR-CONFORMANCE-DESIGN.md` 6.4); [appUrl] is the validated `mail.appUrl` origin.
+ * Builds the 6.4 document from the CURRENT [input] (contract 6.4); [appUrl] is the validated `mail.appUrl` origin.
  * The bounds are Toadie's validation of the push (a `400` is permanent), checked here so nothing is sent that is certain to fail:
  * the key and `supersededBy` shapes (never the rule's own key), the name (1 to 300, one line), a `url` of at most 2000 characters, a
  * non-blank scope of at most 2000, `complyBy` a date, and the manual object and its instructions (at most 4000) present for MANUAL.

@@ -17,7 +17,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * The 6.5 document of one ADR's waiver set (`toadie/ToadieWaiverDocument.kt`, `ADR-CONFORMANCE-DESIGN.md` 6.5): what is sent, what
+ * The 6.5 document of one ADR's waiver set (`toadie/ToadieWaiverDocument.kt`, contract 6.5): what is sent, what
  * is nothing owed, what must wait for the rule and what is refused BEFORE sending because Toadie would answer `400` or `413` for good.
  * Pure: no database and no Toadie.
  */

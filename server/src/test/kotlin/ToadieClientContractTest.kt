@@ -38,7 +38,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * `conformance/v1` from Hammurabi's side (`ADR-CONFORMANCE-DESIGN.md` 6.11): the client produces the REQUEST fixtures (compared as parsed
+ * `conformance/v1` from Hammurabi's side (contract 6.11): the client produces the REQUEST fixtures (compared as parsed
  * JSON, so key order and whitespace are free) and parses the RESPONSE fixtures, against the in-process [FakeToadie] that answers from
  * those very files. The failure-to-code mapping is `ToadieClientFailureTest`'s.
  */

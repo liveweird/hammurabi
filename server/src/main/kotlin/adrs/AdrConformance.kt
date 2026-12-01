@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * The conformance proxies' shapes (1.4.0, `adr-model.md` "Applies to and enforcement"): what `POST /adrs/scope/preview`,
  * `GET /adrs/{id}/conformance` and `GET /adrs/{id}/conformance/records` answer. They mirror Toadie's `conformance/v1` answers
- * (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.6, 6.7) but are Hammurabi's own types: `adrs/` never names `toadie/`, the composition root maps
+ * (contract 6.3, 6.6, 6.7) but are Hammurabi's own types: `adrs/` never names `toadie/`, the composition root maps
  * one to the other. A member Toadie left out is null on the wire (the server's JSON encodes defaults), so the spec marks every
  * optional member `nullable`.
  */

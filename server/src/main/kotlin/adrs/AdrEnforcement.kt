@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * "Applies to and enforcement" (1.4.0, V23, `.claude/docs/adr-model.md`): the optional scope of an ADR (Toadie query text), how it is
- * enforced and the per-entity overrides. The bounds are Toadie's own (`ADR-CONFORMANCE-DESIGN.md` 5.1): Hammurabi may send less, never
+ * enforced and the per-entity overrides. The bounds are Toadie's own (contract 5.1): Hammurabi may send less, never
  * more. The write is `PUT /adrs/{id}/enforcement` ([AdrEnforcementRequest]); the document reads carry the three parts.
  */
 const val MAX_SCOPE_QUERY_LENGTH = 2000

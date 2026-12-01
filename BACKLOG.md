@@ -1,6 +1,6 @@
 # Product backlog
 
-Updated 2026-11-21. This file tracks **outstanding work only**. Implemented behaviour and release history belong elsewhere:
+Updated 2026-12-01. This file tracks **outstanding work only**. Implemented behaviour and release history belong elsewhere:
 - [README.md](README.md);
 - the [application changelog](web/src/changelog/entries.ts);
 - the topic guides under `.claude/docs/` (the roadmap: `.claude/docs/product.md`).
@@ -58,3 +58,4 @@ Source: `.claude/docs/audit-status.md` (the findings table has the evidence and 
 - [new] **A waiver expiry reminder.** A requester learns that a waiver expired only afterwards; a notice a few days before its last day (as the ADR expiry reminder does) would let them ask again in time (P4 plan).
 - [new] **"Overdue" in the weekly conformance report under mixed modes.** With per-asset overrides a rule can mix automated and manual assets; the report's "overdue" counts manual reviews only, and should say so or count stale automated results too (P4 plan).
 - [new] **Extend a waiver in one step.** Today a holder asks again and the Approver approves a second waiver after the first ends; an "extend until" on an approved waiver would keep its history in one row (P4 plan).
+- [new] **Show the waiver's last day on an Exempt row.** In an ADR's list of assets the Waiver column stays empty for an exempt asset: the row reads Toadie's `status` only and never draws the record's `waiver` (`{waiverId, until}`). "Exempt until 2026-12-11" there, linking to the waiver's card, would spare opening the Waivers section to see how long it lasts (seen at S6, 2026-12-01).

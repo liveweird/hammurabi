@@ -49,7 +49,7 @@ data class SeenRequest(
 )
 
 /**
- * An in-process fake Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.5, 6.6, 6.7): a real Netty server on a free loopback port that
+ * An in-process fake Toadie (contract 6.3, 6.4, 6.5, 6.6, 6.7): a real Netty server on a free loopback port that
  * answers each call with its contract fixture, records every request, and has switches for the failure cases. Not a Toadie: it keeps
  * no state and checks nothing the contract tests do not (the shape of what it RECEIVED is asserted from [requests]).
  *

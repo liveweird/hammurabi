@@ -14,7 +14,7 @@ import java.time.LocalDate
 /** The note of a decision (`adr_waivers.decision_note`, CHECK at 2,000). */
 const val MAX_WAIVER_NOTE_LENGTH = 2_000
 
-/** At most this many approved waivers are in force on one ADR: the most one push to Toadie carries (`ADR-CONFORMANCE-DESIGN.md` 6.5). */
+/** At most this many approved waivers are in force on one ADR: the most one push to Toadie carries (contract 6.5). */
 const val MAX_WAIVERS_IN_FORCE = 1_000
 
 /**

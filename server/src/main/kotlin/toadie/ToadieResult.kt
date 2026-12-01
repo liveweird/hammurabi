@@ -82,7 +82,7 @@ sealed interface ToadieResult<out T> {
  */
 enum class ToadiePriority { INTERACTIVE, BACKGROUND }
 
-/** The calls Hammurabi makes to Toadie (`ADR-CONFORMANCE-DESIGN.md` 6.3, 6.4, 6.5, 6.6, 6.7); [ToadiePriority.INTERACTIVE] unless said. */
+/** The calls Hammurabi makes to Toadie (contract 6.3, 6.4, 6.5, 6.6, 6.7); [ToadiePriority.INTERACTIVE] unless said. */
 interface ToadieClient {
     suspend fun preview(
         query: String,

@@ -259,7 +259,7 @@ toadie:
   # address check for that one host. The host is exactly `baseUrl`'s. `apiKey` is a secret (never logged).
   enabled: "$TOADIE_ENABLED:false"
   baseUrl: "$TOADIE_BASE_URL:"
-  # OPTIONAL, link-only (`ADR-CONFORMANCE-DESIGN.md` 6.12): the origin a user's BROWSER reaches Toadie's web app at (`baseUrl` may be an
+  # OPTIONAL, link-only (contract 6.12): the origin a user's BROWSER reaches Toadie's web app at (`baseUrl` may be an
   # internal name). The server never connects to it; with it the records and the rule panel link into Toadie. No links into Toadie
   # unless it is set. Same shape as `baseUrl`: an https origin (http in development), no path, query, fragment or credentials; checked on
   # every boot.

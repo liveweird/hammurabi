@@ -89,7 +89,7 @@ private val RULE_KEY = Regex("^ADR-\\d{4,}$")
 private val ISO_DAY = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
 /**
- * Builds the 6.5 document from the CURRENT [input] (`ADR-CONFORMANCE-DESIGN.md` 6.5); [appUrl] is the validated `mail.appUrl` origin and
+ * Builds the 6.5 document from the CURRENT [input] (contract 6.5); [appUrl] is the validated `mail.appUrl` origin and
  * [today] the UTC day of the sweep's clock. The set is `[]` unless the ADR is live and `ACTIVE`; otherwise every approved waiver ending
  * [today] or later, ONE per asset (a lapsed approval the expiry sweep has not yet marked can sit beside a new approval of the same asset:
  * the newest id wins). The bounds are Toadie's validation of the push (a `400` is permanent for the whole ADR), checked here so nothing

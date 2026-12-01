@@ -4,7 +4,7 @@ import { ApiError } from "../api/http";
 import type { WaiverCreateRequest, WaiverState } from "../api/waivers";
 import { hasForbiddenReasonCharacter } from "./adrStatus";
 import { isValidEntityBlueprint, isValidEntityIdentifier } from "./entityGrammar";
-import { epochMillisToIsoDate, isValidIsoDate } from "./isoDate";
+import { addDays, epochMillisToIsoDate, isValidIsoDate } from "./isoDate";
 
 // The waiver forms' vocabulary (`adr-model.md` "Waivers"): the server's bounds mirrored so the browser refuses what the server would answer
 // 400 to (the server judges every write), the state colours, and the reading of a 400 that got through.
@@ -102,6 +102,37 @@ export function approvalDayProblem(until: string, bounds: { min: string; max: st
   if (!isValidIsoDate(until)) return "conformance.waivers.problem.dayInvalid";
   if (until < bounds.min) return "conformance.waivers.problem.dayPast";
   return until > bounds.max ? "conformance.waivers.problem.untilTooLate" : undefined;
+}
+
+/** The last day a date can spell (the server's cap on an extension when the ADR has no expiry date). */
+const LAST_WAIVER_DAY = "9999-12-31";
+
+/** How far an extension's day is offered by default: one more month (the clamp to the bounds still applies). */
+const EXTENSION_DEFAULT_DAYS = 30;
+
+/**
+ * The days an extension may name (the server's rule): strictly after the waiver's current last day, up to the ADR's expiry date when it has
+ * one, else the last day a date can spell. The requested day is no bound (the Approver may grant more than was asked). The server judges.
+ */
+export function extensionBounds(currentUntil: string, adrExpiresOn: string | null): { min: string; max: string } {
+  // addDays would overflow past 9999-12-31 (no later day exists, and the problem below says so).
+  const min = currentUntil >= LAST_WAIVER_DAY ? currentUntil : addDays(currentUntil, 1);
+  return { min, max: adrExpiresOn ?? LAST_WAIVER_DAY };
+}
+
+/** The day an extension opens on: [EXTENSION_DEFAULT_DAYS] after the current last day, never beyond the latest day allowed. */
+export function extensionDefaultDay(currentUntil: string, bounds: { min: string; max: string }): string {
+  const proposed = addDays(currentUntil, EXTENSION_DEFAULT_DAYS);
+  // A year past 9999 does not spell as `YYYY-MM-DD` (and would sort before `9999`): it is beyond every bound.
+  return !isValidIsoDate(proposed) || proposed > bounds.max ? bounds.max : proposed;
+}
+
+export function extensionDayProblem(until: string, currentUntil: string, bounds: { min: string; max: string }): ParseKeys | undefined {
+  // No later day is left (the ADR's expiry date is not after the current last day, or it is the last day a date has): say so.
+  if (bounds.max <= currentUntil) return "conformance.waivers.problem.extendNoRoom";
+  if (!isValidIsoDate(until)) return "conformance.waivers.problem.dayInvalid";
+  if (until < bounds.min) return "conformance.waivers.problem.extendTooEarly";
+  return until > bounds.max ? "conformance.waivers.problem.extendTooLate" : undefined;
 }
 
 /**

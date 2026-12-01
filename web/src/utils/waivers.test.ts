@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ApiError } from "../api/http";
-import { approvalBounds, approvalDayProblem, lastWaiverPage, noteProblem, usableEntityTitle, utcToday, waiverProblemField, waiverRequestBody, waiverRequestProblems } from "./waivers";
+import { approvalBounds, approvalDayProblem, extensionBounds, extensionDayProblem, extensionDefaultDay, lastWaiverPage, noteProblem, usableEntityTitle, utcToday, waiverProblemField, waiverRequestBody, waiverRequestProblems } from "./waivers";
 
 const TODAY = "2026-11-30";
 const valid = { blueprint: "service", identifier: "checkout", entityTitle: "", reason: "Migration", requestedUntil: "2026-12-31" };
@@ -84,6 +84,35 @@ describe("the approval day", () => {
     expect(approvalDayProblem("2026-11-29", bounds)).toBe("conformance.waivers.problem.dayPast");
     expect(approvalDayProblem("2027-01-01", bounds)).toBe("conformance.waivers.problem.untilTooLate");
     expect(approvalDayProblem("", bounds)).toBe("conformance.waivers.problem.dayInvalid");
+  });
+});
+
+describe("the extension day", () => {
+  test("the bounds run from the day after the current last day to the ADR's expiry date, or the last day a date has; the requested day is no bound", () => {
+    expect(extensionBounds("2026-12-31", null)).toEqual({ min: "2027-01-01", max: "9999-12-31" });
+    expect(extensionBounds("2026-12-31", "2027-06-30")).toEqual({ min: "2027-01-01", max: "2027-06-30" });
+    expect(extensionBounds("9999-12-31", null).min).toBe("9999-12-31");
+  });
+
+  test("the default is a month past the current last day, clamped to the latest day allowed", () => {
+    expect(extensionDefaultDay("2026-12-15", extensionBounds("2026-12-15", null))).toBe("2027-01-14");
+    expect(extensionDefaultDay("2026-12-15", extensionBounds("2026-12-15", "2027-01-02"))).toBe("2027-01-02");
+    expect(extensionDefaultDay("2026-12-15", extensionBounds("2026-12-15", "2026-12-16"))).toBe("2026-12-16");
+    // Past year 9999 the sum does not even spell a date: the latest day stands.
+    expect(extensionDefaultDay("9999-12-20", extensionBounds("9999-12-20", null))).toBe("9999-12-31");
+    expect(extensionDefaultDay("9999-12-31", extensionBounds("9999-12-31", null))).toBe("9999-12-31");
+  });
+
+  test("a day outside the bounds, or not a day, is a problem; with no later day left that is said instead", () => {
+    const bounds = extensionBounds("2026-12-15", "2027-01-31");
+    expect(extensionDayProblem("2026-12-16", "2026-12-15", bounds)).toBeUndefined();
+    expect(extensionDayProblem("2027-01-31", "2026-12-15", bounds)).toBeUndefined();
+    expect(extensionDayProblem("2026-12-15", "2026-12-15", bounds)).toBe("conformance.waivers.problem.extendTooEarly");
+    expect(extensionDayProblem("2026-01-01", "2026-12-15", bounds)).toBe("conformance.waivers.problem.extendTooEarly");
+    expect(extensionDayProblem("2027-02-01", "2026-12-15", bounds)).toBe("conformance.waivers.problem.extendTooLate");
+    expect(extensionDayProblem("", "2026-12-15", bounds)).toBe("conformance.waivers.problem.dayInvalid");
+    expect(extensionDayProblem("2026-12-20", "2026-12-15", extensionBounds("2026-12-15", "2026-12-15"))).toBe("conformance.waivers.problem.extendNoRoom");
+    expect(extensionDayProblem("9999-12-31", "9999-12-31", extensionBounds("9999-12-31", null))).toBe("conformance.waivers.problem.extendNoRoom");
   });
 });
 

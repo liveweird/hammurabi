@@ -20,8 +20,8 @@ function usePersonName() {
 
 /**
  * One waiver: the asset first (identifier and blueprint in one name, the requester's title dimmed under it), its state, the reason, who asked
- * and who decided, the decision note, and ONLY the actions THIS caller's verdicts (`canApprove`, `canReject`, `canRevoke`, `canDelete`, the
- * server's) allow. Whether an approval is still in force is the server's `inForce`, never the browser's clock. Every action's accessible name
+ * and who decided, the decision note, who last extended it (1.8.0) with that extension's own note beside its author, and ONLY the actions THIS
+ * caller's verdicts (`canApprove`, `canReject`, `canRevoke`, `canExtend`, `canDelete`, the server's) allow. Whether an approval is still in force is the server's `inForce`, never the browser's clock. Every action's accessible name
  * is its own words plus the asset's name node (`aria-labelledby`), never an i18n template, since the asset's names are the requester's text.
  */
 export default function AdrWaiverCard({ waiver, adrExpiresOn }: { waiver: Waiver; adrExpiresOn: string | null }) {
@@ -29,7 +29,7 @@ export default function AdrWaiverCard({ waiver, adrExpiresOn }: { waiver: Waiver
   const queryClient = useQueryClient();
   const person = usePersonName();
   const nameId = useId();
-  const ids = { approve: useId(), reject: useId(), revoke: useId(), withdraw: useId() };
+  const ids = { approve: useId(), reject: useId(), revoke: useId(), extend: useId(), withdraw: useId() };
   const [deciding, setDeciding] = useState<WaiverDecision | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const withdraw = useMutation({
@@ -43,6 +43,7 @@ export default function AdrWaiverCard({ waiver, adrExpiresOn }: { waiver: Waiver
   });
   const zone = browserTimeZone();
   const decided = waiver.state !== "REQUESTED" && waiver.decidedByName !== null && waiver.decidedAt !== null;
+  const extended = waiver.extendedByName !== null && waiver.extendedAt !== null;
   // An expired waiver was approved; its last decision is that approval.
   const decidedKey = waiver.state === "REJECTED" || waiver.state === "REVOKED" ? waiver.state : "APPROVED";
   const action = (id: string, label: string, onClick: () => void) => (
@@ -105,11 +106,27 @@ export default function AdrWaiverCard({ waiver, adrExpiresOn }: { waiver: Waiver
             </Text>
           </Paper>
         )}
-        {(waiver.canApprove || waiver.canReject || waiver.canRevoke || waiver.canDelete) && (
+        {extended && (
+          <Text size="xs" c="dimmed">
+            {t("conformance.waivers.extendedLine", { name: person(waiver.extendedByName ?? "", waiver.extendedByDeleted), when: formatDateTime(waiver.extendedAt ?? 0, zone) })}
+          </Text>
+        )}
+        {extended && waiver.extensionNote !== null && waiver.extensionNote !== "" && (
+          <Paper withBorder p="xs" bg="var(--mantine-color-default-hover)">
+            <Text size="xs" fw={600}>
+              {t("conformance.waivers.extensionNote", { name: person(waiver.extendedByName ?? "", waiver.extendedByDeleted) })}
+            </Text>
+            <Text size="sm" style={{ whiteSpace: "pre-wrap" }} className={classes.breakAnywhere}>
+              {waiver.extensionNote}
+            </Text>
+          </Paper>
+        )}
+        {(waiver.canApprove || waiver.canReject || waiver.canRevoke || waiver.canExtend || waiver.canDelete) && (
           <Group gap="xs">
             {waiver.canApprove && action(ids.approve, t("conformance.waivers.action.approve"), () => setDeciding("APPROVED"))}
             {waiver.canReject && action(ids.reject, t("conformance.waivers.action.reject"), () => setDeciding("REJECTED"))}
             {waiver.canRevoke && action(ids.revoke, t("conformance.waivers.action.revoke"), () => setDeciding("REVOKED"))}
+            {waiver.canExtend && action(ids.extend, t("conformance.waivers.action.extend"), () => setDeciding("EXTENDED"))}
             {waiver.canDelete && action(ids.withdraw, t("conformance.waivers.action.withdraw"), () => setWithdrawing(true))}
           </Group>
         )}

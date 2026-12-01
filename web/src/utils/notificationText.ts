@@ -34,19 +34,21 @@ function reportCounts(detail: string | null): { nonCompliant: number; overdue: n
 }
 
 /**
- * A waiver outcome's `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`), parsed as strictly as the server's email does: the state
- * word alone for a rejection and a revocation, the state and an ISO day for an approval and an expiry. Anything else (a later release's detail,
- * damage) is null and the sentence says only that the request was decided.
+ * A waiver outcome's `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`, `EXTENDED,<day>`), parsed as strictly as the server's email
+ * does: the state word alone for a rejection and a revocation, the state and an ISO day for an approval, an expiry and an extension. Anything
+ * else (a later release's detail, damage) is null and the sentence says only that the request was decided.
  */
-const WAIVER_OUTCOME = /^(?:(REJECTED|REVOKED)|(APPROVED|EXPIRED),(\d{4}-\d{2}-\d{2}))$/;
+const WAIVER_OUTCOME = /^(?:(REJECTED|REVOKED)|(APPROVED|EXPIRED|EXTENDED),(\d{4}-\d{2}-\d{2}))$/;
 
-type WaiverSentence = "WAIVER_APPROVED" | "WAIVER_REJECTED" | "WAIVER_REVOKED" | "WAIVER_LAPSED" | "WAIVER_DECIDED_PLAIN";
+type WaiverSentence = "WAIVER_APPROVED" | "WAIVER_REJECTED" | "WAIVER_REVOKED" | "WAIVER_LAPSED" | "WAIVER_EXTENDED" | "WAIVER_DECIDED_PLAIN";
+
+const DAY_SENTENCE = { APPROVED: "WAIVER_APPROVED", EXPIRED: "WAIVER_LAPSED", EXTENDED: "WAIVER_EXTENDED" } as const;
 
 function waiverSentence(detail: string | null): { key: WaiverSentence; day?: string } {
   const match = detail === null ? null : WAIVER_OUTCOME.exec(detail);
   if (!match) return { key: "WAIVER_DECIDED_PLAIN" };
   if (match[1]) return { key: match[1] === "REJECTED" ? "WAIVER_REJECTED" : "WAIVER_REVOKED" };
-  return { key: match[2] === "APPROVED" ? "WAIVER_APPROVED" : "WAIVER_LAPSED", day: match[3] };
+  return { key: DAY_SENTENCE[match[2] as keyof typeof DAY_SENTENCE], day: match[3] };
 }
 
 /** One sentence per notice, text only (`escapeValue` is off in i18n because React escapes). An unknown type shows its raw name. */

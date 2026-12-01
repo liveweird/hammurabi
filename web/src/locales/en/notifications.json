@@ -34,6 +34,7 @@
     "WAIVER_APPROVED": "{{key}}: your waiver was approved until {{date}}",
     "WAIVER_REJECTED": "{{key}}: your waiver request was rejected",
     "WAIVER_REVOKED": "{{key}}: your waiver was revoked",
+    "WAIVER_EXTENDED": "{{key}}: your waiver was extended until {{date}}",
     "WAIVER_LAPSED": "{{key}}: your waiver expired (its last day was {{date}})",
     "WAIVER_DECIDED_PLAIN": "{{key}}: your waiver request was decided"
   },
@@ -118,7 +119,7 @@
       },
       "WAIVER_DECIDED": {
         "label": "Your waiver request is decided",
-        "description": "The Approver or an administrator approves, rejects or revokes your waiver, or an approved waiver of yours expires. A decision on a request you already filed arrives even when the Toadie integration is off."
+        "description": "The Approver or an administrator approves, rejects, revokes or extends your waiver, or an approved waiver of yours expires. A decision on a request you already filed arrives even when the Toadie integration is off."
       }
     }
   }

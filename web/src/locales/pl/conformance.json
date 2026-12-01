@@ -282,12 +282,15 @@
       "REJECTED": "Odrzucenie: {{name}}, {{when}}.",
       "REVOKED": "Cofnięcie: {{name}}, {{when}}."
     },
+    "extendedLine": "Przedłużenie: {{name}}, {{when}}.",
+    "extensionNote": "Notatka do przedłużenia ({{name}})",
     "lastDay": "Ostatni dzień zwolnienia: {{until}}",
     "expiredAfter": "Wygasło po dniu {{until}}, swoim ostatnim dniu zwolnienia.",
     "action": {
       "approve": "Zatwierdź",
       "reject": "Odrzuć",
       "revoke": "Cofnij",
+      "extend": "Przedłuż",
       "withdraw": "Wycofaj wniosek"
     },
     "withdraw": {
@@ -311,16 +314,21 @@
       "approveTitle": "Zatwierdź zwolnienie",
       "rejectTitle": "Odrzuć zwolnienie",
       "revokeTitle": "Cofnij zwolnienie",
+      "extendTitle": "Przedłuż zwolnienie",
       "until": "Zwolnienie do dnia",
       "untilHint": "Ostatni dzień zwolnienia (UTC), od dziś do {{max}}: dnia z wniosku albo daty wygaśnięcia ADR, jeśli jest wcześniejsza.",
+      "extendUntil": "Nowy ostatni dzień zwolnienia",
+      "extendUntilHint": "Nowy ostatni dzień zwolnienia (UTC), od {{min}} do {{max}}: po obecnym ostatnim dniu i nie później niż data wygaśnięcia ADR, jeśli ją ma.",
       "note": "Notatka",
-      "noteHint": "Opcjonalna, widoczna przy decyzji. Najwyżej {{note, number}} znaków."
+      "noteHint": "Opcjonalna, widoczna przy decyzji. Najwyżej {{note, number}} znaków.",
+      "extendNoteHint": "Opcjonalna, widoczna przy przedłużeniu (zastępuje notatkę wcześniejszego przedłużenia). Najwyżej {{note, number}} znaków."
     },
     "toast": {
       "requested": "Złożono wniosek o zwolnienie",
       "approved": "Zatwierdzono zwolnienie",
       "rejected": "Odrzucono wniosek",
       "revoked": "Cofnięto zwolnienie",
+      "extended": "Przedłużono zwolnienie",
       "withdrawn": "Wycofano wniosek"
     },
     "problem": {
@@ -335,14 +343,18 @@
       "untilRefused": "Serwer odrzucił ten dzień: wybierz dzień od dziś do {{max}} (UTC).",
       "noteTooLong": "Notatka ma najwyżej {{note, number}} znaków.",
       "noteInvalid": "Notatka jest opcjonalna: to tekst do {{note, number}} znaków, bez znaków sterujących i ukrytych znaków kierunku.",
-      "untilNoRoom": "Nie został żaden dzień do przyznania: minął dzień z wniosku albo data wygaśnięcia ADR."
+      "untilNoRoom": "Nie został żaden dzień do przyznania: minął dzień z wniosku albo data wygaśnięcia ADR.",
+      "extendTooEarly": "Wybierz dzień późniejszy niż obecny ostatni dzień zwolnienia (UTC).",
+      "extendTooLate": "Nowy ostatni dzień może przypaść najpóźniej {{max}}.",
+      "extendRefused": "Serwer odrzucił ten dzień: wybierz dzień od {{min}} do {{max}} (UTC).",
+      "extendNoRoom": "Nie został żaden późniejszy dzień: data wygaśnięcia ADR nie jest późniejsza niż obecny ostatni dzień zwolnienia."
     },
     "error": {
       "conflictTitle": "To zwolnienie się zmieniło",
-      "closed": "Nie można teraz złożyć ani zatwierdzić wniosku: ADR nie obowiązuje, nie ma zakresu, minęła jego data wygaśnięcia albo usługa zgodności jest wyłączona. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
+      "closed": "Nie można teraz złożyć wniosku, zatwierdzić go ani przedłużyć zwolnienia: ADR nie obowiązuje, nie ma zakresu, minęła jego data wygaśnięcia albo usługa zgodności jest wyłączona. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
       "duplicate": "Ten zasób ma już oczekujący wniosek albo obowiązujące zwolnienie. Wczytaj ADR ponownie, aby je zobaczyć; aby zmienić obowiązujące zwolnienie, najpierw je cofnij.",
       "requestLimit": "Masz już 20 oczekujących wniosków o zwolnienie w tym ADR. Wycofaj jeden albo poczekaj na decyzję, zanim złożysz kolejny.",
-      "settled": "Ktoś już rozpatrzył albo wycofał to zwolnienie, więc ta zmiana nie jest możliwa. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
+      "settled": "Ktoś już rozpatrzył, wycofał albo zakończył to zwolnienie, więc ta zmiana nie jest możliwa. Wczytaj ADR ponownie, aby zobaczyć aktualny stan.",
       "capacity": "Zwolnienia tego ADR przekroczyłyby limity Toadie: najwyżej 1000 obowiązujących i limit łącznej długości tekstów. Najpierw cofnij jedno z nich.",
       "invalid": "Serwer odrzucił zmianę: sprawdź zasób, uzasadnienie i dni.",
       "gone": "Ten ADR lub to zwolnienie już nie istnieje.",

@@ -36,6 +36,7 @@
     "WAIVER_APPROVED": "{{key}}: zatwierdzono Twoje zwolnienie do {{date}}",
     "WAIVER_REJECTED": "{{key}}: odrzucono Twój wniosek o zwolnienie",
     "WAIVER_REVOKED": "{{key}}: cofnięto Twoje zwolnienie",
+    "WAIVER_EXTENDED": "{{key}}: przedłużono Twoje zwolnienie do {{date}}",
     "WAIVER_LAPSED": "{{key}}: Twoje zwolnienie wygasło (ostatni dzień: {{date}})",
     "WAIVER_DECIDED_PLAIN": "{{key}}: rozpatrzono Twój wniosek o zwolnienie"
   },
@@ -120,7 +121,7 @@
       },
       "WAIVER_DECIDED": {
         "label": "Rozpatrzono Twój wniosek o zwolnienie",
-        "description": "Zatwierdzający/a lub administrator/ka zatwierdza, odrzuca albo cofa Twoje zwolnienie, albo wygasa zatwierdzone zwolnienie. Decyzja w sprawie złożonego już wniosku dociera także wtedy, gdy integracja z Toadie jest wyłączona."
+        "description": "Zatwierdzający/a lub administrator/ka zatwierdza, odrzuca, cofa albo przedłuża Twoje zwolnienie, albo wygasa zatwierdzone zwolnienie. Decyzja w sprawie złożonego już wniosku dociera także wtedy, gdy integracja z Toadie jest wyłączona."
       }
     }
   }

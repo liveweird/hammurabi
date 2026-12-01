@@ -9,12 +9,12 @@ import { approvedWaiverFixture, waiverFixture } from "../test/waiverFixtures";
 import AdrWaiverCard from "./AdrWaiverCard";
 
 const STATES: readonly WaiverState[] = ["REQUESTED", "APPROVED", "REJECTED", "REVOKED", "EXPIRED"];
-const VERDICTS = ["canApprove", "canReject", "canRevoke", "canDelete"] as const;
-const BUTTON_OF = { canApprove: "Approve", canReject: "Reject", canRevoke: "Revoke", canDelete: "Withdraw request" } as const;
+const VERDICTS = ["canApprove", "canReject", "canRevoke", "canExtend", "canDelete"] as const;
+const BUTTON_OF = { canApprove: "Approve", canReject: "Reject", canRevoke: "Revoke", canExtend: "Extend", canDelete: "Withdraw request" } as const;
 
-/** Every one of the 16 sets of verdicts the server could send for a state, in order. */
+/** Every one of the 32 sets of verdicts the server could send for a state, in order. */
 const combos = () =>
-  Array.from({ length: 16 }, (_, bits) => Object.fromEntries(VERDICTS.map((verdict, index) => [verdict, (bits & (1 << index)) !== 0])) as Record<(typeof VERDICTS)[number], boolean>);
+  Array.from({ length: 32 }, (_, bits) => Object.fromEntries(VERDICTS.map((verdict, index) => [verdict, (bits & (1 << index)) !== 0])) as Record<(typeof VERDICTS)[number], boolean>);
 
 describe("AdrWaiverCard", () => {
   usePinnedBrowserTimeZone("UTC");
@@ -108,7 +108,7 @@ describe("AdrWaiverCard", () => {
   });
 
   test.each([
-    [409, "urn:hammurabi:problem:waiver-settled", "Someone already decided or withdrew this waiver"],
+    [409, "urn:hammurabi:problem:waiver-settled", "Someone already decided, withdrew or ended this waiver"],
     [409, undefined, "would exceed what Toadie accepts"],
     [403, undefined, "Your role on this ADR does not allow this."],
     [404, undefined, "This ADR or waiver no longer exists."],
@@ -134,5 +134,66 @@ describe("AdrWaiverCard", () => {
     expect(within(dialog).queryByLabelText("Exempt until")).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("an extended waiver says who extended it and when, and the extension's note stands beside its own author, apart from the approval's note", () => {
+    renderWithProviders(
+      <AdrWaiverCard
+        waiver={approvedWaiverFixture({
+          decisionNote: "Approved for the migration",
+          until: "2099-09-30",
+          extendedById: 8,
+          extendedByName: "Eve Extender",
+          extendedAt: Date.UTC(2026, 10, 25, 14, 5),
+          extensionNote: "Cut-over slipped\nto autumn",
+        })}
+        adrExpiresOn={null}
+      />,
+    );
+    const article = screen.getByRole("article", { name: "checkout (service)" });
+    expect(article).toHaveTextContent("Approved by Alex Approver on 2026-11-21 08:00.");
+    expect(article).toHaveTextContent("Extended by Eve Extender on 2026-11-25 14:05.");
+    expect(within(article).getByText("Last exempt day: 2099-09-30")).toBeInTheDocument();
+    expect(within(article).getByText("Approved for the migration")).toBeInTheDocument();
+    expect(within(article).getByText("Extension note by Eve Extender")).toBeInTheDocument();
+    expect(within(article).getByText(/Cut-over slipped/)).toHaveTextContent("Cut-over slipped to autumn");
+  });
+
+  test("a deleted extender is marked like a deleted decider; an extension without a note draws no note box", () => {
+    renderWithProviders(
+      <AdrWaiverCard
+        waiver={approvedWaiverFixture({ extendedById: 8, extendedByName: "Eve Extender", extendedByDeleted: true, extendedAt: Date.UTC(2026, 10, 25, 14, 5), extensionNote: null })}
+        adrExpiresOn={null}
+      />,
+    );
+    expect(screen.getByRole("article")).toHaveTextContent("Extended by Eve Extender (deleted account) on 2026-11-25 14:05.");
+    expect(screen.queryByText(/^Extension note by/)).not.toBeInTheDocument();
+  });
+
+  test("a waiver never extended has no extended line", () => {
+    renderWithProviders(<AdrWaiverCard waiver={approvedWaiverFixture({ canExtend: true })} adrExpiresOn={null} />);
+    expect(screen.queryByText(/Extended by/)).not.toBeInTheDocument();
+  });
+
+  test("Extend opens the extension dialog on the card's day and is named with the asset", async () => {
+    stubFetch(() => jsonResponse(200, approvedWaiverFixture()));
+    const user = userEvent.setup();
+    renderWithProviders(<AdrWaiverCard waiver={approvedWaiverFixture({ canExtend: true })} adrExpiresOn="2099-12-31" />);
+    await user.click(screen.getByRole("button", { name: "Extend checkout (service)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Extend the waiver" });
+    expect(within(dialog).getByLabelText(/^New last exempt day/)).toHaveValue("2099-07-30");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("a successful extension closes the dialog and refreshes the ADR's data", async () => {
+    const calls = stubFetch((r) => (r.method === "PUT" ? jsonResponse(200, approvedWaiverFixture({ until: "2099-07-30" })) : null));
+    const user = userEvent.setup();
+    renderWithProviders(<AdrWaiverCard waiver={approvedWaiverFixture({ canExtend: true })} adrExpiresOn={null} />);
+    await user.click(screen.getByRole("button", { name: "Extend checkout (service)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Extend the waiver" });
+    await user.click(within(dialog).getByRole("button", { name: "Extend" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find("PUT", "/api/v1/adrs/1/waivers/7/until")?.body).toEqual({ until: "2099-07-30" });
   });
 });

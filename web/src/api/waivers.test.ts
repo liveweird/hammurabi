@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { jsonResponse } from "../test/http";
-import { decideWaiver, getWaiver, listWaivers, requestWaiver, withdrawWaiver } from "./waivers";
+import { decideWaiver, extendWaiver, getWaiver, listWaivers, requestWaiver, withdrawWaiver } from "./waivers";
 
 describe("ADR waivers API wrappers", () => {
   let mockFetch: ReturnType<typeof vi.fn>;
@@ -43,5 +43,16 @@ describe("ADR waivers API wrappers", () => {
     await withdrawWaiver(4, 9);
     expect(lastCall()[0]).toBe("/api/v1/adrs/4/waivers/9");
     expect(lastCall()[1].method).toBe("DELETE");
+  });
+
+  test("an extension PUTs the new day and the note to the waiver's own until, with no revision header", async () => {
+    mockFetch.mockImplementation(() => Promise.resolve(jsonResponse(200, { id: 9 })));
+    await extendWaiver(4, 9, { until: "2099-09-30", note: "More time" });
+    expect(lastCall()[0]).toBe("/api/v1/adrs/4/waivers/9/until");
+    expect(lastCall()[1].method).toBe("PUT");
+    expect(new Headers(lastCall()[1].headers).has("X-Expected-Revision")).toBe(false);
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ until: "2099-09-30", note: "More time" });
+    await extendWaiver(4, 9, { until: "2099-10-31" });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ until: "2099-10-31" });
   });
 });

@@ -129,7 +129,7 @@ describe("AdrWaiverRequestModal", () => {
   });
 
   test.each([
-    ["urn:hammurabi:problem:waiver-closed", "Waivers cannot be requested or approved now"],
+    ["urn:hammurabi:problem:waiver-closed", "Waivers cannot be requested, approved or extended now"],
     ["urn:hammurabi:problem:waiver-duplicate", "This asset already has a waiver request pending or a waiver in force"],
     ["urn:hammurabi:problem:waiver-request-limit", "You already have 20 waiver requests pending on this ADR"],
   ])("the typed conflict %s is told in words with the reload notice, and the dialog stays", async (type, words) => {

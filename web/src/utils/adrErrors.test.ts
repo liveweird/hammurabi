@@ -121,7 +121,7 @@ describe("the enforcement write and the conformance reads", () => {
     const limit = adrWriteError(problem(409, type("waiver-request-limit")), t, "waiver");
     expect(limit).toMatch(/already have 20 waiver requests pending/);
     expect(limit).not.toMatch(/1,000|Revoke/);
-    expect(adrWriteError(problem(409, type("waiver-settled")), t, "waiver")).toMatch(/Someone already decided or withdrew this waiver/);
+    expect(adrWriteError(problem(409, type("waiver-settled")), t, "waiver")).toMatch(/Someone already decided, withdrew or ended this waiver/);
     // The plain 409s (1000 in force, the size of the set) have no type.
     expect(adrWriteError(problem(409), t, "waiver")).toMatch(/at most 1,000 in force/);
     expect(adrWriteError(problem(400), t, "waiver")).toMatch(/The server refused this/);

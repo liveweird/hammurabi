@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.8.0",
+    date: "2026-12-02",
+    en: `**Hammurabi 1.8.0 — Waiver follow-ups.**
+
+- **Waiver requests in My work.** If you are an ADR's Approver, **Needs your action** now lists the waiver requests waiting for your decision: the asset, the ADR, who asked, when, and until when. Each opens the waiver's card on the ADR page. Your own requests are not listed, a request whose day has already passed can only be rejected, and the list shows the 12 oldest and says when there are more.
+- **The last day on an Exempt asset.** In an ADR's list of assets, an exempt asset now reads **Exempt until** its last day, linked to its waiver's card.
+- **Extend a waiver in one step.** The ADR's Approver (or an administrator) can press **Extend** on a waiver in force and move its last day later, up to the ADR's expiry, with an optional note. The history stays in one waiver: the extension is shown on the card (who extended it and when) and its note sits beside the approval's. Nobody can extend a waiver they asked for themselves, unless they are an administrator. The person who asked is told, and Toadie reads the asset as Exempt until the new day.
+- **A reminder before a waiver ends.** The person who asked for a waiver is told in the bell and in the email digest a few days before its last day (7 by default), so they can ask for an extension in time. It has its own switch in your notification preferences, on by default; no reminder is sent when the decision ends first or when the new day was only just granted.
+- **For operators:** this release adds two migrations (V27 and V28, both additive) and one optional setting, \`ADRS_WAIVERS_REMINDER_DAYS\` (7 by default; 0 turns the reminder off). It needs no newer Toadie than 1.7.0 did (2.42.0 or later). Rolling back to 1.7.x is possible, but read the 1.8.0 rollback notes in \`persistence.md\` first: delete the extension events from the history before rolling back, or a 1.7.x build fails to show the history of an ADR that holds one.`,
+    pl: `**Hammurabi 1.8.0 — dalsze usprawnienia zwolnień.**
+
+- **Prośby o zwolnienie w widoku Moja praca.** Jeśli zatwierdzasz dany ADR, sekcja **Wymaga Twojego działania** pokazuje teraz prośby o zwolnienie czekające na Twoją decyzję: zasób, ADR, kto poprosił, kiedy i do kiedy. Każda z nich otwiera kartę zwolnienia na stronie ADR-a. Twoje własne prośby nie są wyświetlane, prośbę, której dzień już minął, można tylko odrzucić, a lista pokazuje 12 najstarszych próśb i mówi, gdy jest ich więcej.
+- **Ostatni dzień przy zwolnionym zasobie.** Na liście zasobów ADR-a zwolniony zasób pokazuje teraz **Zwolnienie do** i ostatni dzień, z odnośnikiem do karty zwolnienia.
+- **Przedłużenie zwolnienia jednym krokiem.** Osoba zatwierdzająca ADR (albo administrator/ka) może nacisnąć **Przedłuż** przy obowiązującym zwolnieniu i przesunąć jego ostatni dzień później, najdalej do daty wygaśnięcia ADR-a, z opcjonalną notatką. Historia zostaje w jednym zwolnieniu: przedłużenie widać na karcie (kto i kiedy je zrobił), a jego notatka stoi obok notatki zatwierdzenia. Nikt nie może przedłużyć zwolnienia, o które sam/sama poprosił/a, chyba że jest administratorem/ką. Osoba, która poprosiła, dostaje powiadomienie, a Toadie traktuje zasób jako zwolniony do nowego dnia.
+- **Przypomnienie przed końcem zwolnienia.** Osoba, która poprosiła o zwolnienie, dowiaduje się kilka dni przed jego ostatnim dniem (domyślnie 7) — w dzwonku i w e-mailowym podsumowaniu — i może w porę poprosić o przedłużenie. Ma własny przełącznik w ustawieniach powiadomień, domyślnie włączony; przypomnienie nie przychodzi, gdy decyzja kończy się wcześniej albo gdy nowy dzień dopiero co przyznano.
+- **Dla osób obsługujących wdrożenie:** to wydanie dodaje dwie migracje (V27 i V28, obie addytywne) oraz jedno opcjonalne ustawienie, \`ADRS_WAIVERS_REMINDER_DAYS\` (domyślnie 7; 0 wyłącza przypomnienie). Nie wymaga nowszego Toadie niż wersja 1.7.0 (2.42.0 lub nowsze). Powrót do wersji 1.7.x jest możliwy, ale najpierw przeczytaj notatki o wycofaniu wersji 1.8.0 w \`persistence.md\`: przed powrotem usuń z historii zdarzenia przedłużeń, bo inaczej wersja 1.7.x nie wyświetli historii ADR-a, który takie zdarzenie zawiera.`,
+  },
+  {
     version: "1.7.0",
     date: "2026-12-01",
     en: `**Hammurabi 1.7.0 — Waivers.**

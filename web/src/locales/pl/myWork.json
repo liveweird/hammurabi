@@ -4,13 +4,19 @@
   "raise": "Zgłoś ADR",
   "role": { "label": "Moja rola", "all": "Wszystkie role" },
   "actions": { "title": "Wymaga Twojego działania", "empty": "Nic nie wymaga Twojego działania." },
+  "waiverRequests": {
+    "title": "Wnioski o zwolnienie czekające na Twoją decyzję",
+    "requestedLine": "Wniosek od: {{name}}, {{time}}, do dnia {{until}}",
+    "rejectOnly": "Można tylko odrzucić"
+  },
   "watching": { "title": "Warto obserwować", "empty": "W tej chwili nic nie wymaga Twojej uwagi." },
   "activity": { "title": "Ostatnia aktywność", "period": "Ostatnie 7 dni", "empty": "Brak ostatniej aktywności w Twoich ADR-ach." },
   "adrs": { "title": "Moje ADR-y", "order": "Ostatnio aktualizowane", "empty": "Nie masz otwartych ADR-ów w tej roli.", "viewAll": "Zobacz wszystkie moje ADR-y", "lastActivity": "Ostatnia aktywność: {{time}}" },
   "more": {
     "attention": "Widzisz 12 najważniejszych spraw.",
     "activity": "Widzisz 12 najnowszych zdarzeń.",
-    "adrs": "Widzisz 12 ostatnio aktywnych ADR-ów."
+    "adrs": "Widzisz 12 ostatnio aktywnych ADR-ów.",
+    "waivers": "Widzisz 12 najstarszych wniosków."
   },
   "reason": {
     "REVIEW": "Czeka na Twoją decyzję",

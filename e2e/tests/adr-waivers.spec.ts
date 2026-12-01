@@ -88,20 +88,34 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
     await expect(asked.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
     await signOut(page);
 
-    // The Approver is told in the bell, and the notice opens the waivers; they approve until an earlier day than the requested one.
+    // The Approver is told in the bell, and the notice opens the ADR's waivers; back on My work the request waits for them: the row opens that
+    // waiver's card, pinned above the list; they approve from there until an earlier day than the requested one.
     await login(page, approver.email, approver.password);
     await openNotice(page, `${adr.key}: a waiver was requested`);
     await expect(page).toHaveURL(new RegExp(`/adrs/${adr.id}#waivers$`));
-    tab = appliesToTab(page);
-    await expect(waiverCard(tab, "payments-api")).toContainText("Requested");
-    await waiverCard(tab, "payments-api").getByRole("button", { name: "Approve payments-api (service)" }).click();
+    await expect(waiverCard(appliesToTab(page), "payments-api")).toContainText("Requested");
+    await page.getByRole("link", { name: "My work" }).click();
+    await expect(page).toHaveURL(/\/my-work$/);
+    const queue = page.getByRole("region", { name: "Needs your action" }).getByRole("list", { name: "Waiver requests waiting for your decision" });
+    const queued = queue.getByRole("listitem").filter({ hasText: adr.key });
+    await expect(queued).toHaveCount(1);
+    await expect(queued).toContainText("payments-api (service)");
+    await expect(queued).toContainText(`Requested by ${requester.name}`);
+    await expect(queued).toContainText(`until ${requestedUntil}`);
+    await expect(queued).not.toContainText("Can only be rejected");
+    // The row leads with the asset's title (the records row sent it along), and names the identifier and blueprint under it.
+    await queued.getByRole("link", { name: "Payments API" }).click();
+    await expect(page).toHaveURL(new RegExp(`/adrs/${adr.id}/waivers/\\d+$`));
+    const pinned = page.getByRole("region", { name: "The waiver you opened" }).getByRole("article", { name: "payments-api (service)" });
+    await expect(pinned).toContainText("Requested");
+    await pinned.getByRole("button", { name: "Approve payments-api (service)" }).click();
     const decision = page.getByRole("dialog", { name: "Approve the waiver" });
     await decision.getByLabel(/^Exempt until/).fill(grantedUntil);
     await decision.getByRole("textbox", { name: "Note" }).fill("e2e: until the migration window closes.");
     await decision.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText("Waiver approved", { exact: true })).toBeVisible();
-    await expect(waiverCard(tab, "payments-api")).toContainText("Approved");
-    await expect(waiverCard(tab, "payments-api")).toContainText(`Last exempt day: ${grantedUntil}`);
+    await expect(pinned).toContainText("Approved");
+    await expect(pinned).toContainText(`Last exempt day: ${grantedUntil}`);
     await signOut(page);
 
     // The requester is told in the bell with the day granted, and the notice opens the waivers.

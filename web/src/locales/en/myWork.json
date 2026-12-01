@@ -4,13 +4,19 @@
   "raise": "Raise an ADR",
   "role": { "label": "My role", "all": "All roles" },
   "actions": { "title": "Needs your action", "empty": "Nothing needs your action." },
+  "waiverRequests": {
+    "title": "Waiver requests waiting for your decision",
+    "requestedLine": "Requested by {{name}}, {{time}}, until {{until}}",
+    "rejectOnly": "Can only be rejected"
+  },
   "watching": { "title": "Worth watching", "empty": "Nothing needs your attention right now." },
   "activity": { "title": "Recent activity", "period": "Last 7 days", "empty": "No recent activity in your ADRs." },
   "adrs": { "title": "My ADRs", "order": "Recently updated", "empty": "You have no open ADRs in this role.", "viewAll": "View all my ADRs", "lastActivity": "Last activity {{time}}" },
   "more": {
     "attention": "Showing the 12 highest-priority items.",
     "activity": "Showing the 12 latest events.",
-    "adrs": "Showing the 12 most recently active ADRs."
+    "adrs": "Showing the 12 most recently active ADRs.",
+    "waivers": "Showing the 12 oldest requests."
   },
   "reason": {
     "REVIEW": "Awaiting your decision",

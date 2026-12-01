@@ -198,7 +198,7 @@ describe("MyWork", () => {
     renderWithProviders(<MyWork />);
     await screen.findByRole("link", { name: /Set the audit retention policy/ });
     const live = () => document.querySelector("[aria-live=polite]")!;
-    await waitFor(() => expect(live()).toHaveTextContent("All roles. Needs your action: 5. Worth watching: 1+. Recent activity: 2. My ADRs: 4+"));
+    await waitFor(() => expect(live()).toHaveTextContent("All roles. Needs your action: 5. Waiver requests waiting for your decision: 0. Worth watching: 1+. Recent activity: 2. My ADRs: 4+"));
 
     await user.click(screen.getByRole("combobox", { name: "My role" }));
     await user.click(screen.getByRole("option", { name: "Driver" }));
@@ -218,7 +218,7 @@ describe("MyWork", () => {
     expect(screen.getByRole("link", { name: /Document API ownership/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View all my ADRs" })).toHaveAttribute("href", "/adrs?mine=1&participantRole=DRIVER");
     expect(screen.getByRole("link", { name: "View all my ADRs" }).closest("section")).toHaveAttribute("aria-busy", "false");
-    await waitFor(() => expect(live()).toHaveTextContent("Driver. Needs your action: 1. Worth watching: 0. Recent activity: 0. My ADRs: 0"));
+    await waitFor(() => expect(live()).toHaveTextContent("Driver. Needs your action: 1. Waiver requests waiting for your decision: 0. Worth watching: 0. Recent activity: 0. My ADRs: 0"));
   });
 
   test("empty sections explain that there is currently nothing to do or review", async () => {
@@ -228,6 +228,40 @@ describe("MyWork", () => {
     expect(screen.getByText("Nothing needs your attention right now.")).toBeInTheDocument();
     expect(screen.getByText("No recent activity in your ADRs.")).toBeInTheDocument();
     expect(screen.getByText("You have no open ADRs in this role.")).toBeInTheDocument();
+  });
+
+  test("waiver requests wait inside Needs your action, are announced with their count, and do not leave the section looking empty", async () => {
+    serve({
+      ...WORK,
+      actions: { items: [], hasMore: false },
+      waiverRequests: {
+        hasMore: true,
+        items: [
+          { waiverId: 31, adr: { id: 40, key: "ADR-0040", name: "Retain audit logs", status: "ACTIVE" }, entity: { blueprint: "service", identifier: "billing-api" }, entityTitle: null, requestedById: 5, requestedByName: "Ola", requestedByDeleted: false, requestedAt: GENERATED_AT - 3 * 3_600_000, requestedUntil: "2026-12-10" },
+        ],
+      },
+    });
+    renderWithProviders(<MyWork />);
+    await screen.findByRole("heading", { name: "Waiver requests waiting for your decision" });
+    expect(headingOutline()).toEqual([
+      [2, "My work"],
+      [3, "Needs your action"],
+      [4, "Waiver requests waiting for your decision"],
+      [4, "Worth watching"],
+      [3, "Recent activity"],
+      [3, "My ADRs"],
+    ]);
+    expect(screen.queryByText("Nothing needs your action.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "billing-api" })).toHaveAttribute("href", "/adrs/40/waivers/31");
+    expect(screen.getByText("Showing the 12 oldest requests.")).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector("[aria-live=polite]")).toHaveTextContent("Needs your action: 0. Waiver requests waiting for your decision: 1+. Worth watching"));
+  });
+
+  test("no waiver subsection is drawn while the queue is empty", async () => {
+    serve();
+    renderWithProviders(<MyWork />);
+    await screen.findByRole("heading", { name: "Needs your action" });
+    expect(screen.queryByRole("heading", { name: "Waiver requests waiting for your decision" })).not.toBeInTheDocument();
   });
 
   test("a failed load shows one inline error and can be retried without leaving the workspace", async () => {

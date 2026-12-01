@@ -25,6 +25,7 @@ export type AdrMyWorkAdr = components["schemas"]["AdrMyWorkAdr"];
 export type AdrMyWorkAttention = components["schemas"]["AdrMyWorkAttention"];
 export type AdrMyWorkReason = components["schemas"]["AdrMyWorkReason"];
 export type AdrMyWork = components["schemas"]["AdrMyWork"];
+export type AdrMyWorkWaiverRequest = components["schemas"]["AdrMyWorkWaiverRequest"];
 export type AdrEnforcement = components["schemas"]["AdrEnforcement"];
 export type AdrEnforcementMode = components["schemas"]["AdrEnforcementMode"];
 export type AdrOverride = components["schemas"]["AdrOverride"];

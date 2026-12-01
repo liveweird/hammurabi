@@ -16,9 +16,12 @@
 2. They press **Request waiver** on that row, write a reason, choose the day "Needed until" (20 days ahead) and press **Send request**.
    - *Expected*: the toast "Waiver requested"; in the **Waivers** section a card for `payments-api (service)` reads **Requested** with the reason,
      offers **Withdraw request** and no **Approve**. They sign out.
-3. The Approver signs in and opens the bell.
-   - *Expected*: the notice "ADR-NNNN: a waiver was requested"; its click opens the ADR at `#waivers` with the card **Requested**.
-4. They press **Approve** on the card, choose "Exempt until" 10 days ahead (earlier than the requested day), write a note and approve.
+3. The Approver signs in, opens the bell's notice, then goes back to **My work**.
+   - *Expected*: the notice "ADR-NNNN: a waiver was requested" opens the ADR at `#waivers` with the request Requested. On My work, under **Needs your action** the list "Waiver requests waiting
+     for your decision" has one row for this ADR: the title "Payments API" with `payments-api (service)` under it, "Requested by <the Requester>" and the day asked for, with no
+     "Can only be rejected" marker. They open the row's link (the title): the address becomes `/adrs/<id>/waivers/<waiver id>` and the page shows "The
+     waiver you opened" with the `payments-api (service)` card, **Requested**, above the Waivers list with the same card **Requested**.
+4. They press **Approve** on the pinned card, choose "Exempt until" 10 days ahead (earlier than the requested day), write a note and approve.
    - *Expected*: the toast "Waiver approved"; the card reads **Approved** and "Last exempt day: <that day>". They sign out.
 5. The Requester signs in and opens the bell.
    - *Expected*: the notice "ADR-NNNN: your waiver was approved until <that day>"; its click opens the ADR at `#waivers` on the **Applies to** tab.

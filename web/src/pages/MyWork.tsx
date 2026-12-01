@@ -17,34 +17,23 @@ import AdrStatusBadge from "../components/AdrStatusBadge";
 import EmptyState from "../components/EmptyState";
 import ErrorAlert from "../components/ErrorAlert";
 import LoadingBlock from "../components/LoadingBlock";
+import MyWorkWaiverRequests from "../components/MyWorkWaiverRequests";
 import PageHeader from "../components/PageHeader";
 import { adrEventActor, adrEventLines, describeAdrEvent } from "../utils/adrEvents";
 import { adrListPath } from "../utils/adrListParams";
 import { adrDiscussionPath, adrIssuesPath, adrPath, adrValidityPath, newAdrPath } from "../utils/adrLinks";
 import { ADR_ROLES, isAdrRole, MY_WORK_REASON_COLOR } from "../utils/adrStatus";
 import { DAY_MS, epochMillisToIsoDate } from "../utils/isoDate";
+import { relativeTime, wholeDays } from "../utils/relativeTime";
 import classes from "../theme.module.css";
 import styles from "./MyWork.module.css";
 
 /** My work is a reading page: its cap (78rem) sits between the registry pages and the form pages. */
 const MY_WORK_MAX_WIDTH = 1248;
 
-function wholeDays(from: number, to: number): number {
-  return Math.max(0, Math.floor((to - from) / DAY_MS));
-}
-
 function daysFromToday(day: string, generatedAt: number): number {
   const today = Date.parse(`${epochMillisToIsoDate(generatedAt)}T00:00:00Z`);
   return Math.round((Date.parse(`${day}T00:00:00Z`) - today) / DAY_MS);
-}
-
-function relativeTime(at: number, generatedAt: number, t: TFunction): string {
-  const minutes = Math.max(0, Math.floor((generatedAt - at) / 60_000));
-  if (minutes < 1) return String(t("myWork.relative.now"));
-  if (minutes < 60) return String(t("myWork.relative.minutes", { count: minutes }));
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return String(t("myWork.relative.hours", { count: hours }));
-  return String(t("myWork.relative.days", { count: Math.floor(hours / 24) }));
 }
 
 function attentionPath(item: AdrMyWorkAttention): string {
@@ -127,7 +116,7 @@ function AttentionList({ items, generatedAt, watching }: { items: AdrMyWorkAtten
   );
 }
 
-function MoreNotice({ visible, kind }: { visible: boolean; kind: "attention" | "activity" | "adrs" }) {
+function MoreNotice({ visible, kind }: { visible: boolean; kind: "attention" | "activity" | "adrs" | "waivers" }) {
   const { t } = useTranslation();
   return visible ? <Text size="xs" c="dimmed" className={`${classes.ruleAbove} ${styles.more}`}>{t(`myWork.more.${kind}`)}</Text> : null;
 }
@@ -140,8 +129,18 @@ function WorkContent({ work, role, stale }: { work: AdrMyWork; role?: AdrRole; s
     <>
       <div className={`${styles.primaryGrid} ${stale ? classes.stale : ""}`} aria-busy={stale}>
         <Section title={t("myWork.actions.title")} icon={IconClipboardCheck}>
-          {work.actions.items.length === 0 ? <EmptyState compact icon={IconClipboardCheck} label={t("myWork.actions.empty")} /> : <AttentionList items={work.actions.items} generatedAt={work.generatedAt} watching={false} />}
+          {work.actions.items.length === 0 && work.waiverRequests.items.length === 0 && <EmptyState compact icon={IconClipboardCheck} label={t("myWork.actions.empty")} />}
+          {work.actions.items.length > 0 && <AttentionList items={work.actions.items} generatedAt={work.generatedAt} watching={false} />}
           <MoreNotice visible={work.actions.hasMore} kind="attention" />
+          {work.waiverRequests.items.length > 0 && (
+            <>
+              <div className={styles.subsection}>
+                <Title order={4} size="h5">{t("myWork.waiverRequests.title")}</Title>
+              </div>
+              <MyWorkWaiverRequests items={work.waiverRequests.items} generatedAt={work.generatedAt} />
+              <MoreNotice visible={work.waiverRequests.hasMore} kind="waivers" />
+            </>
+          )}
           <div className={styles.subsection}>
             <Title order={4} size="h5">{t("myWork.watching.title")}</Title>
           </div>
@@ -197,6 +196,7 @@ function resultAnnouncement(work: AdrMyWork, role: AdrRole | undefined, t: TFunc
   return [
     role ? t(`adrs.role.${role}`) : t("myWork.role.all"),
     `${t("myWork.actions.title")}: ${count(work.actions)}`,
+    `${t("myWork.waiverRequests.title")}: ${count(work.waiverRequests)}`,
     `${t("myWork.watching.title")}: ${count(work.watching)}`,
     `${t("myWork.activity.title")}: ${count(work.activity)}`,
     `${t("myWork.adrs.title")}: ${count(work.adrs)}`,

@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.7.0",
+    date: "2026-12-01",
+    en: `**Hammurabi 1.7.0 — Waivers.**
+
+- **Waivers.** When one asset cannot follow a decision yet, anyone signed in can ask for a waiver: on an ADR's **Applies to** tab, press **Request waiver** on the asset's row (or type its name with **Request a waiver**), give a reason and the last day it should last. The ADR's Approver approves it until a day of their choosing (no later than the one asked for, nor the ADR's expiry), rejects it, or later revokes it. Nobody can approve a waiver they asked for themselves, unless they are an administrator.
+- An approved waiver is sent to Toadie, which then reads the asset as **Exempt** until the waiver's last day. The next day the waiver expires on its own and the asset is checked again. When the decision ends (withdrawn, superseded, expired or deleted), Toadie is told that none of its waivers apply any more.
+- **Who is told.** The ADR's Driver and Approver hear of a new request, and the person who asked hears whether it was approved (and until when), rejected, revoked, or expired — in the bell and in the email digest. Two new switches in your notification preferences cover them.
+- **Per-asset overrides.** In the **Applies to** form, the Driver (or, once the decision is in force, the Approver) can now give single assets their own way of checking — a manual review under an automated rule, or the reverse — picked from the preview's sample or typed in. The conformance panel's explanation of "stale" now covers both kinds when a rule uses both.
+- **For operators:** waivers need Toadie 2.42.0 or later; with an older Toadie, approvals are kept in Hammurabi and sent once Toadie can take them. The integration is still off until an administrator switches it on. This release adds one migration (V26, additive). Rolling back to 1.6.x is possible, but read the 1.7.0 rollback note in \`persistence.md\` first. With the integration on, \`MAIL_APP_URL\` must now be at most 1,965 characters (it was 1,984).`,
+    pl: `**Hammurabi 1.7.0 — zwolnienia.**
+
+- **Zwolnienia.** Gdy jeden zasób nie może jeszcze stosować się do decyzji, każda zalogowana osoba może poprosić o zwolnienie: na karcie **Zakres stosowania** ADR-a naciśnij **Wnioskuj o zwolnienie** w wierszu zasobu (albo wpisz jego nazwę po wybraniu **Złóż wniosek o zwolnienie**), podaj powód i ostatni dzień, do którego ma obowiązywać. Osoba zatwierdzająca ADR zatwierdza je do wybranego przez siebie dnia (nie później niż ten, o który proszono, ani niż data wygaśnięcia ADR-a), odrzuca je albo później cofa. Nikt nie może zatwierdzić zwolnienia, o które sam/sama poprosił/a, chyba że jest administratorem/ką.
+- Zatwierdzone zwolnienie trafia do Toadie, które od tej chwili traktuje zasób jako **Zwolniony** aż do ostatniego dnia zwolnienia. Następnego dnia zwolnienie samo wygasa, a zasób znów podlega sprawdzaniu. Gdy decyzja przestaje obowiązywać (wycofana, zastąpiona, wygasła albo usunięta), Toadie dowiaduje się, że żadne z jej zwolnień już nie obowiązuje.
+- **Kto dostaje powiadomienie.** Osoba prowadząca i osoba zatwierdzająca ADR dowiadują się o nowej prośbie, a osoba, która poprosiła, dowiaduje się, czy zwolnienie zatwierdzono (i do kiedy), odrzucono, cofnięto albo czy wygasło — w dzwonku i w e-mailowym podsumowaniu. Obejmują je dwa nowe przełączniki w ustawieniach powiadomień.
+- **Wyjątki dla pojedynczych zasobów.** W formularzu **Zakres stosowania** osoba prowadząca (a gdy decyzja już obowiązuje — osoba zatwierdzająca) może teraz nadać wybranym zasobom własny sposób sprawdzania — ręczny przegląd przy regule automatycznej albo odwrotnie — wybierając je z próbki podglądu albo wpisując ich nazwy. Wyjaśnienie „nieaktualności” w panelu zgodności obejmuje oba rodzaje, gdy reguła korzysta z obu.
+- **Dla osób obsługujących wdrożenie:** zwolnienia wymagają Toadie w wersji 2.42.0 lub nowszej; ze starszym Toadie zatwierdzenia są przechowywane w Hammurabi i wysyłane, gdy Toadie będzie mogło je przyjąć. Integracja nadal jest wyłączona, dopóki administrator/ka jej nie włączy. To wydanie dodaje jedną migrację (V26, addytywną). Powrót do wersji 1.6.x jest możliwy, ale najpierw przeczytaj notatkę o wycofaniu wersji 1.7.0 w \`persistence.md\`. Przy włączonej integracji \`MAIL_APP_URL\` może mieć teraz najwyżej 1965 znaków (wcześniej 1984).`,
+  },
+  {
     version: "1.6.0",
     date: "2026-11-30",
     en: `**Hammurabi 1.6.0 — Automated conformance.**

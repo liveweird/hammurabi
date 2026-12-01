@@ -211,6 +211,62 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
     await expect(page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: new RegExp(`${adr.key}: your waiver request was rejected`) })).toBeVisible();
   });
 
+  test("the Approver extends a waiver in force and the asset stays exempt until the new day", async ({ page }) => {
+    // The rule, the approval's set and the extension's set each reach the fake on a tick of up to 15 s, and each wait is a bounded poll.
+    test.setTimeout(240_000);
+    const adr = await raiseAdrFor(cast(), scopeQuery("e2e-extend"));
+    await activateFor(cast(), adr.id);
+    const firstDay = utcDayFromNow(5);
+    const newDay = utcDayFromNow(25);
+    await requestViaApi(requester, adr.id, "payments-api", utcDayFromNow(20));
+
+    // The Approver approves it until the first day, and the asset reads Exempt until that day once the set reaches Toadie.
+    const tab = await openDeliveredAppliesTo(page, approver, adr.id);
+    const card = waiverCard(tab, "payments-api");
+    await card.getByRole("button", { name: "Approve payments-api (service)" }).click();
+    const approve = page.getByRole("dialog", { name: "Approve the waiver" });
+    await approve.getByLabel(/^Exempt until/).fill(firstDay);
+    await approve.getByRole("textbox", { name: "Note" }).fill("e2e: until the first window closes.");
+    await approve.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByText("Waiver approved", { exact: true })).toBeVisible();
+    await refreshUntil(tab, () => expect(assetRow(tab, "payments-api")).toContainText(`Exempt until ${firstDay}`, { timeout: 2_000 }));
+
+    // Only an approval in force offers Extend: the Approver sets a later last day and a note of their own.
+    await expect(card).toContainText(`Last exempt day: ${firstDay}`);
+    await expect(card).not.toContainText("Extended by");
+    await card.getByRole("button", { name: "Extend payments-api (service)" }).click();
+    const extend = page.getByRole("dialog", { name: "Extend the waiver" });
+    await extend.getByLabel(/^New last exempt day/).fill(newDay);
+    await extend.getByRole("textbox", { name: "Note" }).fill("e2e: the migration window moved.");
+    await extend.getByRole("button", { name: "Extend", exact: true }).click();
+    await expect(page.getByText("Waiver extended", { exact: true })).toBeVisible();
+    await expect(extend).toBeHidden();
+
+    // One card keeps the whole story: the new last day, who extended it and when, and the extension's note apart from the approval's.
+    await expect(card).toContainText("Approved");
+    await expect(card).toContainText(`Last exempt day: ${newDay}`);
+    await expect(card).not.toContainText(`Last exempt day: ${firstDay}`);
+    await expect(card).toContainText(new RegExp(`Extended by ${approver.name} on `));
+    await expect(card).toContainText(`Extension note by ${approver.name}`);
+    await expect(card).toContainText("e2e: the migration window moved.");
+    await expect(card).toContainText("e2e: until the first window closes.");
+
+    // The extended set reaches Toadie: the row names the new day, and the asset was exempt all along.
+    await refreshUntil(tab, () => expect(assetRow(tab, "payments-api")).toContainText(`Exempt until ${newDay}`, { timeout: 2_000 }));
+    await expect(assetRow(tab, "payments-api")).not.toContainText(`Exempt until ${firstDay}`);
+
+    // The ADR's History tells it.
+    await expect(page.getByRole("region", { name: "History" }).getByText(`Waiver for payments-api (service) extended until ${newDay}`)).toBeVisible();
+    await signOut(page);
+
+    // The requester is told in the bell with the new day, and the notice opens the waivers.
+    await login(page, requester.email, requester.password);
+    await openNotice(page, `${adr.key}: your waiver was extended until ${newDay}`);
+    await expect(page).toHaveURL(new RegExp(`/adrs/${adr.id}#waivers$`));
+    await expect(page.getByRole("tab", { name: "Applies to", selected: true })).toBeVisible();
+    await expect(waiverCard(appliesToTab(page), "payments-api")).toContainText(`Last exempt day: ${newDay}`);
+  });
+
   test("the Approver gives one asset a manual review under an automated rule, and the panel explains stale for both kinds", async ({ page }) => {
     // The rule is delivered on a tick of up to 15 s, the amendment owes Toadie the rule again (another tick), and each wait is a bounded poll.
     test.setTimeout(240_000);

@@ -52,6 +52,25 @@
    - *Expected*: the notice "ADR-NNNN: your waiver was revoked" opens the ADR at `#waivers`, and the bell also holds "ADR-NNNN: your waiver
      request was rejected".
 
+## Scenario: the Approver extends a waiver in force and the asset stays exempt until the new day
+
+1. An ADR with a scope and an automated check is activated through the API; the Requester asks for a waiver for `payments-api` (through the API,
+   20 days ahead). The Approver signs in, opens **Applies to** and presses **Refresh** until the rule is delivered.
+   - *Expected*: one card for `payments-api (service)`, **Requested**.
+2. They **Approve** it until 5 days ahead with a note, and press **Refresh** until the fake Toadie holds the set.
+   - *Expected*: the toast "Waiver approved"; the `payments-api` row reads **Exempt until <that day>**; the card reads "Last exempt day: <that day>"
+     and no "Extended by" line.
+3. They press **Extend** on the card, choose "New last exempt day" 25 days ahead, write a note and press **Extend**.
+   - *Expected*: the toast "Waiver extended" and the dialog closes. The same card still reads **Approved** and now "Last exempt day: <the new
+     day>", "Extended by <the Approver> on <date>", "Extension note by <the Approver>" with the extension's note, and the approval's own note
+     is still shown (a separate box).
+4. They press **Refresh** until the fake Toadie holds the extended set.
+   - *Expected*: the `payments-api` row reads **Exempt until <the new day>** (no longer the first day). The ADR's **History** reads "Waiver
+     for payments-api (service) extended until <the new day>". They sign out.
+5. The Requester signs in and opens the bell.
+   - *Expected*: the notice "ADR-NNNN: your waiver was extended until <the new day>"; its click opens the ADR at `#waivers` on the **Applies to** tab,
+     where the card reads "Last exempt day: <the new day>".
+
 ## Scenario: the Approver gives one asset a manual review under an automated rule, and the panel explains stale for both kinds
 
 1. An ADR with a scope and an automated check (results fresh for 7 days) is activated through the API. The Approver (the only one who may amend

@@ -157,16 +157,22 @@ describe("AdrScopePreview", () => {
   });
 
   test("previews after the first edit (after the debounce) and keeps following, also back to the stored text", async () => {
+    // The 699/+5 pair pins the 700 ms boundary, a 1 ms margin. `shouldAdvanceTime` (the suite's default, for `waitFor`/userEvent) lets
+    // the real clock push the fake one on in 20 ms ticks, which on a loaded machine crosses that margin on its own and fires the debounce
+    // early. A fully manual clock makes the boundary exact; with it `waitFor` would never poll, so every wait below advances the clock.
+    vi.useRealTimers();
+    vi.useFakeTimers();
     const stub = stubFetch(() => jsonResponse(200, PREVIEW));
     const { rerender } = renderWithProviders(<AdrScopePreview query="FROM s" baseline="FROM s" />);
     rerender(<AdrScopePreview query="FROM s2" baseline="FROM s" />);
     await act(() => vi.advanceTimersByTimeAsync(699));
     expect(stub.requests).toHaveLength(0);
     await act(() => vi.advanceTimersByTimeAsync(5));
-    await waitFor(() => expect(stub.count("POST", "/api/v1/adrs/scope/preview")).toBe(1));
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(stub.count("POST", "/api/v1/adrs/scope/preview")).toBe(1);
     rerender(<AdrScopePreview query="FROM s" baseline="FROM s" />);
     await act(() => vi.advanceTimersByTimeAsync(800));
-    await waitFor(() => expect(stub.count("POST", "/api/v1/adrs/scope/preview")).toBe(2));
+    expect(stub.count("POST", "/api/v1/adrs/scope/preview")).toBe(2);
   });
 
   test("a failed preview has a Retry that asks again", async () => {

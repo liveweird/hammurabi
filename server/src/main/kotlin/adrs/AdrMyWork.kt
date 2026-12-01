@@ -43,6 +43,28 @@ data class AdrMyWorkActivitySection(val items: List<AdrMyWorkActivity>, val hasM
 @Serializable
 data class AdrMyWorkAdrSection(val items: List<AdrMyWorkAdr>, val hasMore: Boolean)
 
+/**
+ * One pending waiver request waiting for the caller's decision (1.8.0). Identity only: never the reason, never the verdicts (the card
+ * the row links to judges them). [adr] is the ADR as the rest of the API names it ([AdrRef]).
+ */
+@Serializable
+data class AdrMyWorkWaiverRequest(
+    val waiverId: UInt,
+    val adr: AdrRef,
+    val entity: AdrEntityRef,
+    val entityTitle: String?,
+    val requestedById: UInt,
+    /** The requester's display name as it is now (kept for a soft-deleted account); [requestedByDeleted] marks the account. */
+    val requestedByName: String,
+    val requestedByDeleted: Boolean,
+    val requestedAt: Long,
+    /** The day (UTC) the requester asked for; it may already have passed. */
+    val requestedUntil: String,
+)
+
+@Serializable
+data class AdrMyWorkWaiverSection(val items: List<AdrMyWorkWaiverRequest>, val hasMore: Boolean)
+
 @Serializable
 data class AdrMyWorkResponse(
     val generatedAt: Long,
@@ -50,4 +72,5 @@ data class AdrMyWorkResponse(
     val watching: AdrMyWorkAttentionSection,
     val activity: AdrMyWorkActivitySection,
     val adrs: AdrMyWorkAdrSection,
+    val waiverRequests: AdrMyWorkWaiverSection,
 )

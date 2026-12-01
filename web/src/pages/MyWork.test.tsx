@@ -56,6 +56,7 @@ const WORK: AdrMyWork = {
     hasMore: true,
     items: [adr(1, "APPROVER", "IN_REVIEW"), adr(3, "DRIVER", "SOLUTION_DRAFT"), adr(7, "CONTRIBUTOR", "SOLUTION_DRAFT"), adr(6, "INFORMED", "ACTIVE")],
   },
+  waiverRequests: { hasMore: false, items: [] },
 };
 
 function serve(work: AdrMyWork = WORK) {

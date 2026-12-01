@@ -231,8 +231,9 @@ class AdrMyWorkTest {
         forceEventTimes(id, at)
     }
 
-    private fun AdrMyWorkResponse.isEmpty() = listOf(actions.items, watching.items, activity.items, adrs.items).all { it.isEmpty() } &&
-        listOf(actions.hasMore, watching.hasMore, activity.hasMore, adrs.hasMore).none { it }
+    private fun AdrMyWorkResponse.isEmpty() =
+        listOf(actions.items, watching.items, activity.items, adrs.items, waiverRequests.items).all { it.isEmpty() } &&
+            listOf(actions.hasMore, watching.hasMore, activity.hasMore, adrs.hasMore, waiverRequests.hasMore).none { it }
 
     @Test
     fun `the caller comes from the token, so an ADMIN and a stranger see nothing of ADRs they are not on`() = testApplication {

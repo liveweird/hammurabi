@@ -96,9 +96,10 @@ private data class Workspace(
 )
 
 /**
- * The personal ADR workspace. Two capped statements run in one repeatable-read transaction: one classifies the caller's open ADRs into
- * actions, attention and the recent list; one reads curated seven-day history. Both start from `idx_adr_participants_user`; the bounded
- * per-ADR facts use the ADR-leading history and open-discussion indexes.
+ * The personal ADR workspace. Three capped statements run in one repeatable-read transaction: one classifies the caller's open ADRs
+ * into actions, attention and the recent list; one reads curated seven-day history; one lists the waiver requests waiting for the
+ * caller's decision (`AdrMyWorkWaivers.kt`, not run for a role other than Approver). The first two start from
+ * `idx_adr_participants_user`; the bounded per-ADR facts use the ADR-leading history and open-discussion indexes.
  */
 class AdrMyWorkService(
     private val database: R2dbcDatabase,
@@ -118,6 +119,7 @@ class AdrMyWorkService(
             watching = workspace.watching,
             activity = activity(callerUserId, role, now),
             adrs = workspace.adrs,
+            waiverRequests = waiverRequests(callerUserId, role),
         )
     }
 

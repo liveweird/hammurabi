@@ -714,7 +714,7 @@ export interface paths {
         /**
          * The caller's ADR work
          * @description Any authenticated user. A personal, purpose-built read over the ADRs where the caller currently holds a DACI role. Administrators
-         *     see only their own participant rows too. Each of the four sections returns at most 12 rows and carries `hasMore`; this bounded
+         *     see only their own participant rows too. Each of the five sections returns at most 12 rows and carries `hasMore`; this bounded
          *     shape exception is recorded in `list-endpoints.md`. `participantRole` narrows every section to one exact DACI role.
          *
          *     `actions` contains work assigned to the caller by their role: review and active validity for the Approver, returned or stalled
@@ -725,6 +725,12 @@ export interface paths {
          *     seven days of document, expiry, lifecycle, discussion and successor history; participant and tag fan-out is omitted. `adrs` is the
          *     caller's non-terminal ADRs, ordered by the same curated activity. `RETURNED` means somebody other than the Driver sent the ADR
          *     back from review to drafting; a Driver pulling their own ADR back is ordinary drafting and ages into `STALLED_DRAFT`.
+         *
+         *     `waiverRequests` (1.8.0) is the waiver queue: the pending (`REQUESTED`, not withdrawn) waiver requests on live `ACTIVE` ADRs where
+         *     the caller is the Approver (an `ADMIN` only where they hold that role), filed by somebody else (a request is never in its own
+         *     requester's queue), oldest first. A request whose requested day has passed, or whose asset already has a waiver in force, is still
+         *     listed (it can only be rejected). A row is identity only: never the reason, never the verdicts (the waiver's own read answers
+         *     those). A `participantRole` other than `APPROVER` leaves it empty.
          *
          *     Rides a per-USER rate bucket of 120 per minute (`429` beyond it).
          */
@@ -2382,6 +2388,35 @@ export interface components {
             /** @description More matching rows exist beyond the 12 shown. */
             hasMore: boolean;
         };
+        AdrMyWorkWaiverRequest: {
+            /** Format: int32 */
+            waiverId: number;
+            adr: components["schemas"]["AdrRef"];
+            entity: components["schemas"]["AdrEntityRef"];
+            /** @description The label the requester gave the asset; never trusted. */
+            entityTitle: string | null;
+            /** Format: int32 */
+            requestedById: number;
+            /** @description The requester's display name as it is now (kept for a soft-deleted account). */
+            requestedByName: string;
+            /** @description The requester's account is soft-deleted. */
+            requestedByDeleted: boolean;
+            /**
+             * Format: int64
+             * @description When the request was filed, in epoch millis.
+             */
+            requestedAt: number;
+            /**
+             * Format: date
+             * @description The last day the requester asked for; it may already have passed.
+             */
+            requestedUntil: string;
+        };
+        AdrMyWorkWaiverSection: {
+            items: components["schemas"]["AdrMyWorkWaiverRequest"][];
+            /** @description More matching rows exist beyond the 12 shown. */
+            hasMore: boolean;
+        };
         AdrMyWork: {
             /**
              * Format: int64
@@ -2392,6 +2427,7 @@ export interface components {
             watching: components["schemas"]["AdrMyWorkAttentionSection"];
             activity: components["schemas"]["AdrMyWorkActivitySection"];
             adrs: components["schemas"]["AdrMyWorkAdrSection"];
+            waiverRequests: components["schemas"]["AdrMyWorkWaiverSection"];
         };
         /**
          * @description The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names, `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and `PARTICIPANT_REMOVED` {userId, name, role}; `PARTICIPANT_CHANGED` {userId, name, from, to}; `EXPIRED` {expiresOn}, a system event; `SUPERSEDED` {successorId, key, name}, on the predecessor, when its successor became `ACTIVE` (the actor is the user who activated it); `SUCCESSOR_ACTIVATED` {predecessorId, key, name}, on the successor, in the same transaction; `TAGS_CHANGED` {added, removed}, comma-joined tag names, each key only when non-empty; `SUCCESSOR_LINKED` / `SUCCESSOR_UNLINKED` {predecessorId, key, name}, on the successor (a `SUCCESSOR_UNLINKED` is also written on the predecessor when its owner detaches the pending successor, then {successorId, key, name}); `SUCCESSOR_ACCEPTED` {predecessorId, key, name} on the successor and {successorId, key, name} on the predecessor when the predecessor's Approver (or an administrator) accepted the pending successor; `PREDECESSOR_ENDED` {predecessorId, key, name, status}, on the pending successor, when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one; the actor is who ended it, none for the expiry sweep); `ENFORCEMENT_CHANGED` {changed: comma-joined field names of `scopeQuery`, `mode`, `checkId`, `freshnessDays`, `cadenceDays`, `instructions`, `complyBy`, `overrides`; `<field>.from`/`<field>.to` for the short ones - mode, checkId, freshnessDays, cadenceDays, complyBy and the overrides' count - the scope text and the instructions by name only} when the "Applies to" document changed; `SCOPE_AMENDED` {reason} beside it while the ADR is `ACTIVE`. The discussion events (`COMMENTED`, `QUESTION_ASKED`, `QUESTION_ANSWERED`, `QUESTION_REOPENED`, `ISSUE_RAISED`, `ESCALATED`, `ISSUE_RESOLVED`, `ISSUE_REOPENED`) carry {entryId, kind} - never the text; an edit or a delete of an entry is not an event. The waiver events (1.7.0) carry {waiverId, blueprint, identifier} - never the reason, the title or a note: `WAIVER_REQUESTED` (the actor is the requester); `WAIVER_APPROVED` (adds `requesterId` and the granted last day `until`), `WAIVER_REJECTED` and `WAIVER_REVOKED` (add `requesterId`), the actor being whoever decided; `WAIVER_EXPIRED` (adds `requesterId` and the `until` that passed), a system event.

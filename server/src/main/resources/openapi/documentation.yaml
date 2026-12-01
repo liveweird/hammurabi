@@ -1092,7 +1092,7 @@ paths:
       summary: The caller's ADR work
       description: |
         Any authenticated user. A personal, purpose-built read over the ADRs where the caller currently holds a DACI role. Administrators
-        see only their own participant rows too. Each of the four sections returns at most 12 rows and carries `hasMore`; this bounded
+        see only their own participant rows too. Each of the five sections returns at most 12 rows and carries `hasMore`; this bounded
         shape exception is recorded in `list-endpoints.md`. `participantRole` narrows every section to one exact DACI role.
 
         `actions` contains work assigned to the caller by their role: review and active validity for the Approver, returned or stalled
@@ -1103,6 +1103,12 @@ paths:
         seven days of document, expiry, lifecycle, discussion and successor history; participant and tag fan-out is omitted. `adrs` is the
         caller's non-terminal ADRs, ordered by the same curated activity. `RETURNED` means somebody other than the Driver sent the ADR
         back from review to drafting; a Driver pulling their own ADR back is ordinary drafting and ages into `STALLED_DRAFT`.
+
+        `waiverRequests` (1.8.0) is the waiver queue: the pending (`REQUESTED`, not withdrawn) waiver requests on live `ACTIVE` ADRs where
+        the caller is the Approver (an `ADMIN` only where they hold that role), filed by somebody else (a request is never in its own
+        requester's queue), oldest first. A request whose requested day has passed, or whose asset already has a waiver in force, is still
+        listed (it can only be rejected). A row is identity only: never the reason, never the verdicts (the waiver's own read answers
+        those). A `participantRole` other than `APPROVER` leaves it empty.
 
         Rides a per-USER rate bucket of 120 per minute (`429` beyond it).
       parameters:
@@ -3552,15 +3558,47 @@ components:
           maxItems: 12
           items: { $ref: '#/components/schemas/AdrMyWorkAdr' }
         hasMore: { type: boolean, description: More matching rows exist beyond the 12 shown. }
+    AdrMyWorkWaiverRequest:
+      type: object
+      required:
+        - waiverId
+        - adr
+        - entity
+        - entityTitle
+        - requestedById
+        - requestedByName
+        - requestedByDeleted
+        - requestedAt
+        - requestedUntil
+      properties:
+        waiverId: { type: integer, format: int32, minimum: 0 }
+        adr: { $ref: '#/components/schemas/AdrRef' }
+        entity: { $ref: '#/components/schemas/AdrEntityRef' }
+        entityTitle: { type: string, nullable: true, description: The label the requester gave the asset; never trusted. }
+        requestedById: { type: integer, format: int32, minimum: 0 }
+        requestedByName: { type: string, description: The requester's display name as it is now (kept for a soft-deleted account). }
+        requestedByDeleted: { type: boolean, description: The requester's account is soft-deleted. }
+        requestedAt: { type: integer, format: int64, description: "When the request was filed, in epoch millis." }
+        requestedUntil: { type: string, format: date, description: The last day the requester asked for; it may already have passed. }
+    AdrMyWorkWaiverSection:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/AdrMyWorkWaiverRequest' }
+        hasMore: { type: boolean, description: More matching rows exist beyond the 12 shown. }
     AdrMyWork:
       type: object
-      required: [generatedAt, actions, watching, activity, adrs]
+      required: [generatedAt, actions, watching, activity, adrs, waiverRequests]
       properties:
         generatedAt: { type: integer, format: int64, description: "When the snapshot was generated, in epoch millis." }
         actions: { $ref: '#/components/schemas/AdrMyWorkAttentionSection' }
         watching: { $ref: '#/components/schemas/AdrMyWorkAttentionSection' }
         activity: { $ref: '#/components/schemas/AdrMyWorkActivitySection' }
         adrs: { $ref: '#/components/schemas/AdrMyWorkAdrSection' }
+        waiverRequests: { $ref: '#/components/schemas/AdrMyWorkWaiverSection' }
     AdrEventType:
       type: string
       enum:

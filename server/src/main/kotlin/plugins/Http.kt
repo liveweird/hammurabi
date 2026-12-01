@@ -105,10 +105,14 @@ private val WAIVER_REQUEST_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers$")
 /** A waiver decision: `PUT .../waivers/{waiverId}/state`, `{state, until?, note?}` with a note of at most 2,000 (about 12 KB escaped). */
 private val WAIVER_STATE_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers/[0-9]+/state$")
 
+/** A waiver extension (1.8.0): `PUT .../waivers/{waiverId}/until`, `{until, note?}` with a note of at most 2,000 (about 12 KB escaped). */
+private val WAIVER_UNTIL_PATH = Regex("^/api/v1/adrs/[0-9]+/waivers/[0-9]+/until$")
+
 /** The waiver writes' ceilings (a separate function keeps [requestBodyLimit] flat); null = not a waiver write. */
 private fun waiverBodyLimit(method: HttpMethod, path: String): Long? = when {
     method == HttpMethod.Post && WAIVER_REQUEST_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
     method == HttpMethod.Put && WAIVER_STATE_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
+    method == HttpMethod.Put && WAIVER_UNTIL_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
     else -> null
 }
 
@@ -126,10 +130,9 @@ internal fun routedPath(rawPath: String): String = try {
 
 /**
  * The body ceiling of this call: [MAX_SMALL_REQUEST_BODY_BYTES] for the anonymous auth POSTs, the ADR transition and participants
- * writes, a discussion state PUT and a waiver request, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or enforcement PUT,
- * [MAX_DISCUSSION_REQUEST_BODY_BYTES]
- * for a discussion entry post or edit, else [MAX_REQUEST_BODY_BYTES]. Matched against the
- * [routedPath], so an encoded spelling of the same route gets the same ceiling.
+ * writes, a discussion state PUT and a waiver request, decision or extension, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or
+ * enforcement PUT, [MAX_DISCUSSION_REQUEST_BODY_BYTES] for a discussion entry post or edit, else [MAX_REQUEST_BODY_BYTES]. Matched
+ * against the [routedPath], so an encoded spelling of the same route gets the same ceiling.
  */
 internal fun requestBodyLimit(call: ApplicationCall): Long {
     val method = call.request.httpMethod

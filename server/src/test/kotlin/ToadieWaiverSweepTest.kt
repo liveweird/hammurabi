@@ -79,6 +79,43 @@ class ToadieWaiverSweepTest {
         }
 
     @Test
+    fun `an extension is an ordinary replace of the set - same waiverId, the new day, a higher revision, the same approver`() =
+        testApplication {
+            FakeToadie().use { fake ->
+                useToadie(fake)
+                clearOutbox()
+                val cast = adrCast()
+                val rig = sweepRig()
+                val adr = cast.deliveredRule(rig)
+                val waiver = cast.approvedWaiver(adr.id, "legacy-billing")
+                assertEquals(1, rig.sweep.tick().delivered)
+                val first = fake.waiverPushes().single().second
+                assertEquals(1L, first.revision())
+                assertEquals("Apr", first.waivers().single().text("approvedBy"))
+                assertNull(waiversOutbox(adr.id), "settled")
+                fake.requests.clear()
+
+                // The ADMIN extends it: the pushed approver stays the one who granted the waiver.
+                val until = waiverDay(60)
+                cast.admin.client.extendWaiver(adr.id, waiver.id, until, note = "extension note zq7").waiverOk()
+                assertEquals(2L, rawWaiverRevision(adr.id))
+                assertNotNull(waiversOutbox(adr.id), "the set is owed again")
+                assertEquals(1, rig.sweep.tick().delivered)
+                val (key, body) = fake.waiverPushes().single()
+                assertEquals(adr.key, key)
+                assertEquals(2L, body.revision(), "a higher revision of the whole set")
+                val sent = body.waivers().single()
+                assertEquals(waiver.id.toLong(), sent.getValue("waiverId").toString().toLong(), "the same waiver")
+                assertEquals(until, sent.text("until"), "the new day")
+                assertEquals("Apr", sent.text("approvedBy"), "the approver, not the extender")
+                assertEquals("Replaced by billing-v2 in Q2", sent.text("reason"))
+                assertEquals("https://localhost:8090/adrs/${adr.id}/waivers/${waiver.id}", sent.text("url"))
+                assertFalse("zq7" in body.toString(), "the extension's note never leaves the deployment")
+                assertNull(waiversOutbox(adr.id), "settled")
+            }
+        }
+
+    @Test
     fun `at the same due time the rule goes before its waiver set, in one tick`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)

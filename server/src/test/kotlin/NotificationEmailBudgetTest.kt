@@ -518,7 +518,7 @@ class NotificationEmailBudgetTest {
     }
 
     @Test
-    fun `a waiver request, a decision and the expiry pass reserve the budget row before the ADR row - none waits for it holding the ADR`() =
+    fun `a waiver request, decision, extension and expiry pass reserve the budget row before the ADR row - none waits for it`() =
         testApplication {
             FakeToadie().use { fake ->
                 useToadie(fake)
@@ -540,15 +540,22 @@ class NotificationEmailBudgetTest {
                     }
                     assertEquals(1, cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).size)
 
+                    // The extension: the extender's row.
+                    val extendedTo = last.plusDays(2)
+                    whileBudgetRowHeld(cast.approver.id, adr.id) {
+                        cast.approver.client.extendWaiver(adr.id, asked.id, extendedTo.toString()).waiverOk()
+                    }
+                    assertEquals(2, cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id).size)
+
                     // The expiry pass has no actor: the CURRENT Approver's row.
-                    val clock = Clock.fixed(last.plusDays(1).atTime(13, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+                    val clock = Clock.fixed(extendedTo.plusDays(1).atTime(13, 30).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
                     val expiry = AdrWaiverExpiry(sharedDatabaseForTests(), application.attributes[AdrEventServiceKey], clock)
                     whileBudgetRowHeld(cast.approver.id, adr.id) { expiry.sweep() }
                     assertEquals(WaiverState.EXPIRED.name, rawWaiverState(asked.id))
                     val outcomes = cast.stranger.client.noticesOf(NotificationType.WAIVER_DECIDED, adr.id)
-                    assertEquals(2, outcomes.size, "the expiry told them too")
+                    assertEquals(3, outcomes.size, "the expiry told them too")
 
-                    // Across all three paths no notice was charged without its reservation (the budget would WARN).
+                    // Across all four paths no notice was charged without its reservation (the budget would WARN).
                     assertEquals(emptyList(), capture.events.map { it.formattedMessage }, "no waiver path charged the budget late")
                 } finally {
                     capture.detach()
@@ -557,7 +564,7 @@ class NotificationEmailBudgetTest {
         }
 
     @Test
-    fun `waiver notices are charged to the actor - the request to the requester, the decision to the decider`() = testApplication {
+    fun `waiver notices are charged to the actor - the request, the decision and the extension to their actors`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)
             val cast = adrCast()
@@ -570,6 +577,11 @@ class NotificationEmailBudgetTest {
             val decider = admittedToday(cast.approver.id)
             cast.approver.client.rejectWaiver(adr.id, asked.id).waiverOk()
             assertEquals(decider + 1, admittedToday(cast.approver.id), "the decision's one notice is the decider's spend")
+            val live = cast.stranger.client.requestWaiverOk(adr.id, waiverRequest("spends-again"))
+            cast.approver.client.approveWaiver(adr.id, live.id, waiverDay(5)).waiverOk()
+            val extender = admittedToday(cast.approver.id)
+            cast.approver.client.extendWaiver(adr.id, live.id, waiverDay(9)).waiverOk()
+            assertEquals(extender + 1, admittedToday(cast.approver.id), "the extension's one notice is the extender's spend")
         }
     }
 

@@ -199,6 +199,8 @@ class PayloadValidationTest {
                     "POST" to "/api/v1/adrs/$id/waivers",
                     "PUT" to "/api/v1/adrs/$id/waivers/7/state",
                     "PUT" to "/api/v1/adrs/5/waivers/$id/state",
+                    "PUT" to "/api/v1/adrs/$id/waivers/7/until",
+                    "PUT" to "/api/v1/adrs/5/waivers/$id/until",
                     "PUT" to "/api/v1/adrs/$id",
                     "PUT" to "/api/v1/adrs/$id/enforcement",
                     "PUT" to "/api/v1/adrs/5/discussion/$id",
@@ -223,7 +225,9 @@ class PayloadValidationTest {
     @Test
     fun `hasMalformedIdSegment judges the id positions of every id-carrying collection, on the routed path`() {
         for (path in listOf(
-            "/api/v1/users/5", "/api/v1/teams/5", "/api/v1/tag-categories/5", "/api/v1/adrs/5/waivers/9/state", "/api/v1/lenses/5",
+            "/api/v1/users/5", "/api/v1/teams/5", "/api/v1/tag-categories/5", "/api/v1/adrs/5/waivers/9/state",
+            "/api/v1/adrs/5/waivers/9/until",
+            "/api/v1/lenses/5",
             "/api/v1/notifications/5/seen", "/api/v1/users/5/notification-preferences", "/api/v1/adrs/export", "/api/v1/adrs/scope/preview",
             "/api/v1/users/directory", "/api/v1/notifications/seen-all", "/api/v1/adrs/05/discussion/0012", "/api/v1/adrs//5/",
             "/api/v1/login",

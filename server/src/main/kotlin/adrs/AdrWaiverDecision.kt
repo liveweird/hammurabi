@@ -7,7 +7,8 @@ import java.time.LocalDate
 
 /**
  * The decision on a waiver (1.7.0, `.claude/docs/adr-model.md` "Waivers"): the Approver or an ADMIN approves a request up to a day,
- * rejects it, or revokes an approval. The pure rules (the body, the move map, the day bounds, the events); the verdicts on WHO are in
+ * rejects it, or revokes an approval; since 1.8.0 they also extend an approval in force to a later day. The pure rules (the bodies, the
+ * move map, the day bounds, the events); the verdicts on WHO are in
  * `AdrWaiverAccess.kt`, the transaction in `AdrWaiverService.kt`.
  */
 
@@ -43,11 +44,34 @@ fun normalizedWaiverDecision(raw: WaiverStateRequest): WaiverStateRequest {
     } else if (until != null) {
         throw BadRequestException("until is given only when approving a waiver")
     }
-    val note = raw.note?.let { sanitizeMultiLine(it, "note") }?.takeIf { it.isNotEmpty() }
+    return WaiverStateRequest(raw.state, until, normalizedWaiverNote(raw.note))
+}
+
+/** A decision's or an extension's note: multi-line text of at most [MAX_WAIVER_NOTE_LENGTH] (`400`), sanitised; blank = none (null). */
+private fun normalizedWaiverNote(raw: String?): String? {
+    val note = raw?.let { sanitizeMultiLine(it, "note") }?.takeIf { it.isNotEmpty() }
     if (note != null && note.length > MAX_WAIVER_NOTE_LENGTH) {
         throw BadRequestException("note must be at most $MAX_WAIVER_NOTE_LENGTH characters")
     }
-    return WaiverStateRequest(raw.state, until, note)
+    return note
+}
+
+/**
+ * The extension of a waiver in force (1.8.0): the new LAST exempt day [until] (UTC) and an optional [note] of this extension (blank or
+ * omitted = none). It is stored as the waiver's extension note and never touches the approval's decision note.
+ */
+@Serializable
+data class WaiverExtendRequest(val until: String, val note: String? = null)
+
+/**
+ * The extension body as it is stored: [WaiverExtendRequest.until] a real calendar day (its bounds against the current day and the ADR's
+ * expiry date are judged under the lock: [requireExtensionDay]), the note sanitised. Idempotent, so the route and the service both run it
+ * (`400`).
+ */
+fun normalizedWaiverExtension(raw: WaiverExtendRequest): WaiverExtendRequest {
+    val until = raw.until.trim()
+    parseWaiverDay(until, "until")
+    return WaiverExtendRequest(until, normalizedWaiverNote(raw.note))
 }
 
 /**
@@ -83,6 +107,33 @@ fun requireApprovalDay(until: String, requestedUntil: String, adrExpiresOn: Stri
     }
 }
 
+/**
+ * Whether a waiver is in force on [today] on its own terms: `APPROVED` and its `until` not before [today] (ISO days sort as text). The ADR
+ * being `ACTIVE` is the window's business ([waiverWindowOpen]); the verdict `inForce` adds it. A lapsed approval the sweep has not yet
+ * marked `EXPIRED` is NOT in force.
+ */
+fun waiverHoldsOn(state: WaiverState, until: String?, today: LocalDate): Boolean =
+    state == WaiverState.APPROVED && until != null && until >= today.toString()
+
+/** Whether some later day is left to grant: the day is before [LAST_WAIVER_DAY] and the ADR has no expiry date or it is after it. */
+fun waiverExtendable(currentUntil: String, adrExpiresOn: String?): Boolean =
+    currentUntil < LAST_WAIVER_DAY && (adrExpiresOn == null || adrExpiresOn > currentUntil)
+
+/** The last day a four-digit year spells (ISO days sort as text): no day can follow it, so a waiver ending on it cannot be extended. */
+const val LAST_WAIVER_DAY = "9999-12-31"
+
+/**
+ * The extension's day bounds, judged under the lock AFTER the state and the window: `400` unless [until] is strictly after the waiver's
+ * current last day and, when the ADR has an expiry date, not after it. The requested day is NOT a bound (the Approver may grant more than
+ * was asked for); no other cap.
+ */
+fun requireExtensionDay(until: String, currentUntil: String, adrExpiresOn: String?) {
+    if (until <= currentUntil) throw BadRequestException("until must be after the waiver's current last day ($currentUntil)")
+    if (adrExpiresOn != null && until > adrExpiresOn) {
+        throw BadRequestException("until must not be after the ADR's expiry date ($adrExpiresOn)")
+    }
+}
+
 private fun decidedParams(waiverId: UInt, entity: AdrEntityRef, requesterId: UInt) =
     mapOf("waiverId" to waiverId.toString(), "blueprint" to entity.blueprint, "identifier" to entity.identifier) +
         ("requesterId" to requesterId.toString())
@@ -105,3 +156,14 @@ fun adrWaiverDecidedEvent(to: WaiverState, waiverId: UInt, entity: AdrEntityRef,
 /** The sweep's event (no actor): the same params and the `until` that passed. */
 fun adrWaiverExpiredEvent(waiverId: UInt, entity: AdrEntityRef, requesterId: UInt, until: String) =
     AdrEventDescriptor(AdrEventType.WAIVER_EXPIRED, decidedParams(waiverId, entity, requesterId) + ("until" to until))
+
+/**
+ * An extension's event (1.8.0): `{waiverId, blueprint, identifier, requesterId, from, until, noted}` (never the reason, the title or the
+ * note's text), `from` the last day the waiver had, `until` the new one and `noted` whether the extension gave a note ("true"/"false").
+ * The actor is whoever extended it.
+ */
+fun adrWaiverExtendedEvent(waiverId: UInt, entity: AdrEntityRef, requesterId: UInt, from: String, until: String, noted: Boolean) =
+    AdrEventDescriptor(
+        AdrEventType.WAIVER_EXTENDED,
+        decidedParams(waiverId, entity, requesterId) + ("from" to from) + ("until" to until) + ("noted" to noted.toString()),
+    )

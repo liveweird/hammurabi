@@ -228,6 +228,7 @@
       "WAIVER_APPROVED": "Waiver for {{entity}} approved until {{until}}",
       "WAIVER_REJECTED": "Waiver request for {{entity}} rejected",
       "WAIVER_REVOKED": "Waiver for {{entity}} revoked",
+      "WAIVER_EXTENDED": "Waiver for {{entity}} extended until {{until}}",
       "WAIVER_EXPIRED": "Waiver for {{entity}} expired after {{until}}"
     },
     "line": {

@@ -22,12 +22,12 @@ import java.time.LocalDate
 fun waiverWindowOpen(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean, expiresOn: String?, today: LocalDate): Boolean =
     integrationEnabled && hasScope && status == AdrStatus.ACTIVE && (expiresOn == null || expiresOn >= today.toString())
 
-/** The typed `waiver-closed` 409 for a request or an approval the ADR does not take (judged under the ADR row lock). */
+/** The typed `waiver-closed` 409 for a request, an approval or an extension the ADR does not take (judged under the ADR row lock). */
 fun requireWaiverWindow(status: AdrStatus, hasScope: Boolean, integrationEnabled: Boolean, expiresOn: String?, today: LocalDate) {
     if (!waiverWindowOpen(status, hasScope, integrationEnabled, expiresOn, today)) {
         throw ConflictException(
-            "A waiver can be requested or approved only while the ADR is ${AdrStatus.ACTIVE}, has a scope, its expiry date has not " +
-                "passed, and the conformance integration is on",
+            "A waiver can be requested, approved or extended only while the ADR is ${AdrStatus.ACTIVE}, has a scope, its expiry date " +
+                "has not passed, and the conformance integration is on",
             ProblemTypes.WAIVER_CLOSED,
         )
     }
@@ -59,4 +59,14 @@ fun mayApproveWaiverOf(standing: AdrStanding, requesterId: UInt): Boolean = stan
 
 fun requireMayApproveWaiverOf(standing: AdrStanding, requesterId: UInt) {
     if (!mayApproveWaiverOf(standing, requesterId)) throw ForbiddenException("Only an administrator may approve their own waiver request")
+}
+
+/**
+ * Extending a waiver in force (1.8.0) is the Approver's or an ADMIN's, with the same "no self" rule as an approval: a non-ADMIN may not
+ * extend a waiver they requested themselves (an ADMIN may). Judged under the lock, after the guard.
+ */
+fun mayExtendWaiverOf(standing: AdrStanding, requesterId: UInt): Boolean = mayApproveWaiverOf(standing, requesterId)
+
+fun requireMayExtendWaiverOf(standing: AdrStanding, requesterId: UInt) {
+    if (!mayExtendWaiverOf(standing, requesterId)) throw ForbiddenException("Only an administrator may extend their own waiver")
 }

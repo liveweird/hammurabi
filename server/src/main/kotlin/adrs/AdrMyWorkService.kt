@@ -35,12 +35,13 @@ internal val MY_WORK_ACTIVITY_EVENT_TYPES: Set<AdrEventType> = setOf(
     AdrEventType.COMMENTED, AdrEventType.QUESTION_ASKED, AdrEventType.QUESTION_ANSWERED, AdrEventType.QUESTION_REOPENED,
     AdrEventType.ISSUE_RAISED, AdrEventType.ESCALATED, AdrEventType.ISSUE_RESOLVED, AdrEventType.ISSUE_REOPENED,
     AdrEventType.WAIVER_REQUESTED, AdrEventType.WAIVER_APPROVED, AdrEventType.WAIVER_REJECTED, AdrEventType.WAIVER_REVOKED,
+    AdrEventType.WAIVER_EXTENDED,
 )
 
 /**
  * Deliberately NOT personal activity: roster, tag and enforcement housekeeping, which stays in the full History (`adr-model.md` "My
- * work"). The amendment of a decision in force (`SCOPE_AMENDED`, the Approver's) is activity, and so are a waiver's request and its
- * decision; the expiry of a waiver is the system's, and nobody's activity.
+ * work"). The amendment of a decision in force (`SCOPE_AMENDED`, the Approver's) is activity, and so are a waiver's request, its
+ * decision and its extension; the expiry of a waiver is the system's, and nobody's activity.
  */
 internal val MY_WORK_EXCLUDED_EVENT_TYPES: Set<AdrEventType> = setOf(
     AdrEventType.PARTICIPANT_ADDED, AdrEventType.PARTICIPANT_REMOVED, AdrEventType.PARTICIPANT_CHANGED, AdrEventType.TAGS_CHANGED,

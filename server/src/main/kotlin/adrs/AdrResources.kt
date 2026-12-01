@@ -104,6 +104,11 @@ class AdrsRoute {
                 @Serializable
                 @Resource("state")
                 class State(val parent: Waiver)
+
+                /** `PUT .../waivers/{waiverId}/until` (1.8.0): the Approver's extension of a waiver in force to a later last day. */
+                @Serializable
+                @Resource("until")
+                class Until(val parent: Waiver)
             }
         }
     }

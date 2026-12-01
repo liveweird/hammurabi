@@ -89,7 +89,7 @@ internal fun noticeFor(adrId: UInt, event: AdrEventDescriptor): NoticePlan? {
         }
         // 1.7.0 waivers: a request tells the ADR's leads, every outcome the REQUESTER (`waiverNotice`).
         AdrEventType.WAIVER_REQUESTED, AdrEventType.WAIVER_APPROVED, AdrEventType.WAIVER_REJECTED, AdrEventType.WAIVER_REVOKED,
-        AdrEventType.WAIVER_EXPIRED -> waiverNotice(adrId, event.type, params)
+        AdrEventType.WAIVER_EXPIRED, AdrEventType.WAIVER_EXTENDED -> waiverNotice(adrId, event.type, params)
         else -> null
     }
 }
@@ -99,25 +99,29 @@ private val ISO_DAY = Regex("""\d{4}-\d{2}-\d{2}""")
 
 /**
  * A waiver event's notice. A request tells the ADR's leads (the requester, a lead or not, is the actor and is taken out by the caller; no
- * `detail`). An outcome tells the REQUESTER, named in the event (`requesterId`), never the one who decided: `detail` is the new state, then
- * `,` and the event's `until` for the two outcomes that carry a day. A day that is not an ISO day is left out (never an exception inside
- * someone else's write); an outcome with no requester is no notice.
+ * `detail`). An outcome tells the REQUESTER, named in the event (`requesterId`), never the one who decided or extended: `detail` is the
+ * new state (or `EXTENDED`, 1.8.0), then `,` and the event's `until` for the three outcomes that carry a day. A day that is not an ISO day
+ * is left out (never an exception inside someone else's write); an outcome with no requester is no notice.
  */
 private fun waiverNotice(adrId: UInt, type: AdrEventType, params: Map<String, String>): NoticePlan? {
-    val state = when (type) {
-        AdrEventType.WAIVER_APPROVED -> WaiverState.APPROVED
-        AdrEventType.WAIVER_REJECTED -> WaiverState.REJECTED
-        AdrEventType.WAIVER_REVOKED -> WaiverState.REVOKED
-        AdrEventType.WAIVER_EXPIRED -> WaiverState.EXPIRED
+    val outcome = when (type) {
+        AdrEventType.WAIVER_APPROVED -> WaiverState.APPROVED.name
+        AdrEventType.WAIVER_REJECTED -> WaiverState.REJECTED.name
+        AdrEventType.WAIVER_REVOKED -> WaiverState.REVOKED.name
+        AdrEventType.WAIVER_EXPIRED -> WaiverState.EXPIRED.name
+        AdrEventType.WAIVER_EXTENDED -> EXTENDED_DETAIL
         AdrEventType.WAIVER_REQUESTED -> return NoticePlan(NotificationType.WAIVER_REQUESTED, adrId, Audience.Roles(adrId, LEADS))
         else -> error("not a waiver event: $type")
     }
     val requesterId = params["requesterId"]?.toUIntOrNull() ?: return null
-    val carriesDay = state == WaiverState.APPROVED || state == WaiverState.EXPIRED
+    val carriesDay = outcome == WaiverState.APPROVED.name || outcome == WaiverState.EXPIRED.name || outcome == EXTENDED_DETAIL
     val day = if (carriesDay) params["until"]?.takeIf { ISO_DAY.matches(it) } else null
-    val detail = if (day == null) state.name else "${state.name},$day"
+    val detail = if (day == null) outcome else "$outcome,$day"
     return NoticePlan(NotificationType.WAIVER_DECIDED, adrId, Audience.Person(requesterId), detail = detail)
 }
+
+/** The word of an extension in a `WAIVER_DECIDED` notice's `detail` (1.8.0; it is no [WaiverState]: the waiver stays `APPROVED`). */
+internal const val EXTENDED_DETAIL = "EXTENDED"
 
 /** A notice about the SUCCESSOR [adrId] for its Driver and Approver, naming the other ADR of the link; none without that ADR. */
 private fun leadsNotice(type: NotificationType, adrId: UInt, otherAdrId: UInt?, detail: String? = null): NoticePlan? =

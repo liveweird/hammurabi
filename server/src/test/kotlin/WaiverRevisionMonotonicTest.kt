@@ -74,7 +74,28 @@ class WaiverRevisionMonotonicTest {
     }
 
     @Test
-    fun `an approval, a revocation, the expiry pass and every ending of the ADR push strictly growing revisions`() = testApplication {
+    fun `an extension bumps and owes the set, a no-op or a refused one changes nothing`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            val cast = adrCast()
+            val adr = cast.activeScoped()
+            val waiver = cast.approved(adr.id, "extended")
+            assertEquals(1, rawWaiverRevision(adr.id))
+            assertEquals(HttpStatusCode.BadRequest, cast.approver.client.extendWaiver(adr.id, waiver, waiverDay(2)).status)
+            assertEquals(HttpStatusCode.Forbidden, cast.driver.client.extendWaiver(adr.id, waiver, waiverDay(9)).status)
+            cast.approver.client.extendWaiver(adr.id, waiver, waiverDay(3)).waiverOk() // the same day: a no-op
+            assertEquals(1, rawWaiverRevision(adr.id), "refused and no-op writes change nothing")
+            assertEquals(1L, waiversOutbox(adr.id)?.generation)
+
+            cast.approver.client.extendWaiver(adr.id, waiver, waiverDay(9)).waiverOk()
+            assertEquals(2, rawWaiverRevision(adr.id))
+            assertEquals(2L, waiversOutbox(adr.id)?.generation, "the same row, owed again")
+            assertNull(rawOutbox(adr.id), "the rule's own row is another kind and is untouched")
+        }
+    }
+
+    @Test
+    fun `an approval, an extension, a revocation, the expiry pass and every ending push strictly growing revisions`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)
             val cast = adrCast()
@@ -87,6 +108,8 @@ class WaiverRevisionMonotonicTest {
             cast.approver.client.revokeWaiver(adr.id, one).waiverOk()
             note()
             val two = cast.approved(adr.id, "two")
+            note()
+            cast.approver.client.extendWaiver(adr.id, two, waiverDay(6)).waiverOk()
             note()
             forceWaiverState(two, WaiverState.APPROVED, until = today().minusDays(1).toString(), decidedBy = cast.approver.id)
             AdrWaiverExpiry(sharedDatabaseForTests(), application.attributes[AdrEventServiceKey], Clock.systemUTC()).sweep()

@@ -94,6 +94,10 @@ class NotificationEmailTest {
                 "EXPIRED,2027-06-30", "ADR-0042: your waiver expired (its last day was 2027-06-30)",
                 "ADR-0042: Twoje zwolnienie wygasło (ostatni dzień: 2027-06-30)",
             ),
+            Triple(
+                "EXTENDED,2027-09-30", "ADR-0042: your waiver was extended until 2027-09-30",
+                "ADR-0042: przedłużono Twoje zwolnienie do 2027-09-30",
+            ),
         )
         for ((detail, en, pl) in cases) {
             val outcome = entry(NotificationType.WAIVER_DECIDED, detail, actor = "Ala")
@@ -108,7 +112,7 @@ class NotificationEmailTest {
     fun `a waiver outcome whose detail is not a state with its day reads without either instead of failing`() {
         val damaged = listOf(
             null, "", "APPROVED", "APPROVED,", "APPROVED,soon", "APPROVED,2027-6-30", "APPROVED,2027-06-30,x", "EXPIRED",
-            "EXPIRED,2027-06-30 ",
+            "EXPIRED,2027-06-30 ", "EXTENDED", "EXTENDED,", "EXTENDED,soon", "EXTENDED,2027-09-30,x", "extended,2027-09-30",
             "REJECTED,2027-06-30", "REVOKED,", "PARKED", "approved,2027-06-30", "APPROVED,２０２７-06-30", ",", "9,6",
         )
         for (detail in damaged) {

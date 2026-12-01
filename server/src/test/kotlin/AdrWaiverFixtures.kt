@@ -3,6 +3,7 @@ package ch.nokillswit
 import ch.nokillswit.adrs.AdrEntityRef
 import ch.nokillswit.adrs.AdrResponse
 import ch.nokillswit.adrs.WaiverCreateRequest
+import ch.nokillswit.adrs.WaiverExtendRequest
 import ch.nokillswit.adrs.WaiverPageResponse
 import ch.nokillswit.adrs.WaiverResponse
 import ch.nokillswit.adrs.WaiverState
@@ -69,6 +70,10 @@ suspend fun HttpClient.rejectWaiver(adrId: UInt, waiverId: UInt, note: String? =
 
 suspend fun HttpClient.revokeWaiver(adrId: UInt, waiverId: UInt, note: String? = null): HttpResponse =
     decideWaiver(adrId, waiverId, WaiverStateRequest(WaiverState.REVOKED, null, note))
+
+/** PUTs an extension (any status code): the new last day and an optional note. */
+suspend fun HttpClient.extendWaiver(adrId: UInt, waiverId: UInt, until: String, note: String? = null): HttpResponse =
+    putJson("$WAIVERS_BASE/$adrId/waivers/$waiverId/until", WaiverExtendRequest(until, note))
 
 /** A decision that must be a `200`; answers the waiver. */
 suspend fun HttpResponse.waiverOk(): WaiverResponse {
@@ -205,6 +210,30 @@ suspend fun <T> failUpdatesOf(identifier: String, block: suspend () -> T): T {
                 it.execute("DROP TRIGGER IF EXISTS trg_fail_waiver_update ON adr_waivers")
                 it.execute("DROP FUNCTION IF EXISTS fail_waiver_update()")
             }
+        }
+    }
+}
+
+/** What the table holds of a waiver's decision and extension: the approval's pair and the last extension's pair (V27). */
+data class StoredWaiverDecision(
+    val until: String?,
+    val decidedBy: Long?,
+    val decidedAt: Long?,
+    val decisionNote: String?,
+    val extendedBy: Long?,
+    val extendedAt: Long?,
+    val extensionNote: String?,
+)
+
+fun storedWaiverDecision(id: UInt): StoredWaiverDecision = PostgresTestSupport.connect().use { connection ->
+    val sql = "SELECT \"until\", decided_by, decided_at, decision_note, extended_by, extended_at, extension_note " +
+        "FROM adr_waivers WHERE id = ?"
+    connection.prepareStatement(sql).use { statement ->
+        statement.setLong(1, id.toLong())
+        statement.executeQuery().use { rows ->
+            check(rows.next()) { "no waiver $id" }
+            fun long(column: Int) = rows.getLong(column).takeUnless { rows.wasNull() }
+            StoredWaiverDecision(rows.getString(1), long(2), long(3), rows.getString(4), long(5), long(6), rows.getString(7))
         }
     }
 }

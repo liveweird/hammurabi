@@ -100,6 +100,10 @@ private val WAIVER_APPROVED = LocalizedText(
     "%s: your waiver was approved until %s",
     "%s: zatwierdzono Twoje zwolnienie do %s",
 )
+private val WAIVER_EXTENDED = LocalizedText(
+    "%s: your waiver was extended until %s",
+    "%s: przed\u0142u\u017cono Twoje zwolnienie do %s",
+)
 private val WAIVER_REJECTED = LocalizedText("%s: your waiver request was rejected", "%s: odrzucono Tw\u00f3j wniosek o zwolnienie")
 private val WAIVER_REVOKED = LocalizedText("%s: your waiver was revoked", "%s: cofni\u0119to Twoje zwolnienie")
 private val WAIVER_LAPSED = LocalizedText(
@@ -113,7 +117,10 @@ private val WAIVER_DECIDED_PLAIN = LocalizedText("%s: your waiver request was de
 /** A day as the API spells it (the only shape the plan writes into a waiver notice). */
 private val WAIVER_DAY = Regex("""\d{4}-\d{2}-\d{2}""")
 
-/** The sentence of a waiver outcome from its `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`), or the plain one. */
+/**
+ * The sentence of a waiver outcome from its `detail` (`APPROVED,<day>`, `REJECTED`, `REVOKED`, `EXPIRED,<day>`, `EXTENDED,<day>`), or the
+ * plain one.
+ */
 private fun waiverOutcome(adr: String, detail: String?, language: String): String {
     val parts = detail?.split(',') ?: listOf("")
     val day = parts.getOrNull(1)?.takeIf { parts.size == 2 && WAIVER_DAY.matches(it) }
@@ -122,6 +129,7 @@ private fun waiverOutcome(adr: String, detail: String?, language: String): Strin
         parts.size == 1 && parts[0] == "REVOKED" -> fmt(WAIVER_REVOKED.of(language), adr)
         parts[0] == "APPROVED" && day != null -> fmt(WAIVER_APPROVED.of(language), adr, day)
         parts[0] == "EXPIRED" && day != null -> fmt(WAIVER_LAPSED.of(language), adr, day)
+        parts[0] == EXTENDED_DETAIL && day != null -> fmt(WAIVER_EXTENDED.of(language), adr, day)
         else -> fmt(WAIVER_DECIDED_PLAIN.of(language), adr)
     }
 }

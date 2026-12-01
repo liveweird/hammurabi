@@ -116,13 +116,15 @@ enum class AdrEventType {
      * note (the waiver is read through its endpoint). `WAIVER_REQUESTED`: a person asked for an exemption (the actor). The four that follow
      * name the requester too, `requesterId`, which the notices read: `WAIVER_APPROVED` adds the granted `until` (the actor is the Approver
      * or ADMIN), `WAIVER_REJECTED` and `WAIVER_REVOKED` (the actor decided), `WAIVER_EXPIRED` adds the `until` that passed (no actor: the
-     * system, the sweep).
+     * system, the sweep). 1.8.0 adds `WAIVER_EXTENDED` (the Approver or ADMIN moved the last day of a waiver in force later): the same
+     * params plus `from` (the last day it had) and `until` (the new one); the actor is whoever extended it.
      */
     WAIVER_REQUESTED,
     WAIVER_APPROVED,
     WAIVER_REJECTED,
     WAIVER_REVOKED,
     WAIVER_EXPIRED,
+    WAIVER_EXTENDED,
 }
 
 /** One event to append: the [type] and its string-map [params]. Built by the pure `adr*Event` functions below. */

@@ -57,7 +57,8 @@ class AdrWaiverDecisionTest {
                 assertEquals("Fine until the migration", approved.decisionNote, "sanitised: trailing whitespace dropped")
                 assertTrue(approved.inForce)
                 assertTrue(approved.canRevoke && !approved.canApprove && !approved.canReject)
-                assertEquals(approved, cast.stranger.client.waiver(adr.id, asked.id).copy(canRevoke = true), "the read answers the same")
+                val read = cast.stranger.client.waiver(adr.id, asked.id).copy(canRevoke = true, canExtend = true)
+                assertEquals(approved, read, "the read answers the same")
 
                 val event = cast.driver.client.waiverEvents(adr.id).last()
                 assertEquals(AdrEventType.WAIVER_APPROVED, event.type)

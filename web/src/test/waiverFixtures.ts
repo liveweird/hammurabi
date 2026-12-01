@@ -21,11 +21,17 @@ export function waiverFixture(overrides: Partial<Waiver> = {}): Waiver {
     decidedAt: null,
     decisionNote: null,
     until: null,
+    extendedById: null,
+    extendedByName: null,
+    extendedByDeleted: false,
+    extendedAt: null,
+    extensionNote: null,
     inForce: false,
     canDelete: false,
     canApprove: false,
     canReject: false,
     canRevoke: false,
+    canExtend: false,
     ...overrides,
   };
 }

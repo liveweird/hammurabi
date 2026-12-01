@@ -38,6 +38,13 @@ val AdrWaiverServiceKey = AttributeKey<AdrWaiverService>("AdrWaiverService")
 /** What a request created: the id (the route reads the waiver back) and the ADR number the audit line carries. */
 data class WaiverRequested(val id: UInt, val number: Int)
 
+/**
+ * What an extension did (null from [AdrWaiverService.extend] = the waiver already ended on that day, nothing written): the ADR number the
+ * audit line carries, the last day it had ([from]) and has now ([until]), whether the extension gave a note ([noted]; never the text) and
+ * the ADR's new waiver-set revision.
+ */
+data class WaiverExtended(val number: Int, val from: String, val until: String, val noted: Boolean, val waiverRevision: Long)
+
 /** What a withdrawal removed. */
 data class WaiverDeleted(val number: Int, val byAdmin: Boolean)
 
@@ -64,8 +71,9 @@ internal data class WaiverAdr(val number: Int, val status: AdrStatus, val hasSco
 private class WaiverViewer(val standing: AdrStanding, val adr: WaiverAdr, val integrationEnabled: Boolean, val today: LocalDate)
 
 /**
- * The waivers (`adr_waivers`, V26). Every write is ONE transaction. One that can make notices (the request, the decision) takes the
- * actor's mail-budget row first (`AdrEventService.reserveNotices`, the lock order); every write then takes the ADR row `FOR NO KEY UPDATE`
+ * The waivers (`adr_waivers`, V26, V27). Every write is ONE transaction. One that can make notices (the request, the decision, the
+ * extension) takes the actor's mail-budget row first (`AdrEventService.reserveNotices`, the lock order); every write then takes
+ * the ADR row `FOR NO KEY UPDATE`
  * (like every ADR write: it serialises the waiver with a lifecycle move) and judges under it; no row of `adr_waivers` is ever locked,
  * because the ADR row already serialises its waivers (and the "one in force per asset" rule rests on that lock: there is no unique index
  * for it). A waiver write never bumps the ADR's `revision`: waivers are not part of the document; a change of the set of APPROVED waivers
@@ -99,6 +107,13 @@ class AdrWaiverService(
         val decidedAt = long("decided_at").nullable()
         val decisionNote = text("decision_note").nullable()
         val until = varchar("until", length = 10).nullable()
+
+        /** The LAST extension of an approval (V27; NULL = never extended): [decidedBy] / [decidedAt] stay the approval's. */
+        val extendedBy = reference("extended_by", UserService.Users).nullable()
+        val extendedAt = long("extended_at").nullable()
+
+        /** The note of the LAST extension, its [extendedBy]'s (V27); never the approval's [decisionNote], which it leaves alone. */
+        val extensionNote = text("extension_note").nullable()
         override val markedAsDeleted = bool("marked_as_deleted").default(false)
         val deletedAt = long("deleted_at").nullable()
     }
@@ -164,6 +179,7 @@ class AdrWaiverService(
         val adr = viewer.adr
         val pending = state == WaiverState.REQUESTED
         val mayDecide = mayDecideWaiver(standing)
+        val extender = this[waivers.extendedBy]?.value
         return WaiverResponse(
             id = this[waivers.id].value,
             adrId = this[waivers.adrId].value,
@@ -182,13 +198,22 @@ class AdrWaiverService(
             decidedAt = this[waivers.decidedAt],
             decisionNote = this[waivers.decisionNote],
             until = until,
-            inForce = state == WaiverState.APPROVED && until != null && until >= viewer.today.toString() && adr.status == AdrStatus.ACTIVE,
+            extendedById = extender,
+            extendedByName = extender?.let { names.getValue(it).name },
+            extendedByDeleted = extender?.let { names.getValue(it).deleted } ?: false,
+            extendedAt = this[waivers.extendedAt],
+            extensionNote = this[waivers.extensionNote],
+            inForce = waiverHoldsOn(state, until, viewer.today) && adr.status == AdrStatus.ACTIVE,
             canDelete = pending && mayDeleteWaiver(standing.caller, requesterId),
             canApprove = pending && mayDecide && mayApproveWaiverOf(standing, requesterId) &&
                 waiverWindowOpen(adr.status, adr.hasScope, viewer.integrationEnabled, adr.expiresOn, viewer.today) &&
                 waiverApprovable(requestedUntil, adr.expiresOn, viewer.today) && approvalHasRoom(this[waivers.entityKey], inForceKeys),
             canReject = pending && mayDecide,
             canRevoke = state == WaiverState.APPROVED && mayDecide,
+            canExtend = mayDecide && mayExtendWaiverOf(standing, requesterId) && until != null &&
+                waiverHoldsOn(state, until, viewer.today) &&
+                waiverWindowOpen(adr.status, adr.hasScope, viewer.integrationEnabled, adr.expiresOn, viewer.today) &&
+                waiverExtendable(until, adr.expiresOn),
         )
     }
 
@@ -212,7 +237,11 @@ class AdrWaiverService(
 
     /** One read per page, and none when no row is pending or the caller cannot decide anything (their `canApprove` is false regardless). */
     private suspend fun toResponses(adrId: UInt, rows: List<ResultRow>, viewer: WaiverViewer): List<WaiverResponse> {
-        val names = usersOf(rows.flatMap { row -> listOfNotNull(row[waivers.requestedBy].value, row[waivers.decidedBy]?.value) })
+        val names = usersOf(
+            rows.flatMap { row ->
+                listOfNotNull(row[waivers.requestedBy].value, row[waivers.decidedBy]?.value, row[waivers.extendedBy]?.value)
+            },
+        )
         val pending = rows.any { it[waivers.state] == WaiverState.REQUESTED.name }
         val inForce = if (pending && mayDecideWaiver(viewer.standing)) inForceKeys(adrId, viewer.today) else null
         return rows.map { it.toResponse(names, viewer, inForce) }

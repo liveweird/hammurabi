@@ -228,6 +228,7 @@
       "WAIVER_APPROVED": "Zatwierdzono zwolnienie dla {{entity}} do {{until}}",
       "WAIVER_REJECTED": "Odrzucono wniosek o zwolnienie dla {{entity}}",
       "WAIVER_REVOKED": "Cofnięto zwolnienie dla {{entity}}",
+      "WAIVER_EXTENDED": "Przedłużono zwolnienie dla {{entity}} do {{until}}",
       "WAIVER_EXPIRED": "Zwolnienie dla {{entity}} wygasło po {{until}}"
     },
     "line": {

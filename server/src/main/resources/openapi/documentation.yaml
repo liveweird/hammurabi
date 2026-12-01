@@ -1933,7 +1933,7 @@ paths:
       summary: An ADR's waivers
       description: |
         Any authenticated user, in EVERY ADR status (the requests stay readable forever). The live waivers of the ADR (a withdrawn
-        request is gone: `404`), newest first. Each waiver carries THIS caller's verdicts (`canDelete`, `canApprove`, `canReject`, `canRevoke`)
+        request is gone: `404`), newest first. Each waiver carries THIS caller's verdicts (`canDelete`, `canApprove`, `canReject`, `canRevoke`, `canExtend`)
         and the server's `inForce`.
 
         - Sortable fields: `id`, `requestedAt`. The default sort is `id` descending (newest first); `id` ascending is always appended.
@@ -2081,6 +2081,56 @@ paths:
       responses:
         '200':
           description: The waiver in its (new) state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Waiver'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/adrs/{id}/waivers/{waiverId}/until:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - $ref: '#/components/parameters/WaiverId'
+    put:
+      tags: [adrs]
+      operationId: extendAdrWaiver
+      summary: Extend a waiver in force
+      description: |
+        Moves the LAST exempt day (`until`, UTC) of a waiver in force to a later one, in ONE step on the same waiver (the id stays, so
+        Toadie's set keeps its identity). The optional `note` is THIS extension's note, stored as the waiver's `extensionNote` (attributed to
+        `extendedById`; blank or omitted: none, and an earlier extender's note is cleared); the approval's `decisionNote` is never touched.
+        **Who:** the ADR's Approver or an `ADMIN` (`403` before the body is read); a non-`ADMIN` may not extend a waiver they requested
+        themselves (`403`, the generic denial, also before the body is read; an `ADMIN` may). The holder cannot ask for an extension here: they file a new request once
+        it has ended. **Which:** only a waiver in force: `APPROVED` with its last day not passed, on an `ACTIVE` ADR (an approval whose day
+        has passed is never revived, even while the sweep has not marked it `EXPIRED`: `409` `urn:hammurabi:problem:waiver-settled`, as
+        is every other state); the window of a request must be open (the ADR `ACTIVE`, with a scope, not past its expiry date, the
+        integration on: `409` `urn:hammurabi:problem:waiver-closed`). **The day:** strictly after the current `until` and, when the ADR
+        has an expiry date, not after it (`400`); it is NOT bounded by the day the requester asked for. Asking for the day the waiver
+        already ends on is a no-op `200` that writes nothing (a `note` given with it is ignored). A waiver ending on `9999-12-31` cannot be
+        extended (no later day exists). **Order:** the per-user `adr-write` bucket (`429`) -> the ADR and the waiver
+        (`404`) -> the coarse guard and the no-self-extension check (`403`, both before the body) -> the body (`400`) -> under the ADR lock, after the actor's mail-budget row: the guard again
+        (`403`), no self-extension (`403`), the same day (no-op `200`), the waiver in force (`409` `waiver-settled`), the window (`409`
+        `waiver-closed`), the day's bounds (`400`). Writes the new `until` and who extended it, when and with what note (`extendedById`, `extendedAt`, `extensionNote`; the
+        approval's `decidedById`, `decidedAt` and `decisionNote` stay), a `WAIVER_EXTENDED` history event (it says whether a note was given, never the text), a notice to the requester (never to the actor)
+        and moves the ADR's waiver-set revision, owing Toadie the set (an ordinary replace: the same waiver, the new day, the approver's name
+        unchanged). There is no revision header. The ADR's `revision` never moves. Answers the waiver.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaiverExtendRequest'
+      responses:
+        '200':
+          description: The waiver, ending on the new day (or unchanged for the same day)
           content:
             application/json:
               schema:
@@ -2634,7 +2684,7 @@ components:
         (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory
         (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER
         read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password
-        change the per-USER password-change bucket is exhausted (5/min), on any of the 17 ADR, discussion and waiver writes the per-USER adr-write
+        change the per-USER password-change bucket is exhausted (5/min), on any of the 18 ADR, discussion and waiver writes the per-USER adr-write
         bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the
         per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline
         (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both
@@ -3631,6 +3681,7 @@ components:
         - WAIVER_REJECTED
         - WAIVER_REVOKED
         - WAIVER_EXPIRED
+        - WAIVER_EXTENDED
       description: >-
         The kinds of history, with their `params` (all strings): `CREATED` {key, name}; `UPDATED` {changed: comma-joined field names,
         `name.from`/`name.to`/`expiresOn.from`/`expiresOn.to` where short}; `TRANSITIONED` {from, to, reason?} (the optional free-text reason of the move, 0.7.0); `PARTICIPANT_ADDED` and
@@ -3645,7 +3696,8 @@ components:
         or a delete of an entry is not an event. The waiver events (1.7.0) carry {waiverId, blueprint, identifier} - never the reason, the
         title or a note: `WAIVER_REQUESTED` (the actor is the requester); `WAIVER_APPROVED` (adds `requesterId` and the granted last day `until`),
         `WAIVER_REJECTED` and `WAIVER_REVOKED` (add `requesterId`), the actor being whoever decided; `WAIVER_EXPIRED` (adds `requesterId` and the
-        `until` that passed), a system event.
+        `until` that passed), a system event; `WAIVER_EXTENDED` (1.8.0, adds `requesterId`, `from`, the last day it had, `until`, the new
+        one, and `noted`, "true" or "false": whether the extension gave a note, never its text), the actor being whoever extended it.
     AdrEventResponse:
       type: object
       required: [id, actorId, actorName, actorDeleted, type, params, createdAt]
@@ -3987,7 +4039,7 @@ components:
         when at least one of the two is above zero) and `WAIVER_REQUESTED` (1.7.0: someone asked for a waiver on an ADR; no `detail`, never the asset
         or the reason; the Driver and the Approver, the requester excepted) and `WAIVER_DECIDED` (1.7.0: the notice of the person who requested a waiver, never
         of whoever decided: `detail` = the new state, then `,` and its day where there is one, `APPROVED,<last exempt day>`, `REJECTED`,
-        `REVOKED`, `EXPIRED,<day that passed>`; an expiry is a system notice). A client treats an unknown value as plain text.
+        `REVOKED`, `EXPIRED,<day that passed>`, `EXTENDED,<the new last day>` (1.8.0: only the requester, never whoever extended); an expiry is a system notice). A client treats an unknown value as plain text.
     Notification:
       type: object
       required: [id, type, seen, createdAt, actorId, actorName, adrId, adrKey, adrName, otherAdrId, otherAdrKey, detail]
@@ -4003,7 +4055,7 @@ components:
         adrName: { type: string, description: "The ADR's current name." }
         otherAdrId: { type: integer, format: int32, minimum: 0, nullable: true, description: "The second ADR of a successor notice." }
         otherAdrKey: { type: string, nullable: true }
-        detail: { type: string, nullable: true, description: "The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts \"<nonCompliant>,<stale>\", for WAIVER_DECIDED the state and its day \"APPROVED,2027-06-30\"; null otherwise." }
+        detail: { type: string, nullable: true, description: "The role, status, entry kind or date the type needs, or for CONFORMANCE_REPORT the two counts \"<nonCompliant>,<stale>\", for WAIVER_DECIDED the state and its day \"APPROVED,2027-06-30\" (or \"EXTENDED,2027-09-30\"); null otherwise." }
     NotificationPage:
       type: object
       required: [items, page, pageSize, total]
@@ -4178,6 +4230,19 @@ components:
           type: string
           pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           description: "The last day (UTC) the exemption is asked for: a real calendar day, today or later."
+    WaiverExtendRequest:
+      type: object
+      required: [until]
+      properties:
+        until:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          description: "The new LAST exempt day (UTC): a real calendar day strictly after the waiver's current `until` and, when the ADR has an `expiresOn`, not after it. The day the requester asked for is no bound."
+        note:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: "An optional note of this extension (multi-line text, blank or omitted = none): stored as the waiver's `extensionNote`, replacing the previous extension's; the approval's `decisionNote` is never changed."
     WaiverStateRequest:
       type: object
       required: [state]
@@ -4214,11 +4279,17 @@ components:
         - decidedAt
         - decisionNote
         - until
+        - extendedById
+        - extendedByName
+        - extendedByDeleted
+        - extendedAt
+        - extensionNote
         - inForce
         - canDelete
         - canApprove
         - canReject
         - canRevoke
+        - canExtend
       properties:
         id: { type: integer, format: int32, minimum: 0 }
         adrId: { type: integer, format: int32, minimum: 0 }
@@ -4236,12 +4307,18 @@ components:
         decidedByDeleted: { type: boolean, description: "That user's account has since been soft-deleted (false when there is none)." }
         decidedAt: { type: integer, format: int64, nullable: true, description: "Epoch millis of the last decision." }
         decisionNote: { type: string, nullable: true, description: "The note of the last decision, if it had one." }
-        until: { type: string, nullable: true, description: "The last exempt day (UTC, `YYYY-MM-DD`) an approval granted; null until a waiver is approved." }
+        until: { type: string, nullable: true, description: "The last exempt day (UTC, `YYYY-MM-DD`) an approval granted, or the latest extension moved it to; null until a waiver is approved." }
+        extendedById: { type: integer, format: int32, minimum: 0, nullable: true, description: "Who made the LAST extension of the day (1.8.0; the approval stays in `decidedById`); null when it was never extended." }
+        extendedByName: { type: string, nullable: true, description: "That user's display name as it is now; null with `extendedById`." }
+        extendedByDeleted: { type: boolean, description: "That user's account has since been soft-deleted (false when there is none)." }
+        extendedAt: { type: integer, format: int64, nullable: true, description: "Epoch millis of the last extension." }
+        extensionNote: { type: string, nullable: true, description: "The note of the LAST extension (its `extendedById`'s), if it had one; the approval's note stays in `decisionNote`." }
         inForce: { type: boolean, description: "The waiver is `APPROVED`, its `until` has not passed (the server's clock, UTC) and the ADR is still `ACTIVE` (Toadie is told `[]` when it leaves). The sweep may not have marked a passed one `EXPIRED` yet; this is the truth." }
         canDelete: { type: boolean, description: "This caller may withdraw it now: it is still `REQUESTED` and the caller is the requester or an ADMIN." }
         canApprove: { type: boolean, description: "This caller may approve it now: it is still `REQUESTED`, they are the ADR's Approver or an ADMIN (a non-ADMIN never their own request), a day is left to grant (today or later, not after `requestedUntil` or the ADR's `expiresOn`), the ADR is `ACTIVE` with a scope, not past its `expiresOn`, and the integration on, the asset has no approval in force on this ADR, and the ADR holds fewer than 1,000 approvals in force. The size of the set Toadie accepts is judged only by the approval itself (a plain `409`)." }
         canReject: { type: boolean, description: "This caller may reject it now: it is still `REQUESTED` and they are the ADR's Approver or an ADMIN." }
         canRevoke: { type: boolean, description: "This caller may revoke it now: it is `APPROVED` (one past its day that the sweep has not yet marked `EXPIRED` included) and they are the ADR's Approver or an ADMIN." }
+        canExtend: { type: boolean, description: "This caller may extend it now (1.8.0): it is in force (`APPROVED`, its `until` not passed), they are the ADR's Approver or an ADMIN (a non-ADMIN never their own request), the ADR is `ACTIVE` with a scope, not past its `expiresOn`, and the integration on, and a later day is left (the ADR has no `expiresOn`, or it is after `until`; a waiver ending on `9999-12-31` has none)." }
     WaiverPage:
       type: object
       required: [items, page, pageSize, total]
@@ -4281,10 +4358,10 @@ components:
             - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
             - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
             - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
-            - `urn:hammurabi:problem:waiver-closed` (409): a waiver request or approval the ADR does not take - it is not `ACTIVE`, has no scope, its expiry date is already before today (the sweep has not run yet), or the conformance integration is off (the waiver routes have no `503`).
+            - `urn:hammurabi:problem:waiver-closed` (409): a waiver request, approval or extension the ADR does not take - it is not `ACTIVE`, has no scope, its expiry date is already before today (the sweep has not run yet), or the conformance integration is off (the waiver routes have no `503`).
             - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending, or an approved waiver in force, on this ADR (compared case-insensitively).
             - `urn:hammurabi:problem:waiver-request-limit` (409): the requester already holds 20 pending waiver requests on this ADR - withdraw one, or wait for a decision, before filing another.
-            - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final).
+            - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final); and a waiver that is not in force (not `APPROVED`, or its last day has passed) cannot be extended.
         title:
           type: string
           description: Short, human-readable summary of the problem type.

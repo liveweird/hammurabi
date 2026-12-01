@@ -156,9 +156,22 @@ class NotificationPlanTest {
     }
 
     @Test
+    fun `a waiver extension is the REQUESTER's WAIVER_DECIDED notice, EXTENDED with the new day`() {
+        val extended = plan(
+            AdrEventType.WAIVER_EXTENDED, "waiverId" to "4", "blueprint" to "service", "identifier" to "legacy-billing",
+            "requesterId" to "12", "from" to "2027-06-30", "until" to "2027-09-30",
+        )!!
+        assertEquals(NotificationType.WAIVER_DECIDED, extended.type)
+        assertEquals(Audience.Person(12u), extended.audience)
+        assertEquals("EXTENDED,2027-09-30", extended.detail, "the new day, never the one it had")
+        assertEquals(7u, extended.adrId)
+    }
+
+    @Test
     fun `a waiver outcome with no requester, or a day that is not a day, never throws - no notice, or the state alone`() {
         val outcomes = listOf(
             AdrEventType.WAIVER_APPROVED, AdrEventType.WAIVER_REJECTED, AdrEventType.WAIVER_REVOKED, AdrEventType.WAIVER_EXPIRED,
+            AdrEventType.WAIVER_EXTENDED,
         )
         for (type in outcomes) {
             assertNull(plan(type, "until" to "2027-06-30"), "$type needs its requester")
@@ -168,6 +181,7 @@ class NotificationPlanTest {
         for (day in listOf("", "soon", "2027-6-30", "2027-06-30T00:00", "2027-06-30 ", "20270630", "x".repeat(60))) {
             assertEquals("APPROVED", plan(AdrEventType.WAIVER_APPROVED, "requesterId" to "12", "until" to day)!!.detail, "day [$day]")
             assertEquals("EXPIRED", plan(AdrEventType.WAIVER_EXPIRED, "requesterId" to "12", "until" to day)!!.detail, "day [$day]")
+            assertEquals("EXTENDED", plan(AdrEventType.WAIVER_EXTENDED, "requesterId" to "12", "until" to day)!!.detail, "day [$day]")
         }
         assertEquals("APPROVED", plan(AdrEventType.WAIVER_APPROVED, "requesterId" to "12")!!.detail, "no day at all")
     }

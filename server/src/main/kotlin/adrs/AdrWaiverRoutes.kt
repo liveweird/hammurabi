@@ -34,9 +34,12 @@ private val WAIVER_DEFAULT_SORT = listOf(SortField("id", descending = true))
  * any-authenticated (an open decision log: a missing ADR or waiver is a plain 404 before anything else, and a request has no guard, so no
  * 403). A withdrawal resolves the waiver (404), runs the guard (403) and only then the service judges the state under the ADR row lock
  * (409 `waiver-settled`); a request judges the body (400) before the window and the duplicate under the lock (409); a decision resolves
- * the waiver (404), runs the coarse guard (403, the Approver or ADMIN) BEFORE the body (400) and judges the rest under the lock. All
- * three writes ride the per-user `adr-write` bucket, before every guard. Every mutation audits after its commit, ids only: never the
- * asset, the title, the reason or the note. A denial is the generic `authz.denied`.
+ * the waiver (404), runs the coarse guard (403, the Approver or ADMIN) BEFORE the body (400) and judges the rest under the lock. An
+ * extension (1.8.0) resolves the waiver (404), runs the coarse guard and the no-self-extension check (403, both BEFORE the body, so a
+ * non-ADMIN extending their own waiver is 403 whatever the body holds), then the body (400), and under the lock the guard and the
+ * self-check again, the same day (a no-op 200), the state (409 `waiver-settled`), the window (409 `waiver-closed`) and the day's bounds
+ * (400). All four writes ride the per-user `adr-write` bucket, before every guard. Every mutation audits after its commit, ids only:
+ * never the asset, the title, the reason or a note (an extension audits only whether it had one). A denial is the generic `authz.denied`.
  */
 fun Application.configureAdrWaiverRoutes() {
     val adrService = attributes[AdrServiceKey]
@@ -49,6 +52,7 @@ fun Application.configureAdrWaiverRoutes() {
                 waiverRequest(adrService, waivers)
                 waiverDelete(waivers)
                 waiverDecision(waivers)
+                waiverExtension(waivers)
             }
         }
     }
@@ -134,6 +138,34 @@ private fun Route.waiverDecision(waivers: AdrWaiverService) {
                 "to" to decided.to.name,
                 "until" to decided.until,
                 "waiverRevision" to decided.waiverRevision,
+            )
+        }
+        call.respond(HttpStatusCode.OK, waivers.read(adrId, waiverId, caller).orNotFound("Waiver"))
+    }
+}
+
+/** The Approver's (or an ADMIN's) extension of a waiver in force to a later last day; the same day again is a no-op `200`. */
+private fun Route.waiverExtension(waivers: AdrWaiverService) {
+    put<AdrsRoute.Id.Waivers.Waiver.Until> { route ->
+        val adrId = route.parent.parent.parent.id
+        val waiverId = route.parent.waiverId
+        val caller = call.caller()
+        val target = waivers.target(adrId, waiverId, caller)
+        requireMayDecideWaiver(target.standing)
+        requireMayExtendWaiverOf(target.standing, target.requestedById) // before the body: a self-extension is 403 whatever it holds
+        val request = normalizedWaiverExtension(call.receive())
+        val extended = waivers.extend(adrId, waiverId, caller, request)
+        if (extended != null) {
+            audit(
+                "adr.waiver_extended",
+                "byUserId" to caller.userId.toLong(),
+                "adrId" to adrId.toLong(),
+                "number" to extended.number,
+                "waiverId" to waiverId.toLong(),
+                "from" to extended.from,
+                "until" to extended.until,
+                "noted" to extended.noted,
+                "waiverRevision" to extended.waiverRevision,
             )
         }
         call.respond(HttpStatusCode.OK, waivers.read(adrId, waiverId, caller).orNotFound("Waiver"))

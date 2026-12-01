@@ -71,8 +71,16 @@ data class WaiverResponse(
     val decidedByDeleted: Boolean,
     val decidedAt: Long?,
     val decisionNote: String?,
-    /** The last exempt day (UTC) an approval granted; null until a waiver is approved. */
+    /** The last exempt day (UTC) an approval granted, or the latest extension moved it to; null until a waiver is approved. */
     val until: String?,
+    /** Who made the LAST extension of the day (1.8.0; the approval stays in [decidedById]); null when it was never extended. */
+    val extendedById: UInt?,
+    val extendedByName: String?,
+    /** False when it was never extended. */
+    val extendedByDeleted: Boolean,
+    val extendedAt: Long?,
+    /** The note of that last extension (1.8.0), never the approval's [decisionNote]; null when it gave none. */
+    val extensionNote: String?,
     val inForce: Boolean,
     val canDelete: Boolean,
     /**
@@ -84,6 +92,11 @@ data class WaiverResponse(
     val canReject: Boolean,
     /** The caller may revoke it now: `APPROVED` (a lapsed one the sweep has not marked yet included) and they decide. */
     val canRevoke: Boolean,
+    /**
+     * The caller may extend it now (1.8.0): it is in force (`APPROVED`, its day not passed), they decide (Approver or ADMIN, never their
+     * own request unless ADMIN), the window is open and a later day is left (the ADR's expiry date is after the current last day).
+     */
+    val canExtend: Boolean,
 )
 
 typealias WaiverPageResponse = PageResponse<WaiverResponse>

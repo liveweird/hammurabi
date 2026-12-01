@@ -69,6 +69,7 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
       // Waivers (1.7.0): the asset only; the reason and the decision's note are read through the waiver, never carried by the event.
       return t(`adrs.history.event.${event.type}`, { entity: waiverAsset(p) });
     case "WAIVER_APPROVED":
+    case "WAIVER_EXTENDED":
     case "WAIVER_EXPIRED":
       return t(`adrs.history.event.${event.type}`, { entity: waiverAsset(p), until: p.until ?? DASH });
     case "COMMENTED":

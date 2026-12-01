@@ -50,8 +50,8 @@ internal object AdrWaiverOutbox {
         ) { it.get(0, Long::class.javaObjectType) }?.toList().orEmpty().filterNotNull().singleOrNull()
 
     /**
-     * The set of approved waivers changed (an approval, a revocation, the expiry pass): bumps the revision and owes Toadie the set.
-     * Answers the new revision.
+     * The set of approved waivers changed (an approval, an extension, a revocation, the expiry pass): bumps the revision and owes Toadie
+     * the set. Answers the new revision.
      */
     suspend fun announce(adrId: UInt, stamp: Long): Long {
         val revision = checkNotNull(bump(ANNOUNCE, adrId)) { "ADR $adrId has no row to announce waivers for" }

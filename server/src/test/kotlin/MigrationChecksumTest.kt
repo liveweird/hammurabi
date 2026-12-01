@@ -46,6 +46,7 @@ class MigrationChecksumTest {
         "V24__create_toadie_outbox.sql" to -1530526154,
         "V25__create_adr_conformance_reports.sql" to 52267973,
         "V26__create_adr_waivers.sql" to 865522331,
+        "V27__waiver_extension.sql" to 1046691488,
     )
 
     @Test

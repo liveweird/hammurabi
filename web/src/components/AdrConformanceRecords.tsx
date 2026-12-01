@@ -4,7 +4,7 @@ import { Button, Group, Select, Stack, Table, Text, Title, VisuallyHidden } from
 import { IconShieldCheck } from "@tabler/icons-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAdrConformanceRecords } from "../api/conformance";
-import { CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, teamFilterOptions, wholeCount, type ConformanceStatus } from "../utils/conformance";
+import { CONFORMANCE_STATUSES, MAX_COUNT, RECORDS_PAGE_SIZE, recordWaiver, teamFilterOptions, wholeCount, type ConformanceStatus } from "../utils/conformance";
 import AdrConformanceRecordRow from "./AdrConformanceRecordRow";
 import AdrWaiverRequestModal, { type WaiverRequestEntity } from "./AdrWaiverRequestModal";
 import CompactPagination from "./CompactPagination";
@@ -53,6 +53,8 @@ function RecordsList({ adrId, byTeam, summaryBusy, canRequestWaiver }: { adrId: 
   if (pastTheEnd) setPage(Math.max(1, totalPages));
   const filtered = status !== null || team !== null;
   const teams = teamFilterOptions(byTeam);
+  // The Waiver column is the request action's, or the last day of an exempt asset's waiver: it shows when either has something to draw.
+  const waiverColumn = canRequestWaiver || items.some((record) => record.status === "EXEMPT" && recordWaiver(record.waiver) !== null);
 
   // `refetch()` ignores `enabled`: a Retry while the summary is being asked again would be the second call in flight (a `toadie-busy`).
   const retry = () => {
@@ -119,12 +121,18 @@ function RecordsList({ adrId, byTeam, summaryBusy, canRequestWaiver }: { adrId: 
                   <Table.Th>{t("conformance.records.column.team")}</Table.Th>
                   <Table.Th>{t("conformance.records.column.status")}</Table.Th>
                   <Table.Th>{t("conformance.records.column.review")}</Table.Th>
-                  {canRequestWaiver && <Table.Th>{t("conformance.records.column.waiver")}</Table.Th>}
+                  {waiverColumn && <Table.Th>{t("conformance.records.column.waiver")}</Table.Th>}
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {items.map((record, index) => (
-                  <AdrConformanceRecordRow key={`${index}-${record.entity.id}`} record={record} onRequestWaiver={canRequestWaiver ? setRequesting : null} />
+                  <AdrConformanceRecordRow
+                    key={`${index}-${record.entity.id}`}
+                    adrId={adrId}
+                    record={record}
+                    waiverColumn={waiverColumn}
+                    onRequestWaiver={canRequestWaiver ? setRequesting : null}
+                  />
                 ))}
               </Table.Tbody>
             </WorkspaceTable>

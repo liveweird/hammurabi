@@ -123,12 +123,23 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
     // An exempt asset has its waiver already: nothing to ask for.
     await expect(exempt.getByRole("button", { name: /^Request waiver/ })).toHaveCount(0);
     await expect(assetRow(tab, "ledger-batch").getByRole("button", { name: /^Request waiver/ })).toBeVisible();
+    // Its last day is on the row, the day the Approver granted (not the day asked for), and the link carries the asset's own names.
+    const lastDay = exempt.getByRole("link", { name: new RegExp(`^Exempt until ${grantedUntil} payments-api`) });
+    await expect(lastDay).toHaveText(`Exempt until ${grantedUntil}`);
+    await expect(assetRow(tab, "ledger-batch").getByRole("link", { name: /^Exempt until/ })).toHaveCount(0);
 
     // The filter asks Toadie for just the exempt ones.
     await tab.getByRole("combobox", { name: "Status" }).click();
     await page.getByRole("option", { name: "Exempt", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(table.getByRole("row").nth(1)).toContainText("payments-api");
+
+    // The link opens that waiver's card, pinned above the list on this ADR's page.
+    await lastDay.click();
+    await expect(page).toHaveURL(new RegExp(`/adrs/${adr.id}/waivers/\\d+$`));
+    const opened = page.getByRole("region", { name: "The waiver you opened" }).getByRole("article", { name: "payments-api (service)" });
+    await expect(opened).toContainText("Approved");
+    await expect(opened).toContainText(`Last exempt day: ${grantedUntil}`);
   });
 
   test("the Approver revokes a waiver and the asset is no longer exempt, and a rejected request is not in the set Toadie holds", async ({ page }) => {

@@ -14,6 +14,8 @@ export const adrAppliesToPath = (id: number) => `${adrPath(id)}#${ADR_APPLIES_TO
 /** Stable fragment for the waivers section of the Applies to tab (where a waiver notice points). */
 export const ADR_WAIVERS_ID = "waivers";
 export const adrWaiversPath = (id: number) => `${adrPath(id)}#${ADR_WAIVERS_ID}`;
+/** One waiver's card on its ADR (the route that pins it above the waivers list; the URL the pushed set carries to Toadie). */
+export const adrWaiverPath = (id: number, waiverId: number) => `${adrPath(id)}/waivers/${waiverId}`;
 export const adrIssuesPath = (id: number) => `${adrPath(id)}#${ADR_ISSUES_ID}`;
 /** The decision log: the read-only overview of what is in force, what was decided lately, what expires and what waits for a decision. */
 export const decisionLogPath = "/decision-log";

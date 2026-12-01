@@ -25,9 +25,12 @@
 6. They press **Refresh** until the fake Toadie holds the set (the delivery loop's tick; no fixed wait).
    - *Expected*: the row of `payments-api` reads **Exempt** (with its underlying **Failed** result, no freshness line and no **Request waiver**
      button), and the five table rows read in order `ledger-batch`, `notify-worker`, `payments-api`, `search-api` (Exempt sits just above
-     Compliant).
+     Compliant). Its Waiver cell reads **Exempt until <the day the Approver granted>** as a link (the `ledger-batch` row has none).
 7. They choose **Exempt** in the Status filter.
    - *Expected*: only the `payments-api` row remains.
+8. They press the **Exempt until <day>** link of that row.
+   - *Expected*: the address becomes `/adrs/<id>/waivers/<waiver id>` and the page shows "The waiver you opened" with the `payments-api (service)`
+     card, **Approved**, "Last exempt day: <that day>".
 
 ## Scenario: the Approver revokes a waiver and the asset is no longer exempt, and a rejected request is not in the set Toadie holds
 

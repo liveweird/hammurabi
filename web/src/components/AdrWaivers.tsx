@@ -8,6 +8,7 @@ import type { AdrResponse } from "../api/adrs";
 import { ApiError } from "../api/http";
 import { getWaiver, listWaivers, type WaiverState } from "../api/waivers";
 import { ADR_WAIVERS_ID } from "../utils/adrLinks";
+import { MAX_WAIVER_ID } from "../utils/conformance";
 import { lastWaiverPage, WAIVER_STATES, WAIVERS_PAGE_SIZE } from "../utils/waivers";
 import classes from "../theme.module.css";
 import AdrWaiverCard from "./AdrWaiverCard";
@@ -16,9 +17,6 @@ import CompactPagination from "./CompactPagination";
 import EmptyState from "./EmptyState";
 import ErrorAlert from "./ErrorAlert";
 import LoadingBlock from "./LoadingBlock";
-
-/** The largest waiver id there can be (the spec's int32): a link with a bigger number names no waiver. */
-const MAX_WAIVER_ID = 2_147_483_647;
 
 /** The waiver a link points at (`/adrs/:id/waivers/:waiverId`, the URL the pushed set carries): a whole positive number in range, or null. */
 function linkedWaiverId(param: string | undefined): number | null {

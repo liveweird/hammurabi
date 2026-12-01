@@ -4,6 +4,7 @@ import type { ParseKeys, TFunction } from "i18next";
 import type { AdrEnforcementMode, AdrResponse } from "../api/adrs";
 import type { components } from "../api/schema";
 import { browserTimeZone, formatDateTime } from "./formatDate";
+import { isValidIsoDate } from "./isoDate";
 
 // What the conformance UI may do with Toadie's data (`adr-model.md` "Applies to and enforcement", the C4 audit): it is another trust domain,
 // so every string is rendered as a React text node (never markup, never inside an i18n template), a status, mode, verdict, scope health or
@@ -81,6 +82,22 @@ export function clampText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
   const chars = Array.from(value);
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : value;
+}
+
+/** The largest waiver id there can be (the spec's int32): a record naming a bigger one names no waiver of ours. */
+export const MAX_WAIVER_ID = 2_147_483_647;
+
+/**
+ * The waiver a record carries (`{waiverId, until}`), when both halves are fit to draw: a real `YYYY-MM-DD` day and a whole waiver id in
+ * 1..2^31-1 (the day is Toadie's text and the id builds a link of ours). Anything else (absent, a half, a wrong type, an impossible day) is
+ * null, and the row then draws nothing about it. Never the object's other members: only these two are read.
+ */
+export function recordWaiver(waiver: unknown): { waiverId: number; until: string } | null {
+  if (typeof waiver !== "object" || waiver === null) return null;
+  const { waiverId, until } = waiver as { waiverId?: unknown; until?: unknown };
+  if (typeof until !== "string" || !isValidIsoDate(until)) return null;
+  if (typeof waiverId !== "number" || !Number.isInteger(waiverId) || waiverId < 1 || waiverId > MAX_WAIVER_ID) return null;
+  return { waiverId, until };
 }
 
 /** At most this many rows of a Toadie list are drawn (the server already caps them: 50 diagnostics, 100 groups, 20 sample rows). */

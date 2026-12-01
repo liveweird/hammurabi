@@ -13,6 +13,7 @@ import {
   healthView,
   invalidateConformanceSummary,
   position,
+  recordWaiver,
   resultFresh,
   reviewDue,
   safeToadieTime,
@@ -300,5 +301,25 @@ describe("a record's review", () => {
     expect(stale).toEqual([["conformance", 1]]);
     await invalidateConformanceSummary(queryClient);
     expect(keys.filter((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual([["conformance", 1], ["conformance", 2]]);
+  });
+});
+
+describe("recordWaiver", () => {
+  test("keeps the two members it draws when both are fit, and nothing else of the object", () => {
+    expect(recordWaiver({ waiverId: 7, until: "2099-06-30", reason: "x", url: "https://evil.example/" })).toEqual({ waiverId: 7, until: "2099-06-30" });
+    expect(recordWaiver({ waiverId: 1, until: "0001-01-01" })).toEqual({ waiverId: 1, until: "0001-01-01" });
+    expect(recordWaiver({ waiverId: 2_147_483_647, until: "2099-12-31" })).toEqual({ waiverId: 2_147_483_647, until: "2099-12-31" });
+  });
+
+  test("is null for anything else: no object, a half, a wrong type, an impossible day, an id out of range", () => {
+    for (const bad of [null, undefined, "7", 7, [], {}, { waiverId: 7 }, { until: "2099-06-30" }, { waiverId: null, until: "2099-06-30" }]) {
+      expect(recordWaiver(bad)).toBeNull();
+    }
+    for (const until of ["2099-02-30", "2099-13-01", "2099-6-30", " 2099-06-30", "2099-06-30\n", "2099-06-30T00:00:00Z", 20990630, null]) {
+      expect(recordWaiver({ waiverId: 7, until })).toBeNull();
+    }
+    for (const waiverId of [0, -1, 1.5, 2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY, "7", null, true]) {
+      expect(recordWaiver({ waiverId, until: "2099-06-30" })).toBeNull();
+    }
   });
 });

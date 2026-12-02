@@ -1,0 +1,70 @@
+# The isolated SSO browser-test stack (1.9.0; e2e/README.md "Okta sign-in journey"). An OVERLAY, not a profile: combine it with the
+# repository's docker-compose.yaml under its OWN project name, from the repository root,
+#   docker compose -p hammurabi-sso-e2e -f docker-compose.yaml -f e2e/compose.sso.yaml up -d --build --wait
+# It never touches the default stack: its own project, container names and host ports (app 19090, Postgres 15440, Mailpit 18031, the
+# stub's issuer 19091), so it runs beside the default `hammurabi` project (8090/5440/8031) and the plain e2e project.
+#
+# One issuer origin for the browser AND the app: the stub shares the app's network namespace (`network_mode: "service:app"`), so
+# `http://127.0.0.1:19091` inside the app container is the stub and, through the port the APP publishes, the same address on the host.
+# The app's guarded provider client reaches the issuer's origin only and the discovery document names endpoints on it, so no
+# development exception is needed (Astrolabe's topology). The browser then reaches the app as `localhost` and the IdP as `127.0.0.1`:
+# two sites, so the Lax attempt cookie really has to survive a cross-site top-level redirect back.
+#
+# The app runs in development mode (what the compose file always does), which is what lets it call an `http` loopback issuer.
+services:
+  postgres:
+    container_name: hammurabi-sso-e2e-postgres
+    ports: !override
+      - "127.0.0.1:15440:5432"
+  mailpit:
+    container_name: hammurabi-sso-e2e-mailpit
+    ports: !override
+      - "127.0.0.1:18031:8025"
+  app:
+    container_name: hammurabi-sso-e2e-app
+    environment:
+      SSO_ENABLED: "true"
+      SSO_LABEL: Okta
+      SSO_ISSUER: http://127.0.0.1:19091
+      SSO_CLIENT_ID: hammurabi-e2e
+      SSO_CLIENT_SECRET: e2e-only-not-a-secret
+      # SSO_REDIRECT_URI is left unset on purpose: it defaults to MAIL_APP_URL + /api/v1/login/sso/callback, which the stub registers.
+      MAIL_APP_URL: http://localhost:19090
+      # Every browser sign-in of this file comes from one address and spends a token call, refused or not: the default budget of 6 a
+      # minute per source (`sso.tokenCallsPerSourcePerMinute`) would turn back-to-back runs and CI retries into `provider_budget_source`.
+      SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE: "100"
+    ports: !override
+      - "127.0.0.1:19090:8090"
+      # The stub's port, published through the app (the stub joins the app's network namespace and cannot publish its own).
+      - "127.0.0.1:19091:19091"
+  stub-idp:
+    # Same image and digest as the fake Toadie and the Dockerfile's node stage (scripts/check-toolchain-pins.mjs keeps all of them in step).
+    image: node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+    container_name: hammurabi-sso-e2e-stub-idp
+    network_mode: "service:app"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: "no"
+    command: ["node", "/stub/server.mjs"]
+    environment:
+      STUB_IDP_PORT: "19091"
+      STUB_IDP_ISSUER: http://127.0.0.1:19091
+      STUB_IDP_CLIENT_ID: hammurabi-e2e
+      STUB_IDP_CLIENT_SECRET: e2e-only-not-a-secret
+      STUB_IDP_CALLBACK: http://localhost:19090/api/v1/login/sso/callback
+    volumes:
+      - ./e2e/stub-idp:/stub:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:19091/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+    mem_limit: 64m
+    user: node
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

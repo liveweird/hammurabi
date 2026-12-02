@@ -1,6 +1,6 @@
 // Drift guard for the toolchain pins that no Dependabot ecosystem moves together (node built-ins only;
 // see .claude/docs/dependencies.md "CI toolchain pins and scans"):
-//   node: mise.toml == .nvmrc == every `FROM node:<v>-…` in the Dockerfile == every `image: node:<v>-…` in docker-compose.yaml (the e2e fake Toadie, same digest too)
+//   node: mise.toml == .nvmrc == every `FROM node:<v>-…` in the Dockerfile == every `image: node:<v>-…` in docker-compose.yaml (the e2e fake Toadie, same digest too) and in e2e/compose.sso.yaml (the stub IdP)
 //   java: mise.toml (temurin-<v>+…) == every `java-version:` in ci.yml == every `eclipse-temurin:<v>_…` in the Dockerfile,
 //         the Docker tag including mise's respin (temurin-21.0.12+101 → 21.0.12.1)
 // Run from anywhere: node scripts/check-toolchain-pins.mjs — exits 1 with one line per mismatch.
@@ -15,6 +15,8 @@ const all = (text, re) => [...text.matchAll(re)].map((m) => m[1]);
 const mise = read("mise.toml");
 const dockerfile = read("Dockerfile");
 const compose = read("docker-compose.yaml");
+// The SSO e2e overlay's stub identity provider runs the same node image as the fake Toadie (compose.sso.yaml).
+const ssoOverlay = read("e2e/compose.sso.yaml");
 const ci = read(".github/workflows/ci.yml");
 
 const misePin = (tool) => mise.match(new RegExp(`^${tool}\\s*=\\s*"([^"]+)"`, "m"))?.[1];
@@ -38,10 +40,12 @@ if (node) {
   expect(".nvmrc", node, "mise.toml node", [read(".nvmrc").trim().replace(/^v/, "")]);
   expect("Dockerfile node tag", node, "mise.toml node", all(dockerfile, /^FROM node:([\d.]+)-/gm));
   expect("docker-compose.yaml node tag", node, "mise.toml node", all(compose, /^\s*image:\s*node:([\d.]+)-/gm));
+  expect("e2e/compose.sso.yaml node tag", node, "mise.toml node", all(ssoOverlay, /^\s*image:\s*node:([\d.]+)-/gm));
   // The e2e fake runs the Dockerfile's own node image: Dependabot's compose ecosystem could move its digest alone.
   const dockerDigests = all(dockerfile, /^FROM node:[\d.]+-alpine@(sha256:[0-9a-f]{64})/gm);
   if (dockerDigests.length === 1) {
     expect("docker-compose.yaml node digest", dockerDigests[0], "the Dockerfile node digest", all(compose, /^\s*image:\s*node:[\d.]+-alpine@(sha256:[0-9a-f]{64})/gm));
+    expect("e2e/compose.sso.yaml node digest", dockerDigests[0], "the Dockerfile node digest", all(ssoOverlay, /^\s*image:\s*node:[\d.]+-alpine@(sha256:[0-9a-f]{64})/gm));
   } else problems.push(`Dockerfile: expected one digest-pinned node:<v>-alpine stage, found ${dockerDigests.length}`);
 }
 if (java) {

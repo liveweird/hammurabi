@@ -88,7 +88,7 @@ async function gotoSignInForm(page: Page): Promise<void> {
     // login (~125 per run, ~95 of them on the axe sweeps).
     await page.goto("/login");
   }
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 }
 
 /**
@@ -100,7 +100,7 @@ export async function loginViaForm(page: Page, email = ADMIN, password = PASSWOR
   // Target by textbox role: getByLabel("Password") also matches the visibility-toggle button.
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(accountMenu(page)).toBeVisible({ timeout: 15_000 });
 }
 

@@ -86,6 +86,16 @@
         "target": 150,
         "alarm": 360,
         "why": "measured 2026-11-21: 1m45s on the first run: the Playwright specs alone against a running stack"
+      },
+      "e2e/Start the isolated SSO stack": {
+        "target": 120,
+        "alarm": 300,
+        "why": "ESTIMATE (1.9.0, not measured yet; re-baseline from the first nightly): a second docker compose build of the app image under the sso project name (every layer cached by the build above, so mostly the final image export) + postgres, app and the stub healthy under `up --wait`"
+      },
+      "e2e/Run Okta sign-in journeys": {
+        "target": 45,
+        "alarm": 120,
+        "why": "ESTIMATE (1.9.0, not measured yet; re-baseline from the first nightly): seven short journeys of sso.spec.ts against the isolated stub-IdP stack, one worker pool of at most seven tests"
       }
     },
     "local": {

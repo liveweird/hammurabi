@@ -16,7 +16,7 @@ async function scan(page: Page, include?: string): Promise<void> {
 
 test("login screen has no WCAG A/AA violations", async ({ page }) => {
   await page.goto("/login");
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await scan(page);
 });
 
@@ -60,7 +60,7 @@ test.describe("dark scheme", () => {
   registerAuthedPageScans("dark");
   test("login screen has no WCAG A/AA violations in the dark scheme", async ({ page }) => {
     await page.goto("/login");
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     await expectScheme(page, "dark");
     await scan(page);
   });

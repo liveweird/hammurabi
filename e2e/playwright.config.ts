@@ -16,6 +16,11 @@ const desktopChrome = { ...devices["Desktop Chrome"] };
 // can push their rows off the cap. They run in a second phase, after the parallel pool has finished and deleted its ADRs.
 const GLOBAL_READERS = /decision-log\.spec\.ts$/;
 
+// The Okta sign-in journeys (`sso.spec.ts`) need the isolated SSO overlay with its stub identity provider (`compose.sso.yaml`); the
+// default stack has the sign-in off, so the file runs only when E2E_SSO=1 names such a stack. The project's own `testIgnore`
+// replaces a top-level one, so the exclusion is folded into it.
+const SSO_ONLY = process.env.E2E_SSO === "1" ? [] : [/sso\.spec\.ts$/];
+
 export default defineConfig({
   testDir: "./tests",
   // The serial unit is the FILE (fullyParallel stays false so a file's tests may be
@@ -43,7 +48,7 @@ export default defineConfig({
     video: "off",
   },
   projects: [
-    { name: "chromium", use: desktopChrome, testIgnore: GLOBAL_READERS },
+    { name: "chromium", use: desktopChrome, testIgnore: [GLOBAL_READERS, ...SSO_ONLY] },
     { name: "global-readers", use: desktopChrome, testMatch: GLOBAL_READERS, dependencies: ["chromium"] },
   ],
 });

@@ -1,0 +1,68 @@
+# Okta sign-in
+
+- **Spec**: [tests/sso.spec.ts](../tests/sso.spec.ts)
+- **Actors**: the seed administrator, throwaway regular users (each a password account, linked to a provider identity or not), and the
+  stub identity provider of the isolated SSO overlay (`e2e/compose.sso.yaml`)
+- **Owns** (exclusive server-side state): its throwaway users and their identity links; each is deleted through the API in the teardown.
+  The file runs only against the overlay (`E2E_SSO=1`, `e2e/README.md` "Okta sign-in journey"): the default stack has the sign-in off.
+
+## Scenario: an ADMIN links a user on the edit page and the user signs in with the provider button
+
+1. The administrator opens the throwaway user's edit page, types an OIDC subject into the Single sign-on panel and presses Assign
+   identity, then signs out.
+   - *Expected*: the panel shows the assigned subject.
+2. The user follows a deep link (`/teams?source=sso#directory`), is sent to the login page, presses **Sign in with Okta** and, at the
+   stub provider, enters their email and the assigned subject and presses Continue.
+   - *Expected*: the user lands on the deep link with its query and fragment intact, signed in as that account.
+3. The test reads what the browser did on the way.
+   - *Expected*: the callback redirected to `/login/sso` with a 43-character code in the fragment; by the time the page posts it for the
+     exchange the address bar holds `/login/sso` with no fragment and no code; the code is in neither the final URL nor local or
+     session storage.
+
+## Scenario: a user without a linked identity is refused with the not-allowed message
+
+1. A throwaway user with no identity presses **Sign in with Okta** and enters their own email and any subject at the stub.
+   - *Expected*: the login page shows the not-allowed message (the account is not linked to the provider identity), the URL is the clean
+     `/login` (no fragment), the password form is still there and nobody is signed in.
+
+## Scenario: a linked identity whose verified email differs from the account's is refused
+
+1. A user whose identity is linked signs in at the stub with the right subject but a different email.
+   - *Expected*: the same not-allowed message on the clean login page, nobody signed in (the subject alone is not enough).
+
+## Scenario: cancelling at the provider returns to the sign-in page with the cancelled message
+
+1. A visitor presses **Sign in with Okta** and presses Cancel on the stub's form.
+   - *Expected*: the login page shows the cancelled message on the clean `/login` URL, the password form is offered, nobody is signed in.
+
+## Scenario: a hand-off code is single use and only the browser that started the attempt can spend it
+
+1. A linked user's attempt is driven by hand (start, the stub's form, the callback, no redirect followed) in one cookie jar, which
+   yields the code from the fragment of `/login/sso`.
+2. A second browser (no attempt cookie) posts the code to the exchange; the first browser posts a malformed code.
+   - *Expected*: 401 for the stranger (a copied code is useless without the attempt cookie), 400 for the malformed one.
+3. A copy of the first browser's cookie jar is taken (it still holds the genuine attempt cookie), then the first browser posts the real code.
+   - *Expected*: 200 with the session of the linked account (the refusals above burned nothing).
+4. The same code is posted again from the copy of the jar, from the first browser and from the stranger.
+   - *Expected*: 401 each time. The copy carries a genuine attempt cookie, so only the single-use code store can refuse it: a code that
+     could be spent twice would fail here.
+
+## Scenario: unlinking the identity signs the user out of the session it started
+
+1. A linked user signs in with the provider button and is on My work; the administrator removes the identity through the API.
+2. The user loads another page.
+   - *Expected*: the session is over: the login page is shown. The user signs in again with their password and is let in (the password
+     was never touched).
+
+## Scenario: password sign-in still works while the provider button is offered
+
+1. The login page of the SSO stack offers **Sign in with Okta** next to the password form; a linked user signs in with their password.
+   - *Expected*: they are signed in.
+2. The user signs out and the seed administrator (never linkable) signs in with the password.
+   - *Expected*: the provider button is still offered on the login page and the administrator is signed in.
+
+## Not covered here (and why)
+
+- **The provider's own pages** (a real Okta tenant, its MFA, its session): the stub trusts what is typed; the protocol's edges (state,
+  nonce, PKCE, ID-token claims, discovery, the throttles) are the server suite's (`SsoProtocolTest` and its siblings).
+- **Production mode** (`https`, the `__Host-` cookie): the overlay is a development stack by design.

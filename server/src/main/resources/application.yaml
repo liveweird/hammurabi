@@ -34,6 +34,10 @@ ktor:
       # The Toadie conformance client (`.claude/docs/security.md` "Outbound HTTP calls"): after Mail (the push link is built from
       # mail.appUrl) and before Flyway, so a bad configuration fails before any connection; Database hands the client to its services.
       - ch.nokillswit.toadie.ToadieKt.configureToadie
+      # The optional Okta sign-in's configuration (`.claude/docs/security.md` "Outbound HTTP calls"): right after Toadie (it needs the mail
+      # origin, the redirect URI defaults to it) and BEFORE Flyway, so the fail-closed order is JWT, mail, crypto, Toadie, SSO, DB password,
+      # seed passwords; builds the guarded provider client only when enabled. It makes no call at boot.
+      - ch.nokillswit.auth.sso.SsoConfigKt.configureSsoConfig
       - ch.nokillswit.infra.db.FlywayKt.configureFlyway
       - ch.nokillswit.infra.db.DatabaseKt.configureDatabase
       - ch.nokillswit.infra.db.BootstrapKt.configureBootstrap
@@ -113,6 +117,9 @@ security:
     # (POST /api/v1/password-reset/confirm) rides its own `password-reset-confirm` bucket: 10/min per IP in
     # every mode, NOT configurable (the MFA bucket idiom; plugins/RateLimits.kt).
     passwordResetPerMinute: "$PASSWORD_RESET_RATE_LIMIT_PER_MINUTE:"
+    # Per-IP bucket on the Okta sign-in routes (`/api/v1/login/sso/*`). Blank FOLLOWS THE MODE (120/min in production, 300/min in
+    # development: one browser sign-in is a few requests); a number pins it. Inert while `sso.enabled` is false.
+    ssoPerMinute: "$SSO_RATE_LIMIT_PER_MINUTE:"
   # Not configurable, stated for the operator: the per-request access-token check
   # (auth/TokenBlocklistService.accessVerdict, plugins/Security.kt) is ONE uncached database
   # statement (revocation, account liveness, credential revision, roles), so a logout, a delete,
@@ -284,6 +291,22 @@ toadie:
   outbox:
     enabled: "$TOADIE_OUTBOX_ENABLED:true"
     intervalSeconds: "$TOADIE_OUTBOX_INTERVAL_SECONDS:15"
+
+sso:
+  # The optional Okta sign-in (`auth/sso/`, `.claude/docs/security.md` "Outbound HTTP calls", 1.9.0): OFF by default and a strict boolean.
+  # When on, `issuer`, `clientId` and `clientSecret` are required in any mode, and so is `redirectUri` unless `mail.appUrl` is set (it then
+  # defaults to that origin plus `/api/v1/login/sso/callback`, the only path it may have). The issuer is used EXACTLY as written (it
+  # is compared with the provider's `issuer` and the ID token's `iss`; no trailing-slash folding): an absolute URL of at most 512
+  # characters, `https` (`http` in development), without credentials, query or fragment. Production also refuses an address-literal host
+  # (the guarded DNS never sees one); development takes a literal only when it is loopback or private. Every endpoint the provider
+  # names must be on the issuer's own origin. The scopes are fixed (`openid email`). `clientSecret` is a secret (never logged).
+  enabled: "$SSO_ENABLED:false"
+  # The button's text after "Sign in with" (at most 50 characters); blank = Okta.
+  label: "$SSO_LABEL:"
+  issuer: "$SSO_ISSUER:"
+  clientId: "$SSO_CLIENT_ID:"
+  clientSecret: "$SSO_CLIENT_SECRET:"
+  redirectUri: "$SSO_REDIRECT_URI:"
 
 notifications:
   # How long a notice is kept (`notifications/NotificationSweep.kt`): older rows are deleted, at most once an hour, in the sweep's own scope

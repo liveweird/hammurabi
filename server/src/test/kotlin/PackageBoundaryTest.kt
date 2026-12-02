@@ -50,6 +50,10 @@ class PackageBoundaryTest {
     private fun packageOf(text: String): String? =
         text.lineSequence().firstOrNull { it.startsWith("package ") }?.removePrefix("package ")?.trim()
 
+    /** True when [text] declares the feature's own package or one of its subpackages (`ch.nokillswit.auth.sso` belongs to `auth`). */
+    private fun belongsTo(text: String, feature: String): Boolean =
+        packageOf(text)?.let { it == "ch.nokillswit.$feature" || it.startsWith("ch.nokillswit.$feature.") } == true
+
     private fun isComment(line: String): Boolean = line.trimStart().let { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
 
     /** `line number: line` of every code line in [text] that names one of [forbidden] (`metrics`, `reports`, ...) by qualified package. */
@@ -109,7 +113,7 @@ class PackageBoundaryTest {
 
     /** The domain features each domain feature names in code (an import or an inline qualified reference), by package. */
     private fun domainDependencies(): Map<String, Set<String>> = domainFeatures.associateWith { feature ->
-        mainSources.filter { packageOf(it.readText()) == "ch.nokillswit.$feature" }.flatMap { file ->
+        mainSources.filter { belongsTo(it.readText(), feature) }.flatMap { file ->
             (domainFeatures - feature).filter { forbiddenReferences(file.readText(), listOf(it)).isNotEmpty() }
         }.toSet()
     }
@@ -143,9 +147,19 @@ class PackageBoundaryTest {
             forbiddenReferences(file.readText(), domainFeatures + "telemetry").map { "${file.name} $it" }
         }
         assertEquals(emptyList(), outward)
-        val inward = mainSources.filter { packageOf(it.readText()) in domainFeatures.map { feature -> "ch.nokillswit.$feature" } }
+        val inward = mainSources.filter { file -> domainFeatures.any { belongsTo(file.readText(), it) } }
             .flatMap { file -> forbiddenReferences(file.readText(), listOf("toadie")).map { "${file.name} $it" } }
         assertEquals(emptyList(), inward)
+    }
+
+    @Test
+    fun `a subpackage of a feature is scanned as that feature`() {
+        // auth/sso/ (1.9.0) declares ch.nokillswit.auth.sso: an exact package match would leave it out of every domain rule above.
+        val sso = "package ch.nokillswit.auth.sso\n\nimport ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH"
+        assertTrue(belongsTo(sso, "auth") && !belongsTo(sso, "users") && !belongsTo(sso, "authz"))
+        assertTrue(belongsTo("package ch.nokillswit.auth", "auth") && !belongsTo("package ch.nokillswit.authz", "auth"))
+        assertTrue(mainSources.any { belongsTo(it.readText(), "auth") && packageOf(it.readText()) == "ch.nokillswit.auth.sso" })
+        assertTrue(domainDependencies().getValue("auth").contains("users"))
     }
 
     @Test

@@ -9,6 +9,8 @@ import ch.nokillswit.auth.MfaChallenges
 import ch.nokillswit.auth.MfaVerifyRequest
 import ch.nokillswit.auth.PasswordResetConfirmRequest
 import ch.nokillswit.auth.RefreshRequest
+import ch.nokillswit.auth.sso.SsoConfig
+import ch.nokillswit.auth.sso.SsoHttpResponse
 import ch.nokillswit.users.User
 import ch.nokillswit.users.UserCreateRequest
 import ch.nokillswit.users.UserRole
@@ -107,5 +109,10 @@ class SecretToStringTest {
         )
         assertMasked(linking.toString(), "browserUrl=https://browser.example.com")
         assertTrue("evidenceHosts=EvidenceHosts([ci.example.com, *.example.org])" in linking.toString(), linking.toString())
+        // The Okta sign-in's client secret (`auth/sso/SsoConfig.kt`): masked, with the provider's host (not its URL) kept.
+        val sso = SsoConfig("Okta", "https://idp.example.com/oauth2/default", "client-id-x", secret, "https://h.example.com/cb", false)
+        assertMasked(sso.toString(), "issuerHost=idp.example.com")
+        assertFalse("oauth2" in sso.toString() || "client-id-x" in sso.toString(), "neither the issuer's path nor the client id: $sso")
+        assertEquals("SsoHttpResponse(status=200)", SsoHttpResponse(200, secret).toString())
     }
 }

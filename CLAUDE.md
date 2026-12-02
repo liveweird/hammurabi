@@ -92,7 +92,7 @@ application is wired declaratively in `server/src/main/resources/application.yam
 `ktor.application.modules` — each entry is a fully-qualified extension function on `Application`
 (e.g. `ch.nokillswit.plugins.HttpKt.configureHttp`). **Module order is load-bearing**: base plugins
 (Http → SecurityHeaders → Monitoring → Serialization → Security → RateLimits → ErrorHandling → OpenTelemetry → AutoHeadResponse → Resources) →
-infra (Mail → Crypto → Toadie → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, the Toadie outbox sweep, auth, password
+infra (Mail → Crypto → Toadie → SSO → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, the Toadie outbox sweep, auth, password
 reset, telemetry reads) → `RoutingKt.configureRouting` strictly last (the SPA catch-all). `configureDatabase` publishes the services into
 `Application.attributes` via `AttributeKey`s. To add a cross-cutting concern, create a `configureXxx()` extension under `plugins/` and register it
 in `application.yaml`; do not call it from `main.kt`. There is no DI framework — services travel via `attributes`.

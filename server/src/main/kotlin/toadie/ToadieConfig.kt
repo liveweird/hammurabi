@@ -8,9 +8,11 @@ import ch.nokillswit.infra.outbound.Origin
 import ch.nokillswit.infra.outbound.SelfManagedHosts
 import ch.nokillswit.infra.outbound.isDevelopmentReachable
 import ch.nokillswit.infra.outbound.isDnsName
+import ch.nokillswit.infra.outbound.originOf
 import ch.nokillswit.infra.outbound.parseLiteralAddress
 import ch.nokillswit.infra.outbound.parseSelfManagedHosts
 import io.ktor.server.config.ApplicationConfig
+import java.net.URI
 
 private const val MIN_RESYNC_SECONDS = 300L
 private const val MAX_RESYNC_SECONDS = 604_800L
@@ -18,8 +20,6 @@ private const val MAX_RESYNC_SECONDS = 604_800L
 private const val MIN_OUTBOX_INTERVAL_SECONDS = 15
 private const val MAX_OUTBOX_INTERVAL_SECONDS = 3_600
 private const val MAX_API_KEY_LENGTH = 512
-private const val HTTPS_PORT = 443
-private const val HTTP_PORT = 80
 
 /**
  * Toadie's bound on a rule's `url` (6.4) and on a waiver's (6.5), and the longest tail a link adds to the origin: `/adrs/` and an id of
@@ -102,7 +102,9 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     val evidenceHosts = EvidenceHosts.parse(config.property("toadie.evidenceHosts").getString(), "toadie.evidenceHosts")
     val cidrs = config.property("toadie.allowedCidrs").getString()
     val apiKey = config.property("toadie.apiKey").getString().trim().ifEmpty { null }
-    val hosts = hostsFor(baseUrl?.let(::originOf), cidrs, developmentMode)
+    // A validated base URL always has a scheme and a host (`validatedAppUrlOrigin`), so its origin is never null.
+    val origin = baseUrl?.let { checkNotNull(originOf(URI(it))) }
+    val hosts = hostsFor(origin, cidrs, developmentMode)
     if (!enabled) return ToadieConfig(null, resync, outboxEnabled, outboxInterval, browserUrl, evidenceHosts)
     checkNotNull(baseUrl) { "toadie.enabled requires TOADIE_BASE_URL (toadie.baseUrl)" }
     checkNotNull(apiKey) { "toadie.enabled requires TOADIE_API_KEY (toadie.apiKey)" }
@@ -116,16 +118,8 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
         "mail.appUrl is too long for the rule's and the waivers' link back to the ADR " +
             "(Toadie accepts a url of at most $MAX_RULE_URL_LENGTH characters)"
     }
-    val connection = ToadieConnection(baseUrl, originOf(baseUrl), apiKey, hosts)
+    val connection = ToadieConnection(baseUrl, checkNotNull(origin), apiKey, hosts)
     return ToadieConfig(connection, resync, outboxEnabled, outboxInterval, browserUrl, evidenceHosts)
-}
-
-/** The scheme, lower-cased host (brackets of an IPv6 literal dropped, as OkHttp reports it) and port of a validated origin. */
-private fun originOf(baseUrl: String): Origin {
-    val uri = java.net.URI(baseUrl)
-    val scheme = uri.scheme.lowercase()
-    val port = uri.port.takeIf { it != -1 } ?: if (scheme == "https") HTTPS_PORT else HTTP_PORT
-    return Origin(scheme, uri.host.lowercase().removePrefix("[").removeSuffix("]"), port)
 }
 
 /**

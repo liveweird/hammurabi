@@ -4,6 +4,7 @@ import ch.nokillswit.infra.outbound.BlockedHostException
 import ch.nokillswit.infra.outbound.GuardedDns
 import ch.nokillswit.infra.outbound.isDevelopmentReachable
 import ch.nokillswit.infra.outbound.isNeverAllowed
+import ch.nokillswit.infra.outbound.originOf
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.UUID
@@ -22,6 +23,18 @@ import kotlin.test.assertTrue
  * (the real OkHttp engine, the real Toadie client) are `ToadieOutboundGuardTest`'s.
  */
 class OutboundGuardTest {
+
+    @Test
+    fun `originOf reads scheme, lower-cased host without IPv6 brackets and the effective port, or nothing`() {
+        fun origin(url: String) = originOf(java.net.URI(url))?.let { Triple(it.scheme, it.host, it.port) }
+        assertEquals(Triple("https", "idp.example.com", 443), origin("HTTPS://IDP.Example.com/path"))
+        assertEquals(Triple("http", "idp.example.com", 80), origin("http://idp.example.com"))
+        assertEquals(Triple("https", "idp.example.com", 8443), origin("https://idp.example.com:8443/x"))
+        assertEquals(Triple("http", "::1", 8081), origin("http://[::1]:8081"))
+        assertEquals(null, origin("//idp.example.com/x"))
+        assertEquals(null, origin("https:/path-only"))
+        assertEquals(null, origin("mailto:a@example.com"))
+    }
 
     private fun ipv4(a: Int, b: Int, c: Int, d: Int): InetAddress =
         InetAddress.getByAddress(byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte()))

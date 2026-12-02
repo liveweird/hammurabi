@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, Navigate, useNavigate, useParams } from "react-router-dom";
-import { Button, Group, Paper, Stack } from "@mantine/core";
+import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getUser, setUserLanguage, updateUser } from "../api/users";
@@ -18,6 +18,8 @@ import PageHeader from "../components/PageHeader";
 import { FORM_MAX_WIDTH } from "../utils/layout";
 import { usersPath } from "../utils/userLinks";
 import FormErrorAlert from "../components/FormErrorAlert";
+import { useLoginOptions, useUserSsoIdentity } from "../hooks/useSsoQueries";
+import UserSsoIdentityPanel from "../components/UserSsoIdentityPanel";
 import styles from "../components/AccountForm.module.css";
 
 export default function EditUser() {
@@ -43,6 +45,10 @@ export default function EditUser() {
     enabled: idIsValid && admin,
     retry: false,
   });
+
+  // Only an account that holds an identity gets the save hint; the panel shares both reads (same keys).
+  const ssoIdentity = useUserSsoIdentity(id, idIsValid && admin).data?.identity ?? null;
+  const ssoProvider = useLoginOptions(idIsValid && admin).data?.sso?.label ?? t("auth.ssoProviderFallback");
 
   // Derived, not effect-set: initialize applies once (the guarded-initialize idiom).
   if (data && !form.initialized) {
@@ -116,6 +122,7 @@ export default function EditUser() {
                     {error}
                   </FormErrorAlert>
                 )}
+                {ssoIdentity && <Text size="xs" c="dimmed">{t("users.ssoSaveHint", { provider: ssoProvider })}</Text>}
                 <Group justify="flex-end" gap="xs" className={styles.actions}>
                   <Button component={RouterLink} to={usersPath} variant="default">
                     {t("common.action.cancel")}
@@ -126,6 +133,15 @@ export default function EditUser() {
                 </Group>
               </Stack>
             </form>
+          )}
+          {data && (
+            <UserSsoIdentityPanel
+              userId={id}
+              administrator={data.roles.includes("ADMIN")}
+              emailMfaEnabled={!data.disabledFeatures.includes("MFA")}
+              self={getUserId() === id}
+              unsavedChanges={form.isDirty()}
+            />
           )}
         </Stack>
       </Paper>

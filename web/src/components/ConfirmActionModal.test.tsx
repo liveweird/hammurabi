@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import ConfirmActionModal from "./ConfirmActionModal";
 import { renderWithProviders, screen } from "../test/render";
 
-function renderModal(props: { loading?: boolean; onClose?: () => void; onConfirm?: () => void }) {
+function renderModal(props: { loading?: boolean; onClose?: () => void; onConfirm?: () => void; error?: string | null }) {
   return renderWithProviders(
     <ConfirmActionModal
       opened
@@ -14,6 +14,7 @@ function renderModal(props: { loading?: boolean; onClose?: () => void; onConfirm
       confirmLabel="Apply"
       onConfirm={props.onConfirm ?? (() => {})}
       loading={props.loading}
+      error={props.error}
     />,
   );
 }
@@ -36,5 +37,10 @@ describe("ConfirmActionModal", () => {
     renderModal({ onClose, loading: true });
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("an action failure shows inside the modal", () => {
+    renderModal({ error: "Removing failed (500)" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Removing failed (500)");
   });
 });

@@ -12,7 +12,8 @@ const ROLES_KEY = "hammurabi.auth.roles";
 
 type FetchMock = ReturnType<typeof vi.fn>;
 
-const STORED_USER = { id: 7, name: "Bob Basic", email: "bob@example.com", roles: [] as string[] };
+// MFA in `disabledFeatures` = email MFA off: an account that may use single sign-on.
+const STORED_USER = { id: 7, name: "Bob Basic", email: "bob@example.com", roles: [] as string[], disabledFeatures: ["MFA"] };
 
 function PathProbe() {
   const location = useLocation();
@@ -33,6 +34,9 @@ function renderEdit(route = "/users/7/edit") {
 function mockGetAndPut(mockFetch: FetchMock, putStatus = 204, putBody: unknown = null) {
   mockFetch.mockImplementation((url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
+    // The SSO panel's own reads: Okta off and no assigned identity, so it stays out of the way of these tests.
+    if (method === "GET" && url === "/api/v1/login/options") return Promise.resolve(jsonResponse(200, { sso: null }));
+    if (method === "GET" && url === "/api/v1/users/7/sso") return Promise.resolve(jsonResponse(200, { identity: null }));
     if (method === "GET" && url === "/api/v1/users/7") {
       return Promise.resolve(jsonResponse(200, STORED_USER));
     }
@@ -181,6 +185,76 @@ describe("EditUser page", () => {
     await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     expect(await screen.findByText(/already used by another account/i)).toBeInTheDocument();
+  });
+
+  test.each([
+    ["an administrator", { roles: ["ADMIN"], disabledFeatures: ["MFA"] }, /Administrator accounts cannot use single sign-on/],
+    ["an account with email MFA on", { roles: [], disabledFeatures: [] }, /Accounts that use email MFA cannot use single sign-on/],
+  ])("with Okta on, %s sees why it cannot be linked", async (_name, account, reason) => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/v1/users/7") return Promise.resolve(jsonResponse(200, { ...STORED_USER, ...account }));
+      if (url === "/api/v1/login/options") return Promise.resolve(jsonResponse(200, { sso: { label: "Okta" } }));
+      if (url === "/api/v1/users/7/sso") return Promise.resolve(jsonResponse(200, { identity: null }));
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    renderEdit();
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
+  });
+
+  test("with Okta on, an eligible account gets the assignment form under the user form", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/v1/users/7") return Promise.resolve(jsonResponse(200, STORED_USER));
+      if (url === "/api/v1/login/options") return Promise.resolve(jsonResponse(200, { sso: { label: "Okta" } }));
+      if (url === "/api/v1/users/7/sso") return Promise.resolve(jsonResponse(200, { identity: null }));
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    renderEdit();
+    expect(await screen.findByLabelText("OIDC subject")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
+  });
+
+  function mockWithIdentity(identity: { issuer: string; subject: string } | null, user: object = STORED_USER) {
+    mockFetch.mockImplementation((url: string) => {
+      if (url === "/api/v1/users/7") return Promise.resolve(jsonResponse(200, user));
+      if (url === "/api/v1/login/options") return Promise.resolve(jsonResponse(200, { sso: { label: "Okta" } }));
+      if (url === "/api/v1/users/7/sso") return Promise.resolve(jsonResponse(200, { identity }));
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+  }
+
+  test("an account that holds an identity gets the save hint naming the provider; one without gets none", async () => {
+    mockWithIdentity({ issuer: "https://example.okta.com", subject: "00u-abc" });
+    const view = renderEdit();
+    expect(await screen.findByText(/Saving a changed email or role signs the user out\. Their sign-in through Okta stops working/)).toBeInTheDocument();
+    view.unmount();
+    mockWithIdentity(null);
+    renderEdit();
+    await screen.findByLabelText("OIDC subject");
+    expect(screen.queryByText(/Saving a changed email or role signs the user out/)).not.toBeInTheDocument();
+  });
+
+  test("assigning waits while the user form has unsaved changes", async () => {
+    mockWithIdentity(null);
+    const user = userEvent.setup();
+    renderEdit();
+    const subject = await screen.findByLabelText("OIDC subject");
+    const name = screen.getByLabelText(/^name/i) as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe("Bob Basic"));
+    await user.type(subject, "00uNew");
+    expect(screen.getByRole("button", { name: "Assign identity" })).toBeEnabled();
+    await user.type(name, "x");
+    expect(screen.getByRole("button", { name: "Assign identity" })).toBeDisabled();
+    expect(screen.getByText(/Save or discard the changes to the account above first/)).toBeInTheDocument();
+  });
+
+  test("the signed-in administrator removing their own stale identity is told they are signed out", async () => {
+    localStorage.setItem("hammurabi.auth.userId", "7");
+    mockWithIdentity({ issuer: "https://example.okta.com", subject: "00u-abc" }, { ...STORED_USER, roles: ["ADMIN"] });
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(await screen.findByRole("button", { name: "Remove identity" }));
+    expect(await screen.findByText(/removing the identity signs you out of every session/)).toBeInTheDocument();
   });
 
   test("404 on load shows the not-found alert with a back link", async () => {

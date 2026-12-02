@@ -19,6 +19,10 @@ type PasswordUpdateBody =
 type FeaturesUpdateBody =
   paths["/api/v1/users/{id}/features"]["put"]["requestBody"]["content"]["application/json"];
 export type Feature = FeaturesUpdateBody["disabledFeatures"][number];
+export type UserSsoIdentityResponse =
+  paths["/api/v1/users/{id}/sso"]["get"]["responses"]["200"]["content"]["application/json"];
+type UserSsoIdentityBody =
+  paths["/api/v1/users/{id}/sso"]["put"]["requestBody"]["content"]["application/json"];
 
 type UserListQuery = {
   page: number;
@@ -80,6 +84,22 @@ export async function updateUser(id: number, body: UserUpdateBody): Promise<void
 
 export async function deleteUser(id: number): Promise<void> {
   await voidRequest(`/api/v1/users/${id}`, { method: "DELETE" });
+}
+
+/** The Okta identity an ADMIN assigned to the user (`identity` is null when there is none). */
+export async function getUserSsoIdentity(id: number): Promise<UserSsoIdentityResponse> {
+  return jsonRequest<UserSsoIdentityResponse>(`/api/v1/users/${id}/sso`);
+}
+
+/** Assigns the provider's `sub` to the user (ADMIN only; the issuer is the deployment's). Signs the user out everywhere. */
+export async function setUserSsoIdentity(id: number, subject: string): Promise<void> {
+  const body: UserSsoIdentityBody = { subject };
+  await voidRequest(`/api/v1/users/${id}/sso`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+/** Removes the assigned identity (open while the sign-in is off). Signs the user out everywhere. */
+export async function deleteUserSsoIdentity(id: number): Promise<void> {
+  await voidRequest(`/api/v1/users/${id}/sso`, { method: "DELETE" });
 }
 
 /** Wholesale-replace the user's disabled-feature set (ADMIN only). */

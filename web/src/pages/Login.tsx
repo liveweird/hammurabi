@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Anchor, Button, Center, Divider, PasswordInput, PinInput, Stack, Text, TextInput } from "@mantine/core";
 import { isEmail, isNotEmpty, useForm } from "@mantine/form";
-import { useQuery } from "@tanstack/react-query";
-import { isMfaChallenge, login, loginOptions, ssoReturnLocation, startSsoLogin, verifyMfa, type MfaChallenge } from "../api/auth";
+import { isMfaChallenge, login, ssoReturnLocation, startSsoLogin, verifyMfa, type MfaChallenge } from "../api/auth";
 import { saveErrorMessage } from "../utils/saveError";
 import { consumeSignedOut, notifyAuthChange, pendingSignedOut, signInDestination, type SignInLocationState } from "../auth";
+import { useLoginOptions } from "../hooks/useSsoQueries";
 import AuthCard from "../components/AuthCard";
 import { MAX_EMAIL_LENGTH } from "../utils/userForm";
 import FormErrorAlert from "../components/FormErrorAlert";
@@ -28,7 +28,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [ssoError, setSsoError] = useState<SsoError | null>(() => ssoErrorFromHash(location.hash));
   // Public and constant; a failed load simply leaves password sign-in on its own (no retry loop, no alert).
-  const options = useQuery({ queryKey: ["loginOptions"], queryFn: loginOptions, retry: false, staleTime: 60_000 });
+  const options = useLoginOptions();
   const sso = options.data?.sso ?? null;
   // Read during render without mutating the handoff. React may discard this render (for example
   // when a lazy sibling suspends); consume only after this Login instance actually commits.

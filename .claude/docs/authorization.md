@@ -28,7 +28,8 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   non-revocation, then does **one** `userService.read(userId)` to confirm the user is still active
   (soft-delete-filtered) and pick up their current roles/email, **requires the signed
   refresh-token `credentialRevision` to equal `users.credential_revision`**. Every password
-  change/reset/bootstrap rotation increments that revision atomically with the hash update, so
+  change/reset/bootstrap rotation increments that revision atomically with the hash update (and, for an account that holds an Okta
+  identity, so do its assignment, removal, an email or role change and enabling MFA: `persistence.md` "The Okta identity (V29)"), so
   even changes in the same millisecond invalidate earlier credentials. Missing or malformed
   revision claims are rejected. The refresh token is **rotated**: after those checks pass, its `jti` is claimed
   with one atomic insert into the blocklist (`TokenBlocklistService.claimRefresh`, until the token's own expiry) and a fresh

@@ -259,7 +259,7 @@ class UserRoutesTest {
     // Over HTTP the caller of a DELETE is always an ACTIVE admin (the per-request check), so a delete that finds its target
     // to be the last admin is only reachable as a race: the caller is itself soft-deleted between the access check and the
     // locked admin count. Deterministic with a raw transaction that deletes the caller and stays open until the DELETE
-    // waits on the admin rows' FOR UPDATE lock; the commit then makes the target the only admin left.
+    // waits on the admin rows' FOR NO KEY UPDATE lock; the commit then makes the target the only admin left.
     @Test
     fun `a delete whose caller is deleted concurrently finds the target the last admin and is 409`() = testApplication {
         usePostgresTestcontainer()
@@ -276,7 +276,7 @@ class UserRoutesTest {
                     try {
                         coroutineScope {
                             val deleting = async { client.delete("/api/v1/users/${solo.id}") }
-                            awaitLockWait("FOR UPDATE")
+                            awaitLockWait("FOR NO KEY UPDATE")
                             raw.commit()
                             val refused = deleting.await()
                             assertEquals(HttpStatusCode.Conflict, refused.status)

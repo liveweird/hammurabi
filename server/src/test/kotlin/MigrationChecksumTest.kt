@@ -48,6 +48,7 @@ class MigrationChecksumTest {
         "V26__create_adr_waivers.sql" to 865522331,
         "V27__waiver_extension.sql" to 1046691488,
         "V28__create_adr_waiver_reminders.sql" to -2067679789,
+        "V29__user_sso_identity.sql" to -1102784253,
     )
 
     @Test

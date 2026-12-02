@@ -67,7 +67,7 @@ valid - refresh or sign in again"; the audit event is coalesced to one per user 
 unaudited and never reach the database. Nothing is cached: a logout, an admin delete, a demotion/promotion or a
 password change/reset ends the token on its very next request, on any replica (the old 30-second verdict cache,
 `REVOCATION_CACHE_TTL_MS`, is gone); the price is one primary-key read per request (about 1 ms). A role change does NOT bump the
-credential revision, so the SPA's `401` -> `/refresh` succeeds with the new roles. Not compared: the MFA flag and
+credential revision, so the SPA's `401` -> `/refresh` succeeds with the new roles (**exception:** on an account that holds an Okta identity, any role change, an email change and enabling MFA bump it, as does assigning or removing the identity itself: `persistence.md` "The Okta identity (V29)"). Not compared: the MFA flag and
 other feature flags (they ride the token until the next refresh), lockout, name/email/language. Pinned by
 `StaleAccessTokenTest`. **A lookup that THROWS inside the JWT `validate` block
 (database unreachable, pool acquire timeout) is an outage, not a bad token:** ported from
@@ -125,7 +125,7 @@ own expiry (<= 15 min; only a logout blocklists an access token, and the per-req
 delete, role change or password change). `POST /api/v1/logout` revokes the access token it is
 called with and the one refresh token the client sends in the body (best-effort; both jtis go to the blocklist); it does
 NOT end other pairs of the same user. What does end every outstanding refresh token of a user is a password
-change/reset/bootstrap rotation (the `credential_revision` bump) or an admin deleting the account (`/refresh` re-reads
+change/reset/bootstrap rotation (the `credential_revision` bump; for an account with an Okta identity also its assignment, removal, an email or role change and enabling MFA, `persistence.md` "The Okta identity (V29)") or an admin deleting the account (`/refresh` re-reads
 the user), and the same events end the ACCESS token at its next request (the per-request check above); an idle session
 also ends at the refresh TTL. The cost is one `revoked_tokens` row per refresh (about one per
 15 minutes per active session, pruned at the next revoke once expired). The SPA copes with two tabs sharing one session
@@ -293,8 +293,8 @@ on top of the one-request-per-minute throttle. The async task that finds the acc
 audits `password_reset.stale_account` (userId) and sends nothing. A grant dies on **use** (confirming deletes every grant
 of that user), a **password change** (the captured `credential_revision` no longer matches), an **email change** (the captured
 `email` no longer matches - a Flow deviation from Toadie, whose `auth_version` moves on email edits; the credential revision moves
-only on password changes and must stay that way), an account **soft delete** and **expiry**; a role change does not
-invalidate it. The email renders through `LocalizedText` in the RECIPIENT'S stored language (V1 `users.language`, EN fallback);
+only on password changes and must stay that way, except for the Okta-identity events of an account that holds one: `persistence.md` "The Okta identity (V29)"), an account **soft delete** and **expiry**; a role change does not
+invalidate it (except on an account holding an Okta identity). The email renders through `LocalizedText` in the RECIPIENT'S stored language (V1 `users.language`, EN fallback);
 no email carries a password.
 
 The link is `<mail.appUrl>/reset-password/confirm#token=…`. The token sits in the URL **fragment**, which never reaches the

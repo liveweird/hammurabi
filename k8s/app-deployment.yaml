@@ -150,6 +150,27 @@ spec:
                   name: hammurabi-secrets
                   key: TOADIE_API_KEY
                   optional: true
+            # The optional Okta sign-in (README "Connecting to Okta", security.md "SSO login (OIDC)"): OFF. To turn it on set SSO_ENABLED
+            # "true", SSO_ISSUER to Okta's https issuer (a public DNS name, copied exactly from its discovery document), SSO_CLIENT_ID, and
+            # SSO_REDIRECT_URI to https://<host>/api/v1/login/sso/callback (blank = MAIL_APP_URL above + that path), and add SSO_CLIENT_SECRET
+            # to the Secret (`--from-literal=SSO_CLIENT_SECRET=...`); an incomplete set refuses startup. The secret is never a plain `value:`.
+            # Egress to the issuer on 443 is already allowed for public addresses (k8s/network-policies.yaml).
+            - name: SSO_ENABLED
+              value: "false"
+            - name: SSO_LABEL
+              value: ""
+            - name: SSO_ISSUER
+              value: ""
+            - name: SSO_CLIENT_ID
+              value: ""
+            - name: SSO_REDIRECT_URI
+              value: ""
+            - name: SSO_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: hammurabi-secrets
+                  key: SSO_CLIENT_SECRET
+                  optional: true
           # Local render placeholder. apply-local.sh substitutes an immutable per-build tag
           # before kubectl sees the manifest; OrbStack shares Docker's image store.
           image: hammurabi-app:local-build

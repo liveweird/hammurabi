@@ -109,6 +109,15 @@ side on one machine; host ports bind to 127.0.0.1:
   pass `--image`. Never run these scripts against the default stack to "try them": it holds real data. Runbook:
   `.claude/docs/persistence.md` "Backup and restore".
 
+- **Okta sign-in (optional, off by default):** the guide, the Okta application settings and every `SSO_*` variable are in the README ("Connecting to Okta" and
+  the configuration table); the rules are `.claude/docs/security.md` "SSO login (OIDC)". Compose passes the `SSO_*` variables through from your shell or an
+  `.env` file (the client secret never goes into a tracked file); Kubernetes takes the plain values from `app-deployment.yaml` and `SSO_CLIENT_SECRET` from
+  `hammurabi-secrets`. With the sign-in on, startup is refused when a setting is missing or malformed (the log names the key, never the value); check with
+  `curl -s <app>/api/v1/login/options` (`{"sso":{"label":"Okta"}}` on, `{"sso":null}` off). **To try the whole flow locally without an Okta tenant,** use the
+  isolated stub-provider stack of the e2e suite, never the default stack:
+  `docker compose -p hammurabi-sso-e2e -f docker-compose.yaml -f e2e/compose.sso.yaml up -d --build --wait` (app on 19090, Mailpit 18031, the stub issuer on
+  `http://127.0.0.1:19091`; `e2e/README.md` "Okta sign-in journey"), then `down -v`. It runs in development mode, which is what lets it call an `http` issuer.
+
 The root `Dockerfile` is a 3-stage build: (1) Node 24.22.1 builds `web/dist` (`npm ci
 --legacy-peer-deps`), (2) Temurin 21.0.13+9 JDK on Ubuntu 24.04 Noble runs `:server:installDist`
 with the committed Gradle project and plugin locks, (3) the matching Temurin JRE bundles the

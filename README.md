@@ -183,6 +183,72 @@ OrbStack without `/var/run/docker.sock`, export `DOCKER_HOST=unix://$HOME/.orbst
 first. See [dependency maintenance](.claude/docs/dependencies.md) for compatibility pins,
 automated updates, and runtime verification. The gates, timed the way CI runs them: `scripts/gates.sh [server|web|e2e|all]`.
 
+## Connecting to Okta
+
+Hammurabi can offer **Sign in with Okta** beside the password form. It is off by default (`SSO_ENABLED=false`): the login page shows
+no button and the three sign-in routes answer `404`. When it is on, an **existing** account that an ADMIN has linked to an Okta
+identity signs in through Okta and gets the ordinary Hammurabi session; roles, language and every guard stay in Hammurabi, and the
+password keeps working (it is the break-glass if Okta is down). Nothing creates an account from Okta (no just-in-time provisioning).
+
+This was built and tested against an in-repo **stub identity provider** (`e2e/stub-idp`, the isolated stack in
+[`e2e/README.md`](e2e/README.md) "Okta sign-in journey"), not against a live Okta tenant: before relying on it, check step 1's claims
+against your own tenant and sign in once with a throwaway account.
+
+**1. Create the Okta application.** In the Okta admin console: Applications → Applications → Create App Integration → **OIDC - OpenID
+Connect** → **Web Application**. Then:
+
+- Grant type: **Authorization Code** (Hammurabi always sends PKCE, S256; turn on **Require PKCE** if your tenant offers it).
+- Client authentication: **client secret** (Hammurabi sends it to the token endpoint as `client_secret_basic`).
+- Sign-in redirect URI: `https://<your-hammurabi-host>/api/v1/login/sso/callback`, exactly that path. It is `SSO_REDIRECT_URI`, which
+  defaults to `MAIL_APP_URL` plus that path, so with `MAIL_APP_URL` set to your public origin you need not set it.
+- No sign-out redirect URI is needed: signing out of Hammurabi is local only and never calls Okta.
+- Assign the users or groups who may sign in (Assignments tab). An unassigned person is refused by Okta before Hammurabi sees them.
+- Copy the client ID and the client secret from the General tab.
+- Hammurabi asks for the scopes `openid email` (fixed, not configurable). **The ID token must carry `email` and `email_verified`
+  (`true`)**: a sign-in is matched on the account's linked subject AND a verified email equal to the account's email. The default
+  custom authorization server (`https://<org>.okta.com/oauth2/default`) does this for the `email` scope; **confirm it for your own
+  authorization server** (decode a test ID token, or use Okta's token preview) before you roll this out.
+
+**2. Find the issuer.** `https://<org>.okta.com/oauth2/default` for the default custom authorization server, or
+`https://<org>.okta.com` for the org authorization server (use your custom domain if you have one and Okta reports it). Tenants on `oktapreview.com` and `okta-emea.com` work the same way. Open
+`<issuer>/.well-known/openid-configuration` and copy its `issuer` value **exactly**: Hammurabi compares it byte for byte (no trailing-slash
+folding) with the discovery document and the ID token's `iss`. Every endpoint the discovery document names must sit on the issuer's own
+origin, which holds for Okta — check this in your tenant's discovery document (`<issuer>/.well-known/openid-configuration`).
+
+**3. Configure Hammurabi.** Set `SSO_ENABLED=true`, `SSO_ISSUER`, `SSO_CLIENT_ID` and `SSO_CLIENT_SECRET` (and `SSO_REDIRECT_URI` unless
+`MAIL_APP_URL` is your public origin); the full list is in the table below. Keep the client secret in a secret store, never in git:
+`docker-compose.yaml` passes it through from your shell or an `.env` file, and `k8s/app-deployment.yaml` reads it from the
+`hammurabi-secrets` Secret (`SSO_CLIENT_SECRET`, optional; the other values are plain `value:` entries there). With the sign-in on and a
+value missing or malformed, **startup is refused** and the log names the setting (never its value). In production the issuer and the
+redirect URI must be `https`, and the issuer's host must be a public DNS name that resolves to public addresses (an address literal,
+a private address and an internal CA are refused; see `BACKLOG.md`). Production egress needs 443 to the issuer's origin, which
+`k8s/network-policies.yaml` already allows for public addresses. The issuer must be on the default https port (443), or the network policy needs an egress rule for its port.
+
+**4. Check it.** `curl -s https://<your-hammurabi-host>/api/v1/login/options` answers `{"sso":{"label":"Okta"}}` when the sign-in is on and
+`{"sso":null}` when it is off.
+
+**5. Link each person.** An ADMIN opens **Users → the person → Edit** and, in the *Single sign-on* panel, enters the person's Okta
+**subject** (the `sub` claim of their ID token; for Okta it is the user's ID, `00u…`, shown in the user's profile in the Okta admin
+console; confirm it against a token, it is case-sensitive). There is no approve-on-first-sign-in step: an unlinked person is refused.
+
+- **Who can be linked.** Regular (`USER`) accounts without email MFA only. An **ADMIN** or an **email-MFA** account cannot be linked
+  (the assignment answers `409`) and keeps using its password; an identity stored before an account was promoted or got MFA is ignored
+  until it is eligible again.
+- **What signs the person out.** Linking, unlinking, an email change, a role change and switching email MFA on for a linked account end every session the person
+  has (password sessions too). A sign-in through Okta needs the account's saved email to equal Okta's verified one, so change the email
+  in both places together.
+- **An identity is unique per active account.** Deleting an account frees its Okta subject for another account.
+- **Password sign-in always stays**, for every account. Lockout is neither consulted nor counted by an Okta sign-in.
+- **Sign-out is local only.** It ends the Hammurabi session; the person's Okta browser session stays open (provider sign-out is in
+  `BACKLOG.md`). The session is the ordinary sliding one, so removing someone in Okta alone does not end a live Hammurabi session:
+  unlink them (or delete the account) in Hammurabi too, which does.
+- **Turning it off.** Set `SSO_ENABLED=false` and restart: the button and the routes go away, and a linked account keeps its password.
+  An identity can still be removed while it is off. Existing sessions run to their normal expiry unless the identity is removed.
+- **Behind a reverse proxy,** the callback URL carries the provider's one-time `code` and `state` in its query string: keep them out of
+  the proxy's access-log format. The app's own traces and logs never hold them.
+
+The design, the checks of every step and the audit events are in `.claude/docs/security.md` "SSO login (OIDC)".
+
 ## Configuration (environment variables)
 
 `server/src/main/resources/application.yaml` is the authoritative reference — every setting there
@@ -265,6 +331,15 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `TOADIE_ALLOWED_CIDRS` | *(blank)* | Comma-separated private ranges (`10.20.0.0/16`, at most /8) that Toadie's host may resolve to; needed only when Toadie sits on a private address. Never allowed, whatever it says: loopback, link-local (`169.254.169.254`), the metadata addresses `100.100.100.200`, `168.63.129.16` and `fd00:ec2::254`, any-local, multicast, `240.0.0.0/4` and the other reserved or translation ranges. |
 | `TOADIE_RESYNC_INTERVAL_SECONDS` | `21600` | How often every rule is pushed to Toadie again, 300..604800 (validated on every boot). |
 | `TOADIE_OUTBOX_ENABLED` / `TOADIE_OUTBOX_INTERVAL_SECONDS` | `true` / `15` | The delivery loop's switch and its tick, 15..3600 seconds (validated on every boot). |
+| `SSO_ENABLED` | `false` | The optional Okta sign-in (`auth/sso/`; 1.9.0; see "Connecting to Okta"): a strict boolean (anything but `true`/`false` refuses startup). Off, the login page shows no button, the three `/api/v1/login/sso/*` routes answer `404` and nothing else below is read except `SSO_RATE_LIMIT_PER_MINUTE`, which is still validated on every boot. |
+| `SSO_ISSUER` | *(blank)* | Required when enabled. The provider's issuer, used **exactly** as written: an absolute URL of at most 512 characters, without credentials, query or fragment, equal to the `issuer` of `<issuer>/.well-known/openid-configuration` (no trailing-slash folding). `https`; production also needs a public DNS name (an address literal, a private or loopback address and an internal CA are refused); development takes `http` and a loopback or private literal, never link-local or a metadata address. Every endpoint the provider names must be on this origin. |
+| `SSO_CLIENT_ID` | *(blank)* | Required when enabled: the Okta application's client ID (at most 512 characters). |
+| `SSO_CLIENT_SECRET` | *(blank)* | Required when enabled: the application's client secret (at most 4096 characters), sent as `client_secret_basic`. A **secret**: never logged, printed or returned; the Kubernetes manifest reads it from `hammurabi-secrets` (`SSO_CLIENT_SECRET`, optional). |
+| `SSO_REDIRECT_URI` | *(blank)* | The sign-in redirect URI registered in Okta; it must end in exactly `/api/v1/login/sso/callback` (`https` in production). Blank defaults to `MAIL_APP_URL` plus that path; with both blank, startup is refused when the sign-in is on. |
+| `SSO_LABEL` | *(blank = `Okta`)* | The provider name on the button ("Sign in with ..."), at most 50 characters. |
+| `SSO_RATE_LIMIT_PER_MINUTE` | *(blank)* | Per-IP bucket on the sign-in routes (start, callback, exchange); blank follows the mode (120 prod / 300 dev); one browser sign-in is three requests. Validated on every boot, but no route rides it while the sign-in is off. |
+| `SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE` | `6` | Calls to Okta's token endpoint one source address may cause in a rolling minute (1..100000; a person's sign-in is one call). Checked first; over it the sign-in is refused with nothing sent. |
+| `SSO_TOKEN_CALLS_PER_MINUTE` | `300` | The process-wide budget of token-endpoint calls in a rolling minute (1..100000); it only caps a distributed flood. |
 | `POSTGRES_JDBC_URL` | `jdbc:postgresql://localhost:5440/hammurabi` | Flyway's JDBC URL. |
 | `POSTGRES_R2DBC_URL` | `r2dbc:postgresql://localhost:5440/hammurabi` | The runtime R2DBC URL. |
 | `POSTGRES_USER` | `hammurabi` | Database user. |

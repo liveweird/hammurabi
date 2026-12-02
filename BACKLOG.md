@@ -1,6 +1,6 @@
 # Product backlog
 
-Updated 2026-12-01. This file tracks **outstanding work only**. Implemented behaviour and release history belong elsewhere:
+Updated 2026-12-02. This file tracks **outstanding work only**. Implemented behaviour and release history belong elsewhere:
 - [README.md](README.md);
 - the [application changelog](web/src/changelog/entries.ts);
 - the topic guides under `.claude/docs/` (the roadmap: `.claude/docs/product.md`).
@@ -55,3 +55,15 @@ Source: `.claude/docs/audit-status.md` (the findings table has the evidence and 
 - [new] **A lapsed REQUESTED row blocks a new request for the same asset until it is withdrawn.** A request whose `requestedUntil` has passed stays `REQUESTED`, so the V26 partial unique index (`uq_adr_waivers_requested`, one `REQUESTED` row per asset and ADR) refuses a fresh request for that asset with `waiver-duplicate` until somebody withdraws or rejects the old one. The index is frozen, so lapsing such requests (a state or a sweep) needs a new migration (S6).
 - [new] **Tell waiver holders and pending requesters when their ADR leaves ACTIVE or is deleted.** Toadie is sent the closing `[]`, but the approved waivers stay `APPROVED` and their holders, and the requesters of the pending requests, are told nothing (the pending ones stay open for the Approver to reject) (S6).
 - [new] **"Overdue" in the weekly conformance report under mixed modes.** With per-asset overrides a rule can mix automated and manual assets; the report's "overdue" counts manual reviews only, and should say so or count stale automated results too (P4 plan).
+
+## 1.9.x Okta sign-in follow-ups
+
+Source: the 1.9.0 plan and the user's decisions of 2026-12-02 (`.claude/docs/security.md` "SSO login (OIDC)" lists what was left out on purpose).
+
+- [new] **Provider (RP-initiated) sign-out for Okta sessions.** Signing out of Hammurabi is local only: the person's Okta browser session stays open, so "Sign in with Okta" signs them straight back in. Ending it at Okta needs the ID token (or a server-side session row) kept at rest, an Okta sign-out redirect URI and a post-logout landing; Toadie, Lettuce and Covenant did it (1.9.0 decision 3a/4a: local only).
+- [new] **An absolute session cap for SSO sessions.** An Okta sign-in gets the ordinary sliding pair, so removing the person in Okta alone does not end a live Hammurabi session (unlinking or deleting the account in Hammurabi does). Flow caps SSO sessions at 8 hours absolute; that touches `Tokens.kt`, `Security.kt` and `TokenBlocklistService.kt` (1.9.0 decision 3).
+- [new] **Approve-and-link, or SSO-only accounts.** 1.9.0 links an Okta subject only when an ADMIN assigns it to an existing regular account (no just-in-time creation, no link-by-email on the first sign-in, no account without a password). Flow and Covenant approve and link by verified email on the first sign-in; Toadie and Lettuce create passwordless accounts. Both change login, reset and bootstrap (1.9.0 decision 1).
+- [new] **An identity provider on a private address or behind an internal CA.** Production refuses an issuer that is an address literal, is not on a public address or needs a certificate outside the JVM's CAs (`SsoHttp`, `infra/outbound`). Port an allow-list like `TOADIE_ALLOWED_CIDRS` and a CA bundle (see "Toadie on an internal CA") for a self-hosted IdP; until then a truststore through `JAVA_OPTS` is the only route.
+- [new] **Identity providers whose endpoints sit on other hosts than the issuer.** Every endpoint the discovery document names (authorization, token, JWKS) must be on the issuer's own origin, so a provider that splits them across hosts (Google) is unsupported by design: the client secret goes only to a host the operator configured. Supporting one needs an explicit endpoint-host allow-list in the config.
+- [new] **A dormant Okta identity becomes live again on demotion or MFA-off.** An account that became an ADMIN or turned on email MFA keeps its stored identity, which is ignored while it is ineligible (and every session ended when it changed); demoting it or switching MFA off makes the old link usable again without an ADMIN touching it. A product call: clear the identity on promotion or MFA, or keep it and say so in the UI.
+- [new] **Re-baseline the two ESTIMATE rows of `scripts/timings/budgets.json` from the first nightly.** The Okta e2e stack's rows (step 5 of 1.9.0) are estimates; set them from the first green nightly run of the isolated SSO stack (`.claude/docs/build-times.md`).

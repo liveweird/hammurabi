@@ -95,6 +95,20 @@ services:
       TOADIE_RESYNC_INTERVAL_SECONDS: "${TOADIE_RESYNC_INTERVAL_SECONDS:-21600}"
       TOADIE_OUTBOX_ENABLED: "${TOADIE_OUTBOX_ENABLED:-true}"
       TOADIE_OUTBOX_INTERVAL_SECONDS: "${TOADIE_OUTBOX_INTERVAL_SECONDS:-15}"
+      # The optional Okta sign-in (auth/sso/, README "Connecting to Okta", security.md "SSO login (OIDC)"): OFF unless SSO_ENABLED=true,
+      # then SSO_ISSUER, SSO_CLIENT_ID and SSO_CLIENT_SECRET are required. SSO_REDIRECT_URI defaults to MAIL_APP_URL plus
+      # /api/v1/login/sso/callback, and MAIL_APP_URL itself defaults to http://localhost:8090 here: on any other host, set MAIL_APP_URL
+      # (or SSO_REDIRECT_URI) to the public URL. The demo runs in development mode, so an http issuer works. Pass-through only:
+      # set them in your shell or an .env file, never here (the client secret is a secret). e2e/compose.sso.yaml overrides them for the stub.
+      SSO_ENABLED: "${SSO_ENABLED:-false}"
+      SSO_LABEL: "${SSO_LABEL:-}"
+      SSO_ISSUER: "${SSO_ISSUER:-}"
+      SSO_CLIENT_ID: "${SSO_CLIENT_ID:-}"
+      SSO_CLIENT_SECRET: "${SSO_CLIENT_SECRET:-}"
+      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-}"
+      SSO_RATE_LIMIT_PER_MINUTE: "${SSO_RATE_LIMIT_PER_MINUTE:-}"
+      SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE: "${SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE:-6}"
+      SSO_TOKEN_CALLS_PER_MINUTE: "${SSO_TOKEN_CALLS_PER_MINUTE:-300}"
     ports:
       - "127.0.0.1:8090:8090"
     # Mirrors the image's HEALTHCHECK (stated here so `depends_on: service_healthy` and the e2e

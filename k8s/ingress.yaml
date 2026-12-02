@@ -2,6 +2,8 @@
 # network-policies.yaml lets only the controller's pods reach the app pod). The app Deployment is written for
 # exactly this: production mode, HTTP_BEHIND_PROXY=true, HTTP_PROXY_HOPS=1.
 #
+# The Okta callback carries a single-use `code` and `state` in its query string: the access-log format should drop query strings on /api/v1/login/sso/callback.
+#
 # The proxy contract the app relies on, satisfied by ingress-nginx's DEFAULTS (use-forwarded-headers=false):
 #   - X-Forwarded-For is REPLACED with the address nginx saw on the connection (the client's own value is moved to
 #     X-Original-Forwarded-For), so it is ONE entry and HTTP_PROXY_HOPS=1 takes it (plugins/Http.kt

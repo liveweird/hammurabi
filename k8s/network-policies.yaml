@@ -104,7 +104,7 @@ spec:
           port: 53
     # Outbound HTTPS (443) and an SMTP relay (587 STARTTLS, 465 implicit TLS, 25) on the public
     # internet — the only server-initiated calls the app makes (the mail transport and, when TOADIE_ENABLED, the Toadie conformance API
-    # at TOADIE_BASE_URL; an operator-enabled OTLP exporter is the one other). Private and
+    # at TOADIE_BASE_URL; an operator-enabled OTLP exporter is the one other; the Okta issuer (SSO_ISSUER, when SSO_ENABLED) is the fourth). Private and
     # link-local ranges are excluded so a compromised pod cannot reach cluster-internal services,
     # other namespaces or the cloud metadata endpoint (169.254.169.254).
     # An in-cluster or private SMTP relay needs its own additional policy, scoped to its address
@@ -124,6 +124,10 @@ spec:
     #       - protocol: TCP
     #         port: 443
     # A public Toadie on 443 is already covered by the rule below.
+    # The Okta sign-in (SSO_ENABLED; README "Connecting to Okta") calls ONE origin, the issuer's (SSO_ISSUER: discovery, token, JWKS),
+    # on 443: a public Okta is already covered by the rule below, and the app refuses a private or internal issuer address in production
+    # (an IdP on a private address is a backlog item), so no extra egress item exists for it. The rule below allows 443 only: an issuer
+    # on any other port needs its own egress item scoped to that port, as the Toadie note above describes.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

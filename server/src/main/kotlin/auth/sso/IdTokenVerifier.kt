@@ -1,5 +1,6 @@
 package ch.nokillswit.auth.sso
 
+import ch.nokillswit.auth.strictLongClaim
 import ch.nokillswit.infra.validation.canonicalEmail
 import ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH
 import ch.nokillswit.users.validateEmail
@@ -58,6 +59,9 @@ class IdTokenVerifier(
         }
         val kid = decoded.keyId
         if (decoded.algorithm != "RS256" || kid.isNullOrEmpty()) throw invalid()
+        // `exp` and `iat` must be integral JSON numbers: the library's own claim coercion would take a JSON null as absent-but-present
+        // and some string forms as a date, so the payload is read the way `/refresh` reads its numeric claims (`strictLongClaim`).
+        if (decoded.strictLongClaim("exp") == null || decoded.strictLongClaim("iat") == null) throw invalid()
         val key = jwks.get { kid !in it.keys }.keys[kid] ?: throw invalid()
         val token = try {
             val verification = JWT.require(Algorithm.RSA256(key, null)).withIssuer(config.issuer)

@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -25,7 +26,9 @@ class StaleServingCacheTest {
     private class Rig(var now: Long = 0L) {
         val loads = AtomicInteger()
         var failing = false
-        val cache = StaleServingCache<Int>(ttlMillis = 1_000, maxStaleMillis = 10_000, refreshIntervalMillis = 100, clock = { now }) {
+        val cache = StaleServingCache<Int>(
+            ttlMillis = 1_000, maxStaleMillis = 10_000, refreshIntervalMillis = 100, negativeMillis = 200, clock = { now },
+        ) {
             val n = loads.incrementAndGet()
             check(!failing) { "upstream down" }
             n
@@ -43,14 +46,62 @@ class StaleServingCacheTest {
     }
 
     @Test
-    fun `with no previous value every call retries and the failure is never cached`() = runBlocking<Unit> {
+    fun `with no previous value a failure is remembered for the negative window, then the next call loads again`() = runBlocking<Unit> {
+        val rig = Rig()
+        rig.failing = true
+        val first = assertFailsWith<IllegalStateException> { rig.cache.get() }
+        assertEquals(1, rig.loads.get())
+        // Inside the window the same failure answers with no fetch at all.
+        rig.now = 199
+        assertSame(first, assertFailsWith<IllegalStateException> { rig.cache.get() })
+        assertEquals(1, rig.loads.get(), "no second fetch inside the negative window")
+        // At the window's end the next caller loads, and a still failing issuer opens a new window.
+        rig.now = 200
+        assertFailsWith<IllegalStateException> { rig.cache.get() }
+        assertEquals(2, rig.loads.get())
+        rig.now = 399
+        assertFailsWith<IllegalStateException> { rig.cache.get() }
+        assertEquals(2, rig.loads.get())
+    }
+
+    @Test
+    fun `a burst of calls during a failure makes one fetch`() = runBlocking<Unit> {
+        val rig = Rig()
+        rig.failing = true
+        repeat(50) { assertFailsWith<IllegalStateException> { rig.cache.get() } }
+        assertEquals(1, rig.loads.get())
+        // Concurrent callers share that one flight as before.
+        val gate = CompletableDeferred<Unit>()
+        val loads = AtomicInteger()
+        val cache = StaleServingCache<Int>(ttlMillis = 1_000, clock = { 0L }) {
+            loads.incrementAndGet()
+            gate.await()
+            error("upstream down")
+        }
+        val callers = List(10) { async(start = CoroutineStart.UNDISPATCHED) { runCatching { cache.get() }.exceptionOrNull() } }
+        yield()
+        gate.complete(Unit)
+        assertTrue(callers.all { it.await() is IllegalStateException })
+        repeat(10) { assertFailsWith<IllegalStateException> { cache.get() } }
+        assertEquals(1, loads.get(), "one fetch for the concurrent callers and the burst after them")
+    }
+
+    @Test
+    fun `a recovery after the negative window loads promptly and clears the failure`() = runBlocking<Unit> {
         val rig = Rig()
         rig.failing = true
         assertFailsWith<IllegalStateException> { rig.cache.get() }
-        assertFailsWith<IllegalStateException> { rig.cache.get() }
-        assertEquals(2, rig.loads.get())
         rig.failing = false
-        assertEquals(3, rig.cache.get())
+        rig.now = 199
+        assertFailsWith<IllegalStateException> { rig.cache.get() }
+        rig.now = 200
+        assertEquals(2, rig.cache.get(), "the first call after the window loads the recovered issuer")
+        assertEquals(2, rig.cache.get())
+        assertEquals(2, rig.loads.get())
+        // A value that later expires and fails is served stale, not rejected: the negative window is only for an empty cache.
+        rig.failing = true
+        rig.now = 1_300
+        assertEquals(2, rig.cache.get())
     }
 
     @Test

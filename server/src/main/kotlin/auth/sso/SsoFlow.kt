@@ -111,6 +111,9 @@ internal class SsoFlow(
             )
         }
         val handoff = stores.issue(resolved.userId, resolved.credentialRevision, bindHash(attempt.bind))
+        // A matched account is a real sign-in: its per-source slot goes back (the process-wide charge stays), so a shared address is
+        // limited in FAILED exchanges, not in successful ones.
+        tokenBudget.releaseSource(source)
         audit("login.sso_handoff_issued", "userId" to resolved.userId.toLong())
         SsoCallbackResult(handoff)
     }

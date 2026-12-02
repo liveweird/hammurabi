@@ -11,6 +11,12 @@
 # two sites, so the Lax attempt cookie really has to survive a cross-site top-level redirect back.
 #
 # The app runs in development mode (what the compose file always does), which is what lets it call an `http` loopback issuer.
+#
+# `name:` below makes the project name the overlay's own, so a forgotten `-p` can never land on the default project. Precedence is `-p`,
+# then `COMPOSE_PROJECT_NAME`, then this `name:`: the CI job's `-p hammurabi-sso-e2e` still wins over its job-level
+# `COMPOSE_PROJECT_NAME: hammurabi`, and so does a `-p` of your own. (A shell that exports `COMPOSE_PROJECT_NAME` would still beat `name:`.)
+name: hammurabi-sso-e2e
+
 services:
   postgres:
     container_name: hammurabi-sso-e2e-postgres

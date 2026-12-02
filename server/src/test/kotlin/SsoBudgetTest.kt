@@ -59,8 +59,15 @@ class SsoBudgetTest {
         assertEquals("/login#sso_error=failed", rig.signIn(user), "and the third does not: the budget was exactly two")
     }
 
+    /** A callback with a code the provider never issued: the token call is sent and fails, so it keeps both charges. */
+    private suspend fun Rig.junkCallback(source: String? = null): String? {
+        forwardedFor = source
+        val attempt = start()
+        return callback(attempt, "junk-code-${attempt.state}").location()
+    }
+
     @Test
-    fun `one source cannot drain the process-wide budget, a second source still gets through`() = testApplication {
+    fun `one source cannot drain the process-wide budget with junk, a second source still gets through`() = testApplication {
         val rig = ssoRig(
             "sso.tokenCallsPerSourcePerMinute" to "2",
             "sso.tokenCallsPerMinute" to "3",
@@ -68,11 +75,13 @@ class SsoBudgetTest {
         )
         val user = linkedSsoUser("sso-source")
         val flood = "203.0.113.1"
-        assertTrue(rig.signIn(user, source = flood).isHandoff())
-        assertTrue(rig.signIn(user, source = flood).isHandoff())
+        // Two junk exchanges are sent (and fail), spending the flood's whole allowance of two.
+        assertEquals("/login#sso_error=failed", rig.junkCallback(flood))
+        assertEquals("/login#sso_error=failed", rig.junkCallback(flood))
+        assertEquals(2, rig.provider.tokenRequests.size)
         val refused = failureAudits {
-            assertEquals("/login#sso_error=failed", rig.signIn(user, source = flood))
-            assertEquals("/login#sso_error=failed", rig.signIn(user, source = flood))
+            assertEquals("/login#sso_error=failed", rig.junkCallback(flood))
+            assertEquals("/login#sso_error=failed", rig.junkCallback(flood))
         }
         // Coalesced (it names no account): one line, the second folded into `suppressed`.
         assertTrue(refused.single().hasKeyValue("reason", "provider_budget_source"))
@@ -85,6 +94,28 @@ class SsoBudgetTest {
             assertEquals("/login#sso_error=failed", rig.signIn(user, source = "203.0.113.3"))
         }
         assertTrue(global.single().hasKeyValue("reason", "provider_budget"))
+    }
+
+    @Test
+    fun `successful sign-ins from one source give their slot back, junk over the limit is still refused`() = testApplication {
+        val rig = ssoRig("sso.tokenCallsPerSourcePerMinute" to "2", "http.behindProxy" to "true")
+        val user = linkedSsoUser("sso-shared-address")
+        val office = "203.0.113.7"
+        // More real sign-ins than the per-source limit, all from one shared address: every one gets its hand-off.
+        repeat(5) { assertTrue(rig.signIn(user, source = office).isHandoff(), "sign-in ${it + 1} from the shared address") }
+        assertEquals(5, rig.provider.tokenRequests.size)
+        // Failed exchanges are what the per-source budget bounds: two are sent, the third is refused with nothing sent.
+        assertEquals("/login#sso_error=failed", rig.junkCallback(office))
+        assertEquals("/login#sso_error=failed", rig.junkCallback(office))
+        assertEquals(7, rig.provider.tokenRequests.size)
+        val refused = failureAudits {
+            assertEquals("/login#sso_error=failed", rig.junkCallback(office))
+        }
+        assertTrue(refused.single().hasKeyValue("reason", "provider_budget_source"))
+        assertEquals(7, rig.provider.tokenRequests.size, "the junk callback over the limit sent nothing")
+        // The documented residual: the failed attempts of the shared address also hold back its real sign-ins until the window moves.
+        assertEquals("/login#sso_error=failed", rig.signIn(user, source = office))
+        assertEquals(7, rig.provider.tokenRequests.size)
     }
 
     @Test
@@ -133,6 +164,12 @@ class SsoBudgetTest {
         assertNull(refunded.charge("a"))
         now += 60_000
         assertNull(refunded.charge("a"), "a minute later the window is empty")
+        // A released source slot frees ONLY the per-source budget: the process-wide charge stays.
+        val released = budget(perSource = 1, global = 2)
+        assertNull(released.charge("a"))
+        released.releaseSource("a")
+        assertNull(released.charge("a"), "the source has its slot back")
+        assertEquals(SsoTokenBudget.REASON_GLOBAL, released.charge("b"), "both calls still count process-wide")
     }
 
     @Test

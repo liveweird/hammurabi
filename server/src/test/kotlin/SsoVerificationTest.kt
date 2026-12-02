@@ -63,6 +63,13 @@ class SsoVerificationTest {
         assertInvalid(rig) { rig.token(issuer = "$ISSUER/other") }
         assertInvalid(rig) { rig.token(expiresAt = NOW.minusSeconds(61)) }
         assertInvalid(rig) { rig.token(issuedAt = null) }
+        // `exp` and `iat` are integral JSON numbers or the token is invalid: not a JSON null, not a string (even a numeric-looking one).
+        for (claim in listOf("exp", "iat")) {
+            val instant = NOW.plusSeconds(if (claim == "exp") 3_600 else -1).epochSecond.toString()
+            assertInvalid(rig) { rig.token(rawTimeClaims = mapOf(claim to null)) }
+            assertInvalid(rig) { rig.token(rawTimeClaims = mapOf(claim to instant)) }
+            assertInvalid(rig) { rig.token(rawTimeClaims = mapOf(claim to "not-a-time")) }
+        }
         assertInvalid(rig) { rig.token(keyPair = rsaKey()) }
         assertInvalid(rig) { rig.token(algorithm = Algorithm.none()) }
         assertInvalid(rig) { rig.token(kid = null) }
@@ -292,6 +299,8 @@ class SsoVerificationTest {
             issuedAt: Instant? = NOW.minusSeconds(1),
             expiresAt: Instant = NOW.plusSeconds(3_600),
             notBefore: Instant? = null,
+            /** Time claims forced to a non-numeric JSON value AFTER the proper ones: null is a JSON null, a String a JSON string. */
+            rawTimeClaims: Map<String, String?> = emptyMap(),
         ): String {
             val builder = JWT.create().withIssuer(issuer).withAudience(*audiences).withExpiresAt(Date.from(expiresAt))
             kid?.let(builder::withKeyId)
@@ -305,6 +314,7 @@ class SsoVerificationTest {
             }
             nonce?.let { builder.withClaim("nonce", it) }
             azp?.let { builder.withClaim("azp", it) }
+            rawTimeClaims.forEach { (name, raw) -> if (raw == null) builder.withNullClaim(name) else builder.withClaim(name, raw) }
             return builder.sign(algorithm)
         }
 

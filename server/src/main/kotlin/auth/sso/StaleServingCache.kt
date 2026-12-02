@@ -10,6 +10,9 @@ internal const val SSO_MAX_STALE_MILLIS = 24 * 60 * 60 * 1000L
 /** The least time between two refresh ATTEMPTS once a value exists (an unknown `kid`, or the retries during an outage). */
 internal const val SSO_REFRESH_INTERVAL_MILLIS = 60 * 1000L
 
+/** How long a failed load with NOTHING servable cached is answered with that same failure, without a new fetch (the negative cache). */
+internal const val SSO_NEGATIVE_CACHE_MILLIS = 5 * 1000L
+
 /**
  * A value an upstream issuer publishes (the discovery document, the JWKS), cached with a TTL and refreshed WITHOUT holding
  * any lock across the network call (`.claude/docs/security.md` "Outbound HTTP calls"). Ported from Toadie's `StaleServingCache`
@@ -21,7 +24,9 @@ internal const val SSO_REFRESH_INTERVAL_MILLIS = 60 * 1000L
  * - **Bounded staleness**: when a refresh fails and a previous value is younger than [ttlMillis] + [maxStaleMillis], that
  *   last good value is served instead; refresh attempts are then spaced [refreshIntervalMillis] apart, so a down issuer
  *   neither blocks sign-ins that need no fresh data nor receives a request per sign-in. With no usable value the load's
- *   failure propagates, and every call retries.
+ *   failure propagates, and is remembered for [negativeMillis] (a short negative cache): callers inside that window get the same
+ *   failure with NO fetch, so a down or blocked issuer costs one outbound attempt (one `outbound.blocked` or DNS WARN line) per
+ *   interval, not one per sign-in; the first caller after it loads again, so a recovery is picked up within the window.
  * - **A deadline is an attempt**: a leader that a caller's own `withTimeout` cancelled DID reach (and wait on) the issuer, so
  *   it counts toward the retry spacing - a hung issuer is asked once per interval, not once per caller. Any other
  *   cancellation (a disconnect) abandons the flight WITHOUT counting (the previous attempt time is restored), so a waiter
@@ -31,10 +36,13 @@ internal class StaleServingCache<T : Any>(
     private val ttlMillis: Long,
     private val maxStaleMillis: Long = SSO_MAX_STALE_MILLIS,
     private val refreshIntervalMillis: Long = SSO_REFRESH_INTERVAL_MILLIS,
+    private val negativeMillis: Long = SSO_NEGATIVE_CACHE_MILLIS,
     private val clock: () -> Long,
     private val loader: suspend () -> T,
 ) {
     private class Entry<T>(val value: T, val loadedAt: Long)
+
+    private class Rejection(val cause: Exception, val at: Long)
 
     private sealed interface Outcome<out T> {
         class Loaded<T>(val value: T) : Outcome<T>
@@ -44,12 +52,14 @@ internal class StaleServingCache<T : Any>(
 
     private sealed interface Step<out T> {
         class Use<T>(val value: T) : Step<T>
+        class Reject(val cause: Exception) : Step<Nothing>
         class Wait<T>(val flight: CompletableDeferred<Outcome<T>>, val fallback: T?) : Step<T>
         class Lead<T>(val flight: CompletableDeferred<Outcome<T>>, val fallback: T?, val previousAttempt: Long) : Step<T>
     }
 
     private val monitor = Any()
     private var entry: Entry<T>? = null
+    private var rejection: Rejection? = null
     private var lastAttempt = Long.MIN_VALUE / 2
     private var flight: CompletableDeferred<Outcome<T>>? = null
 
@@ -61,6 +71,7 @@ internal class StaleServingCache<T : Any>(
         while (true) {
             when (val step = decide(wantFresh)) {
                 is Step.Use -> return step.value
+                is Step.Reject -> throw step.cause
                 is Step.Lead -> return lead(step)
                 is Step.Wait -> when (val outcome = step.flight.await()) {
                     is Outcome.Loaded -> return outcome.value
@@ -78,6 +89,7 @@ internal class StaleServingCache<T : Any>(
         if (current != null && age != null && age < ttlMillis && !wantFresh(current.value)) return Step.Use(current.value)
         val usable = if (current != null && age != null && age < ttlMillis + maxStaleMillis) current.value else null
         flight?.let { return Step.Wait(it, usable) }
+        if (usable == null) rejection?.let { if (now - it.at < negativeMillis) return Step.Reject(it.cause) }
         if (usable != null && now - lastAttempt < refreshIntervalMillis) return Step.Use(usable)
         val mine = CompletableDeferred<Outcome<T>>()
         flight = mine
@@ -103,7 +115,12 @@ internal class StaleServingCache<T : Any>(
             // Also on cancellation (which skips the lines below): the flight must never stay registered with nobody to finish it.
             val problem = failure
             synchronized(monitor) {
-                loaded?.let { entry = Entry(it, clock()) }
+                loaded?.let {
+                    entry = Entry(it, clock())
+                    rejection = null
+                }
+                // Remembered only when nothing servable was left to fall back on (otherwise the refresh interval already spaces it).
+                if (problem != null && step.fallback == null) rejection = Rejection(problem, clock())
                 // An abandoned flight never reached the issuer's answer, so it must not count as an attempt: otherwise the
                 // waiters re-deciding below would serve the old value for a whole interval (a rotated key refused for 60 s).
                 // A caller's own deadline is different: the issuer was asked and did not answer, so the spacing holds.

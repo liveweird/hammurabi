@@ -437,10 +437,20 @@ describe("auth flows", () => {
     expect(ssoReturnLocation(true)).toBeNull();
     startSsoLogin({ pathname: "//example.test/escape" });
     expect(ssoReturnLocation(true)).toBeNull();
+    // The URL parser reads a backslash as a slash and drops a tab or a line break, so each of these would become `//example.test/...`.
+    startSsoLogin({ pathname: "/\\example.test/escape" });
+    expect(ssoReturnLocation(true)).toBeNull();
+    startSsoLogin({ pathname: "/\t/example.test/escape" });
+    expect(ssoReturnLocation(true)).toBeNull();
     startSsoLogin(null);
     expect(ssoReturnLocation(true)).toBeNull();
     sessionStorage.setItem("hammurabi.sso.returnTo", "https://evil.example/x");
     expect(ssoReturnLocation(true)).toBeNull();
+    // The stored value is re-validated on the way out too: a tampered one with a backslash or a tab is dropped.
+    for (const raw of ["/\\example.test/escape", "/\t/example.test/escape", "\\\\example.test/escape"]) {
+      sessionStorage.setItem("hammurabi.sso.returnTo", raw);
+      expect(ssoReturnLocation(true)).toBeNull();
+    }
   });
 
   test("login throws ApiError with the response body on 401", async () => {

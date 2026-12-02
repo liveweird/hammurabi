@@ -176,7 +176,7 @@ class SsoIdentityTest {
     }
 
     @Test
-    fun `admins and email MFA accounts cannot be assigned and enabling either invalidates an existing assignment`() =
+    fun `admins and email MFA accounts cannot be assigned and enabling either suspends an existing assignment`() =
         testApplication {
             usePostgresTestcontainer()
             val admin = TestUsers.seed(email = uniqueEmail("sso-admin"), password = "pw-123456789")
@@ -202,6 +202,40 @@ class SsoIdentityTest {
             assertEquals(mfaRevision, assertNotNull(TestUsers.service.read(id)).credentialRevision, "disabling MFA keeps the revision")
             assertEquals(0, TestUsers.service.setDisabledFeatures(Int.MAX_VALUE.toUInt(), emptySet()))
         }
+
+    @Test
+    fun `a dormant identity is suspended while the account is an admin or has MFA on and resumes when that ends`() = testApplication {
+        usePostgresTestcontainer()
+        val (id, email) = regularUser("sso-dormant")
+        val sub = subject("dormant")
+        try {
+            assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(id, issuer, sub))
+            suspend fun signsIn(): Boolean {
+                val revision = assertNotNull(TestUsers.service.read(id)).credentialRevision
+                val resolves = TestUsers.service.findSsoUser(issuer, sub, email)?.first == id
+                // The hand-off read agrees with the callback's match.
+                assertEquals(resolves, TestUsers.service.readSsoUser(id, revision) != null)
+                return resolves
+            }
+            assertTrue(signsIn(), "a regular account without MFA signs in")
+
+            // Promotion: refused. The identity stays stored (a suspension, not an erasure), and demotion makes it live again.
+            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.ADMIN))
+            assertFalse(signsIn(), "an admin never signs in with SSO")
+            assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept while the account is an admin")
+            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.USER))
+            assertTrue(signsIn(), "demotion resumes the old identity (an open product call, BACKLOG.md)")
+
+            // Email MFA: the same, in the other direction.
+            assertEquals(1, TestUsers.service.setDisabledFeatures(id, emptySet()))
+            assertFalse(signsIn(), "an MFA account never signs in with SSO")
+            assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept while MFA is on")
+            assertEquals(1, TestUsers.service.setDisabledFeatures(id, setOf(Feature.MFA)))
+            assertTrue(signsIn(), "switching MFA off resumes the old identity")
+        } finally {
+            TestUsers.softDelete(id)
+        }
+    }
 
     @Test
     fun `enabling MFA on an account without an identity leaves its revision`() = testApplication {

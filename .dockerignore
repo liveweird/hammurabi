@@ -6,6 +6,8 @@ web/dist/
 web/coverage/
 e2e/playwright-report/
 e2e/test-results/
+e2e/test-results-sso/
+e2e/playwright-sso-report/
 
 # Installed dependencies (every stage runs its own `npm ci` / Gradle resolve). Recursive so a nested
 # workspace can never leak a host-built node_modules (native binaries) into a COPY.

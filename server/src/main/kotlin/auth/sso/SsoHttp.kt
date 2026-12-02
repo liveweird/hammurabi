@@ -41,8 +41,11 @@ private const val SSO_CONNECT_TIMEOUT_SECONDS = 5L
 private const val SSO_REQUEST_TIMEOUT_SECONDS = 10L
 private const val READ_BUFFER_BYTES = 8192
 
-/** A failed provider call: only the host the request named, never a URL, a body or a message from the provider. */
-class SsoHttpException(val host: String?) : RuntimeException("SSO provider request failed")
+/**
+ * A failed provider call: only the host the request named, never a URL, a body or a message from the provider. [sent] is false when
+ * nothing left this process (the URL was refused, or no provider slot freed in time): the token budget refunds such a call.
+ */
+class SsoHttpException(val host: String?, val sent: Boolean = true) : RuntimeException("SSO provider request failed")
 
 class SsoHttpResponse(val status: Int, val body: String) {
     override fun toString() = "SsoHttpResponse(status=$status)"
@@ -127,14 +130,14 @@ class GuardedSsoHttp internal constructor(
         val url = if (allowed) raw.toHttpUrlOrNull() else null
         if (url == null) {
             auditOffOrigin(uri)
-            throw SsoHttpException(uri?.host)
+            throw SsoHttpException(uri?.host, sent = false)
         }
         return url
     }
 
     private suspend fun execute(request: Request): SsoHttpResponse {
         val host = request.url.host
-        if (!slots.acquireWithin()) throw SsoHttpException(host)
+        if (!slots.acquireWithin()) throw SsoHttpException(host, sent = false)
         try {
             return withContext(Dispatchers.IO) { read(request, host) }
         } finally {

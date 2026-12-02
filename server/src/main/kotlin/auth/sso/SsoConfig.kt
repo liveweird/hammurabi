@@ -1,5 +1,6 @@
 package ch.nokillswit.auth.sso
 
+import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.mail.mailAppUrl
 import ch.nokillswit.infra.maskedSecret
 import ch.nokillswit.infra.outbound.Origin
@@ -30,13 +31,25 @@ private const val MAX_CLIENT_SECRET_LENGTH = 4096
 private const val MAX_PORT = 65_535
 
 /**
+ * Calls to the provider's token endpoint this process may send in a rolling minute, by default (`SSO_TOKEN_CALLS_PER_MINUTE`): it only
+ * caps a DISTRIBUTED flood, because [DEFAULT_SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE] keeps any one source far below it.
+ */
+internal const val DEFAULT_SSO_TOKEN_CALLS_PER_MINUTE = 300
+
+/** Token calls one source may cause in a rolling minute (`SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE`); one sign-in is one call. */
+internal const val DEFAULT_SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE = 6
+private const val MAX_TOKEN_CALLS_PER_MINUTE = 100_000
+
+/**
  * The validated `sso.*` settings of the optional Okta sign-in (`.claude/docs/security.md` "Outbound HTTP calls"): present ONLY when
  * the sign-in is enabled, so nothing can read a half-set provider. [clientSecret] is a secret: [toString] masks it and no log or
  * audit line ever names it.
  *
  * [issuer] is exactly what the operator configured (no trimming, no trailing-slash folding): it is compared byte for byte with the
  * discovery document's `issuer`, the ID token's `iss` and the issuer stored on an account (`users.sso_issuer`). [development] is
- * the mode the settings were read in; it decides the transport's address rule ([GuardedSsoHttp]).
+ * the mode the settings were read in; it decides the transport's address rule ([GuardedSsoHttp]). [tokenCallsPerMinute] is the
+ * process-wide budget of token-endpoint calls and [tokenCallsPerSourcePerMinute] the per-source one (`SsoTokenBudget`): the per-IP bucket
+ * counts requests, not token calls, so one source could otherwise spend the whole process budget.
  */
 class SsoConfig internal constructor(
     val label: String,
@@ -45,6 +58,8 @@ class SsoConfig internal constructor(
     val clientSecret: String,
     val redirectUri: String,
     val development: Boolean,
+    val tokenCallsPerMinute: Int = DEFAULT_SSO_TOKEN_CALLS_PER_MINUTE,
+    val tokenCallsPerSourcePerMinute: Int = DEFAULT_SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE,
 ) {
     val scopes: String get() = SSO_SCOPES
 
@@ -67,7 +82,10 @@ class SsoConfig internal constructor(
  *    and in production its host must be a DNS name ([isDnsName]) - OkHttp never resolves an address literal, so a literal would
  *    bypass the guarded DNS entirely (`ToadieConfig` refuses the same). Development also takes `http` and a literal, which is
  *    judged HERE: loopback or private, never link-local or a metadata address ([isDevelopmentReachable]);
- *  - the label, client id and client secret have no control characters and stay within their bounds.
+ *  - the label, client id and client secret have no control characters and stay within their bounds;
+ *  - `sso.tokenCallsPerMinute` (optional, default [DEFAULT_SSO_TOKEN_CALLS_PER_MINUTE]) is an integer from 1 to
+ *    [MAX_TOKEN_CALLS_PER_MINUTE]; so is `sso.tokenCallsPerSourcePerMinute` (default
+ *    [DEFAULT_SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE]).
  */
 fun readSsoConfig(config: ApplicationConfig, development: Boolean, mailAppUrl: String?): SsoConfig? {
     fun read(key: String) = config.propertyOrNull("sso.$key")?.getString().orEmpty()
@@ -87,7 +105,14 @@ fun readSsoConfig(config: ApplicationConfig, development: Boolean, mailAppUrl: S
     val redirect = read("redirectUri").trim().ifEmpty { mailAppUrl?.plus(SSO_CALLBACK_PATH).orEmpty() }
     check(redirect.isNotEmpty()) { "sso.enabled requires SSO_REDIRECT_URI (sso.redirectUri) or MAIL_APP_URL (mail.appUrl)" }
     requireRedirectUri(redirect, development)
-    return SsoConfig(label, issuer, clientId, clientSecret, redirect, development)
+    fun budget(key: String, default: Int): Int {
+        val name = "sso.$key"
+        if (config.propertyOrNull(name) == null) return default
+        return requireConfigInt(config, name, min = 1, max = MAX_TOKEN_CALLS_PER_MINUTE)
+    }
+    val tokenCalls = budget("tokenCallsPerMinute", DEFAULT_SSO_TOKEN_CALLS_PER_MINUTE)
+    val perSource = budget("tokenCallsPerSourcePerMinute", DEFAULT_SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE)
+    return SsoConfig(label, issuer, clientId, clientSecret, redirect, development, tokenCalls, perSource)
 }
 
 /** Control characters and the hidden direction characters that make a value read differently from what it is (`infra/validation`). */

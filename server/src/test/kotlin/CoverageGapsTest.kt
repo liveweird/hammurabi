@@ -33,6 +33,10 @@ class CoverageGapsTest {
         assertEquals(HttpStatusCode.BadRequest, client.delete("/api/v1/users/-1").status)
         // Nested id-carrying paths ride the same pre-routing intercept.
         assertEquals(HttpStatusCode.BadRequest, client.put("/api/v1/users/-1/features").status)
+        // The Okta identity routes (1.9.0): all three verbs of the one path.
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/users/-1/sso").status)
+        assertEquals(HttpStatusCode.BadRequest, client.put("/api/v1/users/-1/sso").status)
+        assertEquals(HttpStatusCode.BadRequest, client.delete("/api/v1/users/-1/sso").status)
     }
 
     @Test

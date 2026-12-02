@@ -92,7 +92,7 @@ application is wired declaratively in `server/src/main/resources/application.yam
 `ktor.application.modules` — each entry is a fully-qualified extension function on `Application`
 (e.g. `ch.nokillswit.plugins.HttpKt.configureHttp`). **Module order is load-bearing**: base plugins
 (Http → SecurityHeaders → Monitoring → Serialization → Security → RateLimits → ErrorHandling → OpenTelemetry → AutoHeadResponse → Resources) →
-infra (Mail → Crypto → Toadie → SSO → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, the Toadie outbox sweep, auth, password
+infra (Mail → Crypto → Toadie → SSO → Flyway → Database → Bootstrap → Health) → Telemetry (the sampler) → feature route modules (the login throttle `configureLoginThrottle` first, then users, teams, tags, adrs + its expiry sweep, lenses, notifications + its sweep, the Toadie outbox sweep, auth, SSO, password
 reset, telemetry reads) → `RoutingKt.configureRouting` strictly last (the SPA catch-all). `configureDatabase` publishes the services into
 `Application.attributes` via `AttributeKey`s. To add a cross-cutting concern, create a `configureXxx()` extension under `plugins/` and register it
 in `application.yaml`; do not call it from `main.kt`. There is no DI framework — services travel via `attributes`.
@@ -120,7 +120,7 @@ except the composition-root files `PackageBoundaryTest` lists; `telemetry/` is i
 - `infra/ExpiringIndex.kt` — the TTL-bounded in-memory index behind the throttles. `infra/ClientAddress.kt` — the ONE per-IP key (IPv4 whole, IPv6 by /64, junk counts under the TCP peer). `infra/Failures.kt` — `catchingFailures` (keeps the failure without swallowing cancellation).
 - `audit/` — the security audit trail: `audit(event, fields…)` → AUDIT-marked structured logs.
 - `authz/` — `CallerPrincipal`, the guards (`requireAdmin`, `requireSelfOrAdmin`) and the typed HTTP exceptions (401/403/404/409/429).
-- `auth/` — login (+ the email-MFA second step), refresh, logout, self-service password reset, the self password change (`PasswordChangeRoutes.kt`; `users/` never imports `auth/`), token minting, the revoked-token blocklist, `AccountLockout.kt` (the progressive lockout, `configureLoginThrottle`) and `AuditDigest.kt` (unknown identities audited as a keyed digest); in-memory auth state is capacity-bounded with audited 429 saturation.
+- `auth/` — login (+ the email-MFA second step), Okta sign-in (`sso/`), refresh, logout, self-service password reset, the self password change (`PasswordChangeRoutes.kt`; `users/` never imports `auth/`), token minting, the revoked-token blocklist, `AccountLockout.kt` (the progressive lockout, `configureLoginThrottle`) and `AuditDigest.kt` (unknown identities audited as a keyed digest); in-memory auth state is capacity-bounded with audited 429 saturation.
 - `users/` — Hammurabi's login accounts (REST `/api/v1/users`): ADMIN-only CRUD (self-delete 403, last-admin 409) plus the any-signed-in-user picker lookup `GET /users/directory` (`{id, name, email}`, own rate bucket), per-user feature flags (`Feature` enum, the V5 disabled-set model; MFA is the inverted-default login-scoped flag), the ONE synced per-user UI+email language (`Languages.kt` = `SUPPORTED_LANGUAGES`).
 - `tags/` — the ADMIN-curated tag registry (0.4.0, V13, REST `/api/v1/tag-categories`; `adr-model.md` "Tags"): categories of tags, retire-not-erase, writes in `lockingTransaction` (`infra/db/Locking.kt`).
 - `lenses/` — saved ADR-list filters (0.5.0, V16, REST `/api/v1/lenses`; `adr-model.md` "Lenses"): Toadie's lenses, the payload is the list's own filter document.
@@ -156,7 +156,7 @@ disagree, the doc wins. The always-loaded set (this file plus the two imports) s
 | Doc | Read before you touch |
 |---|---|
 | `.claude/docs/conventions.md` | adding a feature, route, service, migration or page: the `teams/` feature template (DTO + validator, routes, service, migration + checksum pin, spec paths, `gen:api`, lazy page + nav entry, e2e spec + scenario) |
-| `.claude/docs/persistence.md` | any migration (`db/migration/V*.sql`, V1–V29 today — applied bytes are immutable, `MigrationChecksumTest`), an Exposed table/`*Service.kt`, soft delete, a cross-feature table read/write (the list there IS the permission), the connection pool, the `ops` schema |
+| `.claude/docs/persistence.md` | any migration (`db/migration/V*.sql`: applied bytes are immutable, `MigrationChecksumTest`), an Exposed table/`*Service.kt`, soft delete, a cross-feature table read/write (the list there IS the permission), the connection pool, the `ops` schema |
 | `.claude/docs/security.md` | auth/JWT/MFA/password reset, rate limits, headers/CSP, secrets/encryption at rest, production fail-closed startup checks, payload validation |
 | `.claude/docs/authorization.md` | any route: its guard (ADMIN vs any authenticated), 403-before-400/404 ordering, existence disclosure, the error/`ProblemDetail` mapping |
 | `.claude/docs/observability.md` | any mutation or denial path (it needs an `audit(...)` event, listed there), logging, OpenTelemetry, health probes, the telemetry panel's server side |

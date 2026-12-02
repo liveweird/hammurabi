@@ -107,6 +107,11 @@ class Users {
         @Serializable
         @Resource("language")
         class Language(val parent: Id)
+
+        /** The account's Okta identity (1.9.0, `users/SsoIdentity.kt`); the routes are mounted by `auth/sso/SsoRoutes.kt`. */
+        @Serializable
+        @Resource("sso")
+        class Sso(val parent: Id)
     }
 }
 

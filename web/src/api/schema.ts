@@ -128,6 +128,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the sign-in options the login page offers
+         * @description Public and constant: `sso` is the optional Okta sign-in's button (`{label}`, the operator's `SSO_LABEL`, default `Okta`) or `null` while
+         *     the deployment has it off (`SSO_ENABLED=false`, the default). No token, no account data, no database read; never cached.
+         */
+        get: operations["getLoginOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/sso/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Begin the Okta sign-in (a browser navigation)
+         * @description The optional Okta sign-in (`SSO_ENABLED=true`; otherwise a plain `404`). Navigate the browser here: it sets the signed attempt
+         *     cookie (HttpOnly, `SameSite=Lax`, `Path=/`; `Secure` and the `__Host-` name in production) and redirects to the provider with an
+         *     authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`). A provider that cannot be reached, or a throttled
+         *     request, redirects to `/login#sso_error=failed` instead. Rides the per-IP `sso` bucket shared with the callback and the exchange
+         *     (`SSO_RATE_LIMIT_PER_MINUTE`, 120 a minute in production, 300 in development); never cached.
+         */
+        get: operations["startSsoLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/sso/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Receive the provider's redirect (a browser navigation)
+         * @description The provider's redirect URI (`SSO_REDIRECT_URI`, by default `MAIL_APP_URL` plus this path). It checks the attempt cookie and the
+         *     `state` (a `code`, `state` or `error` given twice is refused: never the first one wins), redeems the code at the provider's token
+         *     endpoint server-side (the only ID token ever verified is that answer), verifies it (RS256, issuer, audience, nonce, expiry, a
+         *     VERIFIED email) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
+         *     which an administrator assigned that subject. Only then does it mint a single-use 60-second hand-off code, bound to this browser,
+         *     and redirect to `/login/sso#code=<code>` (in the fragment, never a query). Every refusal redirects to
+         *     `/login#sso_error=cancelled|expired|failed|not_allowed` and clears the attempt cookie unless the request could be someone else's.
+         *     The token call is also bounded per source (`SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE`, default 6) and process-wide
+         *     (`SSO_TOKEN_CALLS_PER_MINUTE`, default 300): over either the sign-in is refused with nothing sent, as `failed`. `HEAD` runs nothing and redirects to `/login`. The sign-in never consults, counts into or clears the per-account password lockout. A plain `404` while the sign-in is off; never cached.
+         */
+        get: operations["completeSsoLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/sso/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the hand-off code for the ordinary token pair
+         * @description Redeems the 60-second hand-off code once, from the browser that started the attempt (the attempt cookie must be the one the code is
+         *     bound to: any other browser, a repeat, an expired or unknown code, and an account that changed since the callback - an identity,
+         *     role, email, MFA or password change, or a delete - are ALL the same uniform `401`). A code that is not exactly 43 URL-safe characters
+         *     is `400`. The answer is the ordinary `LoginResponse` (the language is the account's). A plain `404` while the sign-in is off.
+         *     Rides the per-IP `sso` bucket; never cached.
+         */
+        post: operations["exchangeSsoCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/refresh": {
         parameters: {
             query?: never;
@@ -388,6 +485,44 @@ export interface paths {
         put: operations["setUserDisabledFeatures"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/sso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a user's assigned Okta identity (ADMIN only)
+         * @description ADMIN only, the guard before the id is read (a non-admin gets a uniform `403` whether or not the user exists). `identity` is
+         *     the assigned `{issuer, subject}` or `null` when the account has none; an unknown or deleted user is `404`.
+         */
+        get: operations["getUserSsoIdentity"];
+        /**
+         * Assign an Okta identity to an existing user (ADMIN only)
+         * @description ADMIN only, the guard before the body is decoded. Only the `subject` is sent: the issuer is the deployment's configured one, so the
+         *     shape differs from the GET's `{identity: {issuer, subject}}` on purpose. The last write wins (no revision). The same identity again
+         *     is `204` and changes nothing; a change signs the account out everywhere (`credential_revision`, `persistence.md`). Order: `403`,
+         *     body `400`, then `409` `urn:hammurabi:problem:sso-disabled` while the sign-in is off, `404` for an unknown or deleted user, `409`
+         *     `urn:hammurabi:problem:sso-ineligible` for an administrator or an account with email MFA on, `409`
+         *     `urn:hammurabi:problem:sso-identity-conflict` when another ACTIVE account holds the identity (a deleted account's is free).
+         *     Audited `user.sso_assigned` on a change.
+         */
+        put: operations["setUserSsoIdentity"];
+        post?: never;
+        /**
+         * Remove a user's assigned Okta identity (ADMIN only)
+         * @description ADMIN only, the guard before the id is read. Open while the sign-in is off. Signs the account out everywhere (`credential_revision`)
+         *     and ends any pending hand-off. An account with no identity, an unknown and a deleted user are all `404`. Audited `user.sso_unlinked`.
+         */
+        delete: operations["deleteUserSsoIdentity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1750,6 +1885,28 @@ export interface components {
             email: string;
             password: string;
         };
+        LoginOptionsResponse: {
+            /** @description The Okta sign-in's button, or `null` while the deployment has it off. */
+            sso: {
+                /** @description The text of the sign-in button (`SSO_LABEL`, default `Okta`). */
+                label: string;
+            } | null;
+        };
+        SsoExchangeRequest: {
+            /** @description The single-use hand-off code from the callback's URL fragment. */
+            code: string;
+        };
+        UserSsoIdentityRequest: {
+            /** @description The provider's opaque, case-sensitive `sub` claim; visible ASCII only (no space), never trimmed or folded. */
+            subject: string;
+        };
+        UserSsoIdentityResponse: {
+            /** @description The assigned identity, or `null` when the account has none. */
+            identity: {
+                issuer: string;
+                subject: string;
+            } | null;
+        };
         LoginResponse: {
             /** @description Short-lived access token; send as the `Authorization: Bearer` value. */
             token: string;
@@ -3022,6 +3179,9 @@ export interface components {
              *     - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending, or an approved waiver in force, on this ADR (compared case-insensitively).
              *     - `urn:hammurabi:problem:waiver-request-limit` (409): the requester already holds 20 pending waiver requests on this ADR - withdraw one, or wait for a decision, before filing another.
              *     - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final); and a waiver that is not in force (not `APPROVED`, or its last day has passed) cannot be extended.
+             *     - `urn:hammurabi:problem:sso-disabled` (409): an Okta identity cannot be assigned while the deployment has the sign-in off (`PUT /users/{id}/sso`); removing one stays open.
+             *     - `urn:hammurabi:problem:sso-ineligible` (409): the account cannot use the Okta sign-in - an administrator or an account with email MFA on keeps the password (`PUT /users/{id}/sso`).
+             *     - `urn:hammurabi:problem:sso-identity-conflict` (409): another active account already holds this Okta identity (`PUT /users/{id}/sso`).
              * @default about:blank
              */
             type: string;
@@ -3593,6 +3753,107 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    getLoginOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginOptionsResponse"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    startSsoLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the provider, or to `/login#sso_error=failed` */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    completeSsoLogin: {
+        parameters: {
+            query?: {
+                /** @description The provider's authorization code (at most 4096 characters). */
+                code?: string;
+                /** @description The attempt `state` the provider echoes back. */
+                state?: string;
+                /** @description The provider's error code (`access_denied` is the user cancelling). */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To `/login/sso#code=...` on success, else to `/login#sso_error=...` (a throttled request, too, is a redirect to `failed`, never a `429`) */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    exchangeSsoCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SsoExchangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Token pair issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     refresh: {
         parameters: {
             query?: never;
@@ -3964,6 +4225,114 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    getUserSsoIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current assignment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSsoIdentityResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Caller is not ADMIN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    setUserSsoIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserSsoIdentityRequest"];
+            };
+        };
+        responses: {
+            /** @description Identity assigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Caller is not ADMIN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    deleteUserSsoIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Identity removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Caller is not ADMIN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
         };
     };

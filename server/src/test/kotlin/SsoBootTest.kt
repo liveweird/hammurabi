@@ -70,6 +70,22 @@ class SsoBootTest {
     }
 
     @Test
+    fun `the token-call budgets default to 300 a minute and 6 a source and a malformed one refuses startup naming the key only`() {
+        assertEquals(300, assertNotNull(read()).tokenCallsPerMinute)
+        assertEquals(6, assertNotNull(read()).tokenCallsPerSourcePerMinute)
+        assertEquals(5, assertNotNull(read("sso.tokenCallsPerMinute" to "5")).tokenCallsPerMinute)
+        assertEquals(2, assertNotNull(read("sso.tokenCallsPerSourcePerMinute" to "2")).tokenCallsPerSourcePerMinute)
+        for (key in listOf("sso.tokenCallsPerMinute", "sso.tokenCallsPerSourcePerMinute")) {
+            for (bad in listOf("0", "-1", "abc", "", "100001", "1.5")) {
+                val message = refusal(key to bad)
+                assertTrue(key in message, "$key '$bad': $message")
+            }
+            // Ignored while the sign-in is off, like every other `sso.*` key.
+            assertNull(read("sso.enabled" to "false", key to "abc"))
+        }
+    }
+
+    @Test
     fun `disabled reads as null whatever else is set, and enabled is a strict boolean`() {
         assertNull(read("sso.enabled" to "false", "sso.issuer" to "not a url", "sso.clientSecret" to ""))
         assertNull(read("sso.enabled" to " false "))

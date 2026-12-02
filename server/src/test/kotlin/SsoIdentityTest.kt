@@ -1,11 +1,22 @@
 package ch.nokillswit
 
+import ch.nokillswit.plugins.ProblemDetail
 import ch.nokillswit.users.Feature
 import ch.nokillswit.users.MAX_SSO_ISSUER_LENGTH
 import ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH
 import ch.nokillswit.users.SsoAssignment
+import ch.nokillswit.users.SsoIdentityResponse
+import ch.nokillswit.users.SsoIdentityUpdateRequest
 import ch.nokillswit.users.UserRole
 import ch.nokillswit.users.UserService.GuardedMutation
+import io.ktor.client.call.body
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
@@ -21,8 +32,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The stored Okta identity (V29) at the service level: assignment, the partial unique index, the credential-revision bumps that end
- * a linked account's sessions, and the callback/handoff reads. The ADMIN routes come with the sign-in flow.
+ * The stored Okta identity (V29): at the service level the assignment, the partial unique index, the credential-revision bumps that end
+ * a linked account's sessions and the callback/handoff reads; over HTTP (`GET`/`PUT`/`DELETE /users/{id}/sso`) the ADMIN guard before
+ * the body, the typed conflicts, the audit lines and the body ceiling.
  */
 class SsoIdentityTest {
     private val issuer = "https://example.okta.com/oauth2/default"
@@ -62,9 +74,9 @@ class SsoIdentityTest {
         val (plain, _) = regularUser("sso-none")
         val plainUser = assertNotNull(TestUsers.service.read(plain))
         assertNull(TestUsers.service.readSsoUser(plain, plainUser.credentialRevision), "a revision match is not a link")
-        assertNull(TestUsers.service.ssoIdentity(UInt.MAX_VALUE), "no such account")
-        assertEquals(SsoAssignment.NOT_FOUND, TestUsers.service.assignSsoIdentity(UInt.MAX_VALUE, issuer, subject("missing")))
-        assertFalse(TestUsers.service.clearSsoIdentity(UInt.MAX_VALUE))
+        assertNull(TestUsers.service.ssoIdentity(Int.MAX_VALUE.toUInt()), "no such account")
+        assertEquals(SsoAssignment.NOT_FOUND, TestUsers.service.assignSsoIdentity(Int.MAX_VALUE.toUInt(), issuer, subject("missing")))
+        assertFalse(TestUsers.service.clearSsoIdentity(Int.MAX_VALUE.toUInt()))
 
         val (gone, goneEmail) = regularUser("sso-gone")
         val sub = subject("gone")
@@ -188,7 +200,7 @@ class SsoIdentityTest {
 
             assertEquals(1, TestUsers.service.setDisabledFeatures(id, setOf(Feature.MFA)))
             assertEquals(mfaRevision, assertNotNull(TestUsers.service.read(id)).credentialRevision, "disabling MFA keeps the revision")
-            assertEquals(0, TestUsers.service.setDisabledFeatures(UInt.MAX_VALUE, emptySet()))
+            assertEquals(0, TestUsers.service.setDisabledFeatures(Int.MAX_VALUE.toUInt(), emptySet()))
         }
 
     @Test
@@ -229,9 +241,9 @@ class SsoIdentityTest {
             assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "New name", moved, UserRole.ADMIN))
             assertEquals(linked + 2, assertNotNull(TestUsers.service.read(id)).credentialRevision, "a promotion ends them")
             assertNull(TestUsers.service.findSsoUser(issuer, sub, moved), "an admin never signs in with SSO")
-            val nobody = TestUsers.service.updateGuarded(UInt.MAX_VALUE, "Nobody", uniqueEmail("sso-none"), UserRole.USER)
+            val nobody = TestUsers.service.updateGuarded(Int.MAX_VALUE.toUInt(), "Nobody", uniqueEmail("sso-none"), UserRole.USER)
             assertEquals(GuardedMutation.NOT_FOUND, nobody)
-            assertEquals(GuardedMutation.NOT_FOUND, TestUsers.service.deleteGuarded(UInt.MAX_VALUE))
+            assertEquals(GuardedMutation.NOT_FOUND, TestUsers.service.deleteGuarded(Int.MAX_VALUE.toUInt()))
         } finally {
             // Both end as ADMINs: leave no extra admin behind in the shared container.
             TestUsers.softDelete(plain)
@@ -252,5 +264,138 @@ class SsoIdentityTest {
         assertNull(TestUsers.service.ssoIdentity(id)?.identity)
         assertFalse(TestUsers.service.clearSsoIdentity(id))
         assertEquals(linkedRevision + 1, assertNotNull(TestUsers.service.read(id)).credentialRevision)
+    }
+    // --- the ADMIN routes ---
+
+    private fun enabled(vararg overrides: Pair<String, String>) = arrayOf(
+        "sso.enabled" to "true",
+        "sso.issuer" to issuer,
+        "sso.clientId" to "hammurabi-test",
+        "sso.clientSecret" to "test-secret",
+        "sso.redirectUri" to "http://localhost/api/v1/login/sso/callback",
+        *overrides,
+    )
+
+    @Test
+    fun `the ADMIN API assigns, reads and removes an identity, audits each real change and judges the guard before the id and the body`() =
+        testApplication {
+            configureApp(*enabled())
+            startApplication()
+            val admin = seededClient("sso-api-admin", role = UserRole.ADMIN)
+            val (userId, userEmail) = regularUser("sso-api-user")
+            val plain = authedClient(userEmail, "pw-123456789")
+            val sub = subject("api-subject")
+            withAuditCapture { audit ->
+                // A non-admin is 403 before the id is read and before the body is decoded, whatever either is.
+                assertEquals(HttpStatusCode.Forbidden, plain.get("/api/v1/users/$userId/sso").status)
+                assertEquals(HttpStatusCode.Forbidden, plain.delete("/api/v1/users/$userId/sso").status)
+                assertEquals(HttpStatusCode.Forbidden, plain.get("/api/v1/users/${Int.MAX_VALUE.toUInt()}/sso").status, "an unknown id too")
+                val forbidden = plain.put("/api/v1/users/$userId/sso") {
+                    contentType(ContentType.Application.Json)
+                    setBody("not-json")
+                }
+                assertEquals(HttpStatusCode.Forbidden, forbidden.status)
+                // No token at all is the uniform 401, again before the body.
+                val anonymous = jsonClient().put("/api/v1/users/$userId/sso") {
+                    contentType(ContentType.Application.Json)
+                    setBody("not-json")
+                }
+                assertEquals(HttpStatusCode.Unauthorized, anonymous.status)
+
+                assertNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity, "no identity yet")
+                assertEquals(HttpStatusCode.NoContent, admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest(sub)).status)
+                val revision = assertNotNull(TestUsers.service.read(userId)).credentialRevision
+                assertEquals(HttpStatusCode.NoContent, admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest(sub)).status)
+                val unchanged = assertNotNull(TestUsers.service.read(userId)).credentialRevision
+                assertEquals(revision, unchanged, "the same identity changes nothing")
+                val identity = assertNotNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity)
+                assertEquals(issuer, identity.issuer)
+                assertEquals(sub, identity.subject)
+                assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
+                assertNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity)
+                assertEquals(HttpStatusCode.NotFound, admin.delete("/api/v1/users/$userId/sso").status, "nothing left to remove")
+
+                val assigned = audit.events.filter { it.message == "user.sso_assigned" }
+                val unlinked = audit.events.filter { it.message == "user.sso_unlinked" }
+                assertEquals(1, assigned.size, "the repeat audits nothing")
+                assertEquals(1, unlinked.size, "the failed delete audits nothing")
+                assertTrue(assigned.single().hasKeyValue("targetUserId", userId.toLong()))
+                assertTrue(unlinked.single().hasKeyValue("targetUserId", userId.toLong()))
+                val logged = audit.events.flatMap { event ->
+                    listOf(event.formattedMessage) + event.keyValuePairs.orEmpty().map { it.value.toString() }
+                }
+                assertTrue(logged.none { sub in it }, "the subject is never logged")
+                assertEquals(4, audit.events.count { it.message == "authz.denied" })
+            }
+        }
+
+    @Test
+    fun `assignment is unavailable while the sign-in is off, the typed 409, and unlinking stays open`() = testApplication {
+        usePostgresTestcontainer()
+        val admin = seededClient("sso-off-admin", role = UserRole.ADMIN)
+        val (userId, _) = regularUser("sso-off-user")
+        assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(userId, issuer, subject("off")))
+
+        val disabled = admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest("replacement"))
+        assertEquals(HttpStatusCode.Conflict, disabled.status)
+        assertEquals("urn:hammurabi:problem:sso-disabled", disabled.body<ProblemDetail>().type)
+        assertNotNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity, "reading stays open")
+        assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
+    }
+
+    @Test
+    fun `the ADMIN API reports a bad subject, a missing user, an ineligible account and a held identity precisely`() = testApplication {
+        configureApp(*enabled())
+        startApplication()
+        val admin = seededClient("sso-policy-admin", role = UserRole.ADMIN)
+        val unknown = Int.MAX_VALUE.toUInt()
+
+        assertEquals(HttpStatusCode.NotFound, admin.get("/api/v1/users/$unknown/sso").status)
+        for (bad in listOf("", "contains a space", "tab\there", "x".repeat(MAX_SSO_SUBJECT_LENGTH + 1), "caf\u00e9")) {
+            assertEquals(HttpStatusCode.BadRequest, admin.putJson("/api/v1/users/$unknown/sso", SsoIdentityUpdateRequest(bad)).status, bad)
+        }
+        assertEquals(HttpStatusCode.BadRequest, admin.put("/api/v1/users/$unknown/sso") {
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }.status, "a body without a subject")
+        val missing = admin.putJson("/api/v1/users/$unknown/sso", SsoIdentityUpdateRequest("missing-subject"))
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+        assertEquals(
+            HttpStatusCode.UnsupportedMediaType,
+            admin.put("/api/v1/users/$unknown/sso") {
+                contentType(ContentType.Text.Plain)
+                setBody("{\"subject\":\"s\"}")
+            }.status,
+        )
+        // The ceiling: far over 16 KiB, refused unread.
+        assertEquals(
+            HttpStatusCode.PayloadTooLarge,
+            admin.put("/api/v1/users/$unknown/sso") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"subject":"${"x".repeat(20 * 1024)}"}""")
+            }.status,
+        )
+
+        val adminAccount = TestUsers.seed(uniqueEmail("sso-ineligible-admin"), "pw-123456789")
+        val ineligible = admin.putJson("/api/v1/users/$adminAccount/sso", SsoIdentityUpdateRequest(subject("admin")))
+        assertEquals(HttpStatusCode.Conflict, ineligible.status)
+        assertEquals("urn:hammurabi:problem:sso-ineligible", ineligible.body<ProblemDetail>().type)
+        val (mfaUser, _) = regularUser("sso-ineligible-mfa")
+        TestUsers.service.setDisabledFeatures(mfaUser, emptySet())
+        assertEquals(
+            "urn:hammurabi:problem:sso-ineligible",
+            admin.putJson("/api/v1/users/$mfaUser/sso", SsoIdentityUpdateRequest(subject("mfa"))).body<ProblemDetail>().type,
+        )
+
+        val (first, _) = regularUser("sso-held-first")
+        val (second, _) = regularUser("sso-held-second")
+        val held = subject("held")
+        assertEquals(HttpStatusCode.NoContent, admin.putJson("/api/v1/users/$first/sso", SsoIdentityUpdateRequest(held)).status)
+        val conflict = admin.putJson("/api/v1/users/$second/sso", SsoIdentityUpdateRequest(held))
+        assertEquals(HttpStatusCode.Conflict, conflict.status)
+        assertEquals("urn:hammurabi:problem:sso-identity-conflict", conflict.body<ProblemDetail>().type)
+        // The holder's deletion frees the identity (V29's partial index), so the second account may take it.
+        TestUsers.softDelete(first)
+        assertEquals(HttpStatusCode.NoContent, admin.putJson("/api/v1/users/$second/sso", SsoIdentityUpdateRequest(held)).status)
     }
 }

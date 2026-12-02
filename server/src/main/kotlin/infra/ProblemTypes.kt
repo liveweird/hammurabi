@@ -7,8 +7,8 @@ package ch.nokillswit.infra
  * against the list `ProblemDetail.type` documents in `openapi/documentation.yaml`; a new type lands here, in [ALL] and in that list
  * in the same commit. Every other problem is `about:blank`. Adder's fifteen types are chat problems (room-busy, search-timeout, ...):
  * the ADR increments add their own here as they arrive (0.2.0: the illegal lifecycle move and the content freeze; 0.3.0: a closed
- * discussion; 0.5.0: the search's timeout and busy; 1.4.0: the conformance service's unavailability and busyness; 1.7.0: the three
- * waiver conflicts).
+ * discussion; 0.5.0: the search's timeout and busy; 1.4.0: the conformance service's unavailability and busyness; 1.7.0: the waiver
+ * conflicts; 1.9.0: the three Okta identity conflicts).
  */
 object ProblemTypes {
     /** A stale `X-Expected-Revision` (409). */
@@ -75,10 +75,19 @@ object ProblemTypes {
     /** A waiver that is no longer a pending request, so it cannot be withdrawn (409; `adrs/AdrWaiverService.kt`): revoke it instead. */
     const val WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled"
 
+    /** The ADMIN assigned an Okta identity while the deployment has the sign-in off (409; `users/SsoIdentity.kt`). Unlinking stays open. */
+    const val SSO_DISABLED = "urn:hammurabi:problem:sso-disabled"
+
+    /** The account cannot use the Okta sign-in: an ADMIN or an email-MFA account keeps the password (409; `users/SsoIdentity.kt`). */
+    const val SSO_INELIGIBLE = "urn:hammurabi:problem:sso-ineligible"
+
+    /** Another active account already holds this Okta identity (409; `users/SsoIdentity.kt`). */
+    const val SSO_IDENTITY_CONFLICT = "urn:hammurabi:problem:sso-identity-conflict"
+
     /** Every registered URI; the spec's list and the main sources are diffed against it. */
     val ALL: Set<String> = setOf(
         REVISION_CONFLICT, ILLEGAL_TRANSITION, ADR_FROZEN, DISCUSSION_CLOSED, SEARCH_TIMEOUT, SEARCH_BUSY, EXPORT_BUSY,
         SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY, WAIVER_CLOSED, WAIVER_DUPLICATE, WAIVER_REQUEST_LIMIT,
-        WAIVER_SETTLED,
+        WAIVER_SETTLED, SSO_DISABLED, SSO_INELIGIBLE, SSO_IDENTITY_CONFLICT,
     )
 }

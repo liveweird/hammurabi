@@ -25,6 +25,12 @@ internal class AuditDigest(jwtSecret: String) {
     /** The 64-character lowercase hex digest of [email], folded like the lockout key (trimmed, lower-cased). */
     fun of(email: String): String = hmac(key, email.trim().lowercase().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
+    /**
+     * The digest of [value] EXACTLY as given (no trimming or folding): for a case-sensitive identifier such as an OIDC `sub`, where two
+     * values differing in case are two identities. Keyed like [of]; the digest names the subject in an audit line, never the text.
+     */
+    fun ofExact(value: String): String = hmac(key, value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
     private companion object {
         const val DERIVATION_LABEL = "hammurabi.audit-digest.v1"
 

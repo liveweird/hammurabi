@@ -58,12 +58,17 @@ const val MAX_DISCUSSION_REQUEST_BODY_BYTES: Long = 64L * 1024
 private val SMALL_BODY_PATHS = setOf(
     "/api/v1/login",
     "/api/v1/login/mfa",
+    // The Okta hand-off exchange (1.9.0): `{code}`, a 43-character code; anything longer is refused before it is parsed.
+    "/api/v1/login/sso/exchange",
     "/api/v1/refresh",
     "/api/v1/password-reset",
     "/api/v1/password-reset/confirm",
     // The scope preview (1.4.0): a query of at most 2,000 UTF-16 units (12,000 bytes if every unit is `\u`-escaped) and a sample size.
     "/api/v1/adrs/scope/preview",
 )
+
+/** `PUT /api/v1/users/{id}/sso` (1.9.0): `{subject}`, at most 255 ASCII characters (a raw body of about 300 bytes): a small body. */
+private val USER_SSO_PATH = Regex("^/api/v1/users/[0-9]+/sso$")
 
 private val ADR_DOCUMENT_PATH = Regex("^/api/v1/adrs(/[0-9]+)?$")
 
@@ -129,7 +134,8 @@ internal fun routedPath(rawPath: String): String = try {
 }
 
 /**
- * The body ceiling of this call: [MAX_SMALL_REQUEST_BODY_BYTES] for the anonymous auth POSTs, the ADR transition and participants
+ * The body ceiling of this call: [MAX_SMALL_REQUEST_BODY_BYTES] for the anonymous auth POSTs (the Okta exchange included), the identity
+ * assignment PUT (`/users/{id}/sso`), the ADR transition and participants
  * writes, a discussion state PUT and a waiver request, decision or extension, [MAX_ADR_REQUEST_BODY_BYTES] for an ADR create, document or
  * enforcement PUT, [MAX_DISCUSSION_REQUEST_BODY_BYTES] for a discussion entry post or edit, else [MAX_REQUEST_BODY_BYTES]. Matched
  * against the [routedPath], so an encoded spelling of the same route gets the same ceiling.
@@ -139,6 +145,7 @@ internal fun requestBodyLimit(call: ApplicationCall): Long {
     val path = routedPath(call.request.path())
     return when {
         method == HttpMethod.Post && path in SMALL_BODY_PATHS -> MAX_SMALL_REQUEST_BODY_BYTES
+        method == HttpMethod.Put && USER_SSO_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
         method == HttpMethod.Post && ADR_SMALL_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
         method == HttpMethod.Put && ADR_SMALL_PATH.matches(path) -> MAX_SMALL_REQUEST_BODY_BYTES
         method == HttpMethod.Post && path == "/api/v1/adrs" -> MAX_ADR_REQUEST_BODY_BYTES
@@ -183,10 +190,12 @@ fun Application.configureHttp() {
                 // intermediary replaying one user's list to another). Scoped to /api/ so a static JSON
                 // asset the SPA ships (if one ever appears) is not swept up (`.claude/docs/security.md` "Caching").
                 // `problem+json` is `no-store` too.
+                // Judged on the ROUTED path (`routedPath`: `/api/v1//login/sso/exchange` and `/api/v1/%6Cogin` route like their plain
+                // spellings), so an alternate spelling of an API route is `no-store` too, as the body ceilings already treat it.
                 ContentType.Application.Json ->
-                    if (call.request.path().startsWith("/api/")) CachingOptions(CacheControl.NoStore(null)) else null
+                    if (routedPath(call.request.path()).startsWith("/api/")) CachingOptions(CacheControl.NoStore(null)) else null
                 ContentType.Application.ProblemJson ->
-                    if (call.request.path().startsWith("/api/")) CachingOptions(CacheControl.NoStore(null)) else null
+                    if (routedPath(call.request.path()).startsWith("/api/")) CachingOptions(CacheControl.NoStore(null)) else null
                 else -> null
             }
         }

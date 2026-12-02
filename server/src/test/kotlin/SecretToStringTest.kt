@@ -10,6 +10,7 @@ import ch.nokillswit.auth.MfaVerifyRequest
 import ch.nokillswit.auth.PasswordResetConfirmRequest
 import ch.nokillswit.auth.RefreshRequest
 import ch.nokillswit.auth.sso.SsoConfig
+import ch.nokillswit.auth.sso.SsoExchangeRequest
 import ch.nokillswit.auth.sso.SsoHttpResponse
 import ch.nokillswit.users.User
 import ch.nokillswit.users.UserCreateRequest
@@ -114,5 +115,7 @@ class SecretToStringTest {
         assertMasked(sso.toString(), "issuerHost=idp.example.com")
         assertFalse("oauth2" in sso.toString() || "client-id-x" in sso.toString(), "neither the issuer's path nor the client id: $sso")
         assertEquals("SsoHttpResponse(status=200)", SsoHttpResponse(200, secret).toString())
+        // The hand-off code in the exchange body is an identity assertion for 60 seconds.
+        assertMasked(SsoExchangeRequest(secret).toString(), "SsoExchangeRequest")
     }
 }

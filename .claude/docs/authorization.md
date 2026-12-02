@@ -48,8 +48,11 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   credentials, clear a newer session, or retry an operation as the newer account. Logout clears
   local credentials immediately and revokes its captured token pair best-effort; when its access token has expired
   (`/logout` needs one) it renews the pair detached from the cleared session and revokes the NEW pair.
-- **The public surface** is exactly seven operations, each declaring `security: []` in the spec:
-  `POST /login`, `/login/mfa`, `/refresh`, `/password-reset`, `/password-reset/confirm`, and the two probes
+- **The public surface** is exactly eleven operations, each declaring `security: []` in the spec:
+  `POST /login`, `/login/mfa`, `/refresh`, `/password-reset`, `/password-reset/confirm`, the Okta sign-in's four (1.9.0:
+  `GET /login/options`, `GET /login/sso/start`, `GET /login/sso/callback`, `POST /login/sso/exchange`; the last three answer a plain `404`
+  while `SSO_ENABLED=false`, and what a callback or an exchange accepts is the flow's own proof, never a bearer: `security.md` "SSO login
+  (OIDC)") and the two probes
   `GET /api/v1/health` (liveness — the process answers) and `GET /api/v1/ready` (readiness — a
   database round trip within a short budget, else `503`; `plugins/Health.kt`). Probes disclose
   nothing but `{status: ok}`; everything else sits inside `authenticate {}` (`AnonymousAccessTest`
@@ -120,6 +123,15 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
     screen `/feature-flags` (state filter + bulk enable/disable over every row matching the
     current filters, behind a count-stating confirm — a client-side loop of the same per-user
     wholesale PUTs). Tests: `FeatureFlagsTest` + the GuardsTest/AuditTest cases.
+  - `GET`/`PUT`/`DELETE /api/v1/users/{id}/sso` (1.9.0, `users/SsoIdentity.kt`; mounted by `auth/sso/SsoRoutes.kt` in both modes) → **ADMIN only**,
+    `requireAdmin` the FIRST statement, **guard-before-read** and before the body (a non-admin gets a uniform `403` whether or not the id
+    exists and whatever the body, `authz.denied`; no token is the uniform `401`). `GET` reads `{identity}` (`404` for an unknown or deleted
+    user); `PUT {subject}` assigns (the issuer is the deployment's; the same identity again is `204` and nothing else): body `400` -> `409`
+    `sso-disabled` -> `404` -> `409` `sso-ineligible` (an ADMIN or an email-MFA account) -> `409` `sso-identity-conflict` (another ACTIVE
+    holder); `DELETE` answers `404` when nothing is assigned and works while the sign-in is off. A change bumps the target's
+    `credential_revision`, so their sessions and any pending hand-off end on the next request. Self-service is deliberately absent: an
+    account cannot link itself (the identity must be vouched for by an ADMIN). Audited `user.sso_assigned` / `user.sso_unlinked`. Tests:
+    `SsoIdentityTest`, `AnonymousAccessTest`.
   - `PUT /api/v1/users/{id}/language` → **target user or ADMIN** (`requireSelfOrAdmin`, the V1
     `language` column — Lettuce's model): the ONE synced per-user language, set at create
     (`UserCreateRequest.language`, default `"en"`), applied to the SPA at sign-in (rides
@@ -213,7 +225,7 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   `respondProblem(NotFound, …)` + return), unique-violation `23505`→409 and NUL-byte `22021`→400
   (via the R2DBC/Exposed cause-chain walkers; a check violation `23514` is deliberately NOT mapped: every column's bound is validated in Kotlin first, so one reaching the database is a validation hole, and the logged `500` is the honest answer), and a catch-all `Throwable`→500 (logged) through
   that helper. A `status(TooManyRequests)` handler additionally gives the `RateLimit`
-  plugin's bodiless 429 (per-IP buckets, and the per-USER `telemetry`, `directory`, `read-state`, `export`, `password-change` and `adr-write` buckets) a generic problem body and emits the `rate_limit.exceeded` audit event
+  plugin's bodiless 429 (per-IP buckets, and the per-USER `telemetry`, `directory`, `read-state`, `export`, `password-change` and `adr-write` buckets) a generic problem body (a throttled GET step of the Okta sign-in is instead a `302` to `/login#sso_error=failed`) and emits the `rate_limit.exceeded` audit event
   (bucket/method/path, coalesced to one per bucket per minute with a `suppressed` count — per user, with `byUserId`, for the `telemetry`, `directory`, `read-state`, `export`, `password-change` and `adr-write` buckets —
   `observability.md`) — **that handler rewrites any non-StatusPages
   429**, which is why caller-specific 429s (the login lockout) must go through

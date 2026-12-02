@@ -69,6 +69,16 @@ internal class UserRecords(private val database: R2dbcDatabase) {
         materialize(row).takeIf { it.ssoEligible && row[UserService.Users.ssoIssuer] != null }
     }
 
+    /**
+     * The id of the ACTIVE account holding this identity, whatever its role, email or MFA: for the AUDIT line of a refused sign-in
+     * (which account the refusal concerned). Never an answer to a caller.
+     */
+    suspend fun ssoHolder(issuer: String, subject: String): UInt? = suspendTransaction(database) {
+        UserService.Users.select(UserService.Users.id).where {
+            (UserService.Users.ssoIssuer eq issuer) and (UserService.Users.ssoSubject eq subject) and UserService.Users.active()
+        }.limit(1).toList().singleOrNull()?.get(UserService.Users.id)?.value
+    }
+
     suspend fun ssoIdentity(id: UInt): SsoIdentityStanding? = suspendTransaction(database) {
         UserService.Users.select(UserService.Users.ssoIssuer, UserService.Users.ssoSubject)
             .where { (UserService.Users.id eq id) and UserService.Users.active() }
@@ -112,17 +122,22 @@ internal class UserRecords(private val database: R2dbcDatabase) {
     }
 
     /** Returns true only for the transaction that removes an active user's assignment. */
-    suspend fun clearSsoIdentity(id: UInt): Boolean = suspendTransaction(database) {
-        val row = UserService.Users.select(UserService.Users.ssoIssuer)
+    suspend fun clearSsoIdentity(id: UInt): Boolean = removeSsoIdentity(id) != null
+
+    /** The identity this transaction removed (for the audit line), or null when the account has none (or is not active). */
+    suspend fun removeSsoIdentity(id: UInt): SsoIdentity? = suspendTransaction(database) {
+        val row = UserService.Users.select(UserService.Users.ssoIssuer, UserService.Users.ssoSubject)
             .where { (UserService.Users.id eq id) and UserService.Users.active() }
-            .forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate).toList().singleOrNull() ?: return@suspendTransaction false
-        if (row[UserService.Users.ssoIssuer] == null) return@suspendTransaction false
+            .forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate).toList().singleOrNull() ?: return@suspendTransaction null
+        val issuer = row[UserService.Users.ssoIssuer]
+        val subject = row[UserService.Users.ssoSubject]
+        if (issuer == null || subject == null) return@suspendTransaction null
         UserService.Users.update({ UserService.Users.id eq id }) {
             it[ssoIssuer] = null
             it[ssoSubject] = null
             it[credentialRevision] = credentialRevision + 1
         }
-        true
+        SsoIdentity(issuer, subject)
     }
 
     suspend fun featuresOf(id: UInt): Set<Feature> = UserService.UserDisabledFeatures.selectAll()

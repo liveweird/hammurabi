@@ -79,6 +79,9 @@ ktor:
       # The Toadie outbox sweep and resync (1.4.0, `.claude/docs/adr-model.md` "Applies to and enforcement" > "Delivery"): pushes the rules owed to Toadie.
       - ch.nokillswit.toadie.ToadieSweepKt.configureToadieSweep
       - ch.nokillswit.auth.AuthRoutesKt.configureAuthRoutes
+      # The optional Okta sign-in's routes (1.9.0, `.claude/docs/security.md` "SSO login (OIDC)"): GET /api/v1/login/options, the three
+      # /api/v1/login/sso/* steps (404 while `sso.enabled` is false) and the ADMIN identity routes (/api/v1/users/{id}/sso).
+      - ch.nokillswit.auth.sso.SsoRoutesKt.configureSso
       - ch.nokillswit.auth.PasswordResetRoutesKt.configurePasswordResetRoutes
       # The telemetry read API (ADMIN, `.claude/docs/observability.md` "Telemetry"): reads what the sampler wrote.
       - ch.nokillswit.telemetry.TelemetryRoutesKt.configureTelemetryRoutes
@@ -118,7 +121,7 @@ security:
     # every mode, NOT configurable (the MFA bucket idiom; plugins/RateLimits.kt).
     passwordResetPerMinute: "$PASSWORD_RESET_RATE_LIMIT_PER_MINUTE:"
     # Per-IP bucket on the Okta sign-in routes (`/api/v1/login/sso/*`). Blank FOLLOWS THE MODE (120/min in production, 300/min in
-    # development: one browser sign-in is a few requests); a number pins it. Inert while `sso.enabled` is false.
+    # development: one browser sign-in is a few requests); a number pins it. No route rides it while `sso.enabled` is false (a malformed number still refuses startup).
     ssoPerMinute: "$SSO_RATE_LIMIT_PER_MINUTE:"
   # Not configurable, stated for the operator: the per-request access-token check
   # (auth/TokenBlocklistService.accessVerdict, plugins/Security.kt) is ONE uncached database
@@ -307,6 +310,12 @@ sso:
   clientId: "$SSO_CLIENT_ID:"
   clientSecret: "$SSO_CLIENT_SECRET:"
   redirectUri: "$SSO_REDIRECT_URI:"
+  # Two rolling-minute budgets of calls to the provider's token endpoint (each 1..100000, validated when the sign-in is on). A callback
+  # with a fresh state spends one of each, and over either the sign-in is refused with nothing sent (`/login#sso_error=failed`). The per-IP
+  # `sso` bucket counts requests, not token calls: one source could spend the whole process budget with start + callback pairs, so the
+  # per-SOURCE budget (a person's sign-in is one call) is checked first and the process-wide one only caps a distributed flood.
+  tokenCallsPerSourcePerMinute: "$SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE:6"
+  tokenCallsPerMinute: "$SSO_TOKEN_CALLS_PER_MINUTE:300"
 
 notifications:
   # How long a notice is kept (`notifications/NotificationSweep.kt`): older rows are deleted, at most once an hour, in the sweep's own scope

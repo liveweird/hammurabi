@@ -205,6 +205,7 @@ class PayloadValidationTest {
                     "PUT" to "/api/v1/adrs/$id/enforcement",
                     "PUT" to "/api/v1/adrs/5/discussion/$id",
                     "PUT" to "/api/v1/users/$id/features",
+                    "PUT" to "/api/v1/users/$id/sso",
                     "DELETE" to "/api/v1/adrs/5/waivers/$id",
                 )) {
                     val response = plain.request(path) {
@@ -225,7 +226,8 @@ class PayloadValidationTest {
     @Test
     fun `hasMalformedIdSegment judges the id positions of every id-carrying collection, on the routed path`() {
         for (path in listOf(
-            "/api/v1/users/5", "/api/v1/teams/5", "/api/v1/tag-categories/5", "/api/v1/adrs/5/waivers/9/state",
+            "/api/v1/users/5", "/api/v1/users/5/sso", "/api/v1/login/options", "/api/v1/login/sso/exchange", "/api/v1/teams/5",
+            "/api/v1/tag-categories/5", "/api/v1/adrs/5/waivers/9/state",
             "/api/v1/adrs/5/waivers/9/until",
             "/api/v1/lenses/5",
             "/api/v1/notifications/5/seen", "/api/v1/users/5/notification-preferences", "/api/v1/adrs/export", "/api/v1/adrs/scope/preview",

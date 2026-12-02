@@ -14,7 +14,9 @@ import io.ktor.server.auth.principal
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import io.ktor.http.URLDecodeException
 import io.ktor.http.decodeURLPart
 import io.ktor.http.withCharset
 import io.ktor.serialization.ContentConvertException
@@ -26,6 +28,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondRedirect
 import io.r2dbc.spi.R2dbcException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -240,7 +243,17 @@ fun Application.configureErrorHandling() {
                 )
                 audit("rate_limit.exceeded", *(if (userId == null) fields else fields + ("byUserId" to userId.toLong())))
             }
-            call.respondProblem(status, "Rate limit exceeded — retry later")
+            // The Okta GET steps are browser navigations: a throttled one lands the user on the login page with the generic failure
+            // (never a JSON problem on a blank page), which also drops a provider's `code` and `state` from the address bar. HEAD
+            // counts as GET (AutoHeadResponse runs the GET route for it; `local.method` stays HEAD). The location is the twin of
+            // `ssoErrorLocation(SSO_ERROR_FAILED)` in auth/sso/SsoFlow.kt (`plugins/` may not import `auth.sso`; `SsoRateLimitTest`
+            // pins the pair).
+            if (bucket == RateLimits.SSO && call.request.local.method in setOf(HttpMethod.Get, HttpMethod.Head)) {
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respondRedirect("/login#sso_error=failed")
+            } else {
+                call.respondProblem(status, "Rate limit exceeded — retry later")
+            }
         }
         // Routing's wrong-method-on-an-existing-path rejection is a bodiless 405; give it the
         // RFC 7807 body every other error carries (MT-004; API-ERR-001). No `Allow` header —
@@ -256,6 +269,12 @@ fun Application.configureErrorHandling() {
         // this exception; give the 413 the RFC 7807 body every other error carries.
         exception<PayloadTooLargeException> { call, _ ->
             call.respondProblem(HttpStatusCode.PayloadTooLarge, "Request body exceeds the size limit")
+        }
+        // A percent-escape that does not decode (a cookie, a query or a path read lazily by some route) is the SENDER's malformed input,
+        // never a server fault: a fixed sentence, no echo of the input (the exception's message embeds the raw text) and no ERROR line.
+        // The Okta callback guards its own query so it can keep the attempt cookie; this is the net under every other lazy decode.
+        exception<URLDecodeException> { call, _ ->
+            call.respondProblem(HttpStatusCode.BadRequest, "Request contains a malformed percent-encoding")
         }
         exception<BadRequestException> { call, cause ->
             call.respondProblem(HttpStatusCode.BadRequest, clientSafeBadRequestDetail(cause))

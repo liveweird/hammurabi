@@ -11,8 +11,8 @@ info:
 
     Authorization model: every user is implicitly a regular user; additional global roles (`ADMIN`) are carried as
     the `roles` array and only ever ADD privileges on top of that baseline. Every operation requires a bearer
-    access token except the seven that declare `security: []` (`/login`, `/login/mfa`, `/refresh`, `/password-reset`,
-    `/password-reset/confirm` and the two probes). Beyond that each operation states its own rule: user management (`/users`, apart from
+    access token except the eleven that declare `security: []` (`/login`, `/login/mfa`, `/login/options`, the three `/login/sso/*` steps of
+    the optional Okta sign-in, `/refresh`, `/password-reset`, `/password-reset/confirm` and the two probes). Beyond that each operation states its own rule: user management (`/users`, apart from
     reading or changing one's own record where noted) and the writes on teams are `ADMIN` only; reading teams and the tag registry is open to
     any authenticated user, and the registry's writes are `ADMIN` only; telemetry is `ADMIN` only. A caller without the right gets a uniform `403`, whether or not the
     addressed resource exists. ADRs are an open decision log: every authenticated user reads every ADR and creates one
@@ -25,7 +25,7 @@ info:
     Concurrent writes: the documents several people edit carry a revision. The tag-category PUT and DELETE, the ADR document PUT, the ADR
     transitions, and the ADR's participants, tags and successor PUTs require `X-Expected-Revision` (a stale one is a typed `409`). Every
     other PUT is a whole-document replace where the last write wins, with no revision and no conflict detection: the user, feature-flag and
-    language PUTs, the team PUT, the lens PUT, the discussion edit and state PUTs, and the notification-preferences PUT.
+    language PUTs, the team PUT, the lens PUT, the discussion edit and state PUTs, the notification-preferences PUT and the Okta-identity PUT.
 
     A reference to a person is named `<role>Id` (`managerId`, `authorId`, `actorId`, `createdById`, `participantId`), its display text
     `<role>Name`, and a flag that the person's account was deleted `<role>Deleted`; plain `userId` only where the row is the user itself.
@@ -200,6 +200,113 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/login/options:
+    get:
+      tags: [auth]
+      operationId: getLoginOptions
+      summary: Get the sign-in options the login page offers
+      description: |
+        Public and constant: `sso` is the optional Okta sign-in's button (`{label}`, the operator's `SSO_LABEL`, default `Okta`) or `null` while
+        the deployment has it off (`SSO_ENABLED=false`, the default). No token, no account data, no database read; never cached.
+      security: []
+      responses:
+        '200':
+          description: The options
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginOptionsResponse' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/login/sso/start:
+    get:
+      tags: [auth]
+      operationId: startSsoLogin
+      summary: Begin the Okta sign-in (a browser navigation)
+      description: |
+        The optional Okta sign-in (`SSO_ENABLED=true`; otherwise a plain `404`). Navigate the browser here: it sets the signed attempt
+        cookie (HttpOnly, `SameSite=Lax`, `Path=/`; `Secure` and the `__Host-` name in production) and redirects to the provider with an
+        authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`). A provider that cannot be reached, or a throttled
+        request, redirects to `/login#sso_error=failed` instead. Rides the per-IP `sso` bucket shared with the callback and the exchange
+        (`SSO_RATE_LIMIT_PER_MINUTE`, 120 a minute in production, 300 in development); never cached.
+      security: []
+      responses:
+        '302':
+          description: To the provider, or to `/login#sso_error=failed`
+          headers:
+            Location:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/login/sso/callback:
+    get:
+      tags: [auth]
+      operationId: completeSsoLogin
+      summary: Receive the provider's redirect (a browser navigation)
+      description: |
+        The provider's redirect URI (`SSO_REDIRECT_URI`, by default `MAIL_APP_URL` plus this path). It checks the attempt cookie and the
+        `state` (a `code`, `state` or `error` given twice is refused: never the first one wins), redeems the code at the provider's token
+        endpoint server-side (the only ID token ever verified is that answer), verifies it (RS256, issuer, audience, nonce, expiry, a
+        VERIFIED email) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
+        which an administrator assigned that subject. Only then does it mint a single-use 60-second hand-off code, bound to this browser,
+        and redirect to `/login/sso#code=<code>` (in the fragment, never a query). Every refusal redirects to
+        `/login#sso_error=cancelled|expired|failed|not_allowed` and clears the attempt cookie unless the request could be someone else's.
+        The token call is also bounded per source (`SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE`, default 6) and process-wide
+        (`SSO_TOKEN_CALLS_PER_MINUTE`, default 300): over either the sign-in is refused with nothing sent, as `failed`. `HEAD` runs nothing and redirects to `/login`. The sign-in never consults, counts into or clears the per-account password lockout. A plain `404` while the sign-in is off; never cached.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          description: The provider's authorization code (at most 4096 characters).
+          schema: { type: string }
+        - name: state
+          in: query
+          description: The attempt `state` the provider echoes back.
+          schema: { type: string }
+        - name: error
+          in: query
+          description: The provider's error code (`access_denied` is the user cancelling).
+          schema: { type: string }
+      responses:
+        '302':
+          description: To `/login/sso#code=...` on success, else to `/login#sso_error=...` (a throttled request, too, is a redirect to `failed`, never a `429`)
+          headers:
+            Location:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/login/sso/exchange:
+    post:
+      tags: [auth]
+      operationId: exchangeSsoCode
+      summary: Exchange the hand-off code for the ordinary token pair
+      description: |
+        Redeems the 60-second hand-off code once, from the browser that started the attempt (the attempt cookie must be the one the code is
+        bound to: any other browser, a repeat, an expired or unknown code, and an account that changed since the callback - an identity,
+        role, email, MFA or password change, or a delete - are ALL the same uniform `401`). A code that is not exactly 43 URL-safe characters
+        is `400`. The answer is the ordinary `LoginResponse` (the language is the account's). A plain `404` while the sign-in is off.
+        Rides the per-IP `sso` bucket; never cached.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SsoExchangeRequest' }
+      responses:
+        '200':
+          description: Token pair issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalServerError' }
 
@@ -583,6 +690,81 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /api/v1/users/{id}/sso:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      tags: [users]
+      operationId: getUserSsoIdentity
+      summary: Read a user's assigned Okta identity (ADMIN only)
+      description: |
+        ADMIN only, the guard before the id is read (a non-admin gets a uniform `403` whether or not the user exists). `identity` is
+        the assigned `{issuer, subject}` or `null` when the account has none; an unknown or deleted user is `404`.
+      responses:
+        '200':
+          description: The current assignment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSsoIdentityResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Caller is not ADMIN
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    put:
+      tags: [users]
+      operationId: setUserSsoIdentity
+      summary: Assign an Okta identity to an existing user (ADMIN only)
+      description: |
+        ADMIN only, the guard before the body is decoded. Only the `subject` is sent: the issuer is the deployment's configured one, so the
+        shape differs from the GET's `{identity: {issuer, subject}}` on purpose. The last write wins (no revision). The same identity again
+        is `204` and changes nothing; a change signs the account out everywhere (`credential_revision`, `persistence.md`). Order: `403`,
+        body `400`, then `409` `urn:hammurabi:problem:sso-disabled` while the sign-in is off, `404` for an unknown or deleted user, `409`
+        `urn:hammurabi:problem:sso-ineligible` for an administrator or an account with email MFA on, `409`
+        `urn:hammurabi:problem:sso-identity-conflict` when another ACTIVE account holds the identity (a deleted account's is free).
+        Audited `user.sso_assigned` on a change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserSsoIdentityRequest' }
+      responses:
+        '204': { description: Identity assigned }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Caller is not ADMIN
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    delete:
+      tags: [users]
+      operationId: deleteUserSsoIdentity
+      summary: Remove a user's assigned Okta identity (ADMIN only)
+      description: |
+        ADMIN only, the guard before the id is read. Open while the sign-in is off. Signs the account out everywhere (`credential_revision`)
+        and ends any pending hand-off. An account with no identity, an unknown and a deleted user are all `404`. Audited `user.sso_unlinked`.
+      responses:
+        '204': { description: Identity removed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Caller is not ADMIN
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalServerError' }
 
   /api/v1/users/{id}/language:
@@ -2762,6 +2944,55 @@ components:
         email: { type: string }
         password: { type: string }
 
+    LoginOptionsResponse:
+      type: object
+      required: [sso]
+      properties:
+        sso:
+          type: object
+          nullable: true
+          required: [label]
+          properties:
+            label:
+              type: string
+              description: The text of the sign-in button (`SSO_LABEL`, default `Okta`).
+          description: The Okta sign-in's button, or `null` while the deployment has it off.
+
+    SsoExchangeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: The single-use hand-off code from the callback's URL fragment.
+
+    UserSsoIdentityRequest:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: '^[!-~]+$'
+          description: The provider's opaque, case-sensitive `sub` claim; visible ASCII only (no space), never trimmed or folded.
+
+    UserSsoIdentityResponse:
+      type: object
+      required: [identity]
+      properties:
+        identity:
+          type: object
+          nullable: true
+          required: [issuer, subject]
+          properties:
+            issuer: { type: string }
+            subject: { type: string }
+          description: The assigned identity, or `null` when the account has none.
+
     LoginResponse:
       type: object
       required: [token, expiresAt, refreshToken, refreshExpiresAt, userId, roles, disabledFeatures, language]
@@ -4366,6 +4597,9 @@ components:
             - `urn:hammurabi:problem:waiver-duplicate` (409): the asset already has a waiver request pending, or an approved waiver in force, on this ADR (compared case-insensitively).
             - `urn:hammurabi:problem:waiver-request-limit` (409): the requester already holds 20 pending waiver requests on this ADR - withdraw one, or wait for a decision, before filing another.
             - `urn:hammurabi:problem:waiver-settled` (409): a waiver that is no longer a pending request cannot be withdrawn - an approved one is revoked first - and a waiver cannot be moved to a state its own does not lead to (a decided one is final); and a waiver that is not in force (not `APPROVED`, or its last day has passed) cannot be extended.
+            - `urn:hammurabi:problem:sso-disabled` (409): an Okta identity cannot be assigned while the deployment has the sign-in off (`PUT /users/{id}/sso`); removing one stays open.
+            - `urn:hammurabi:problem:sso-ineligible` (409): the account cannot use the Okta sign-in - an administrator or an account with email MFA on keeps the password (`PUT /users/{id}/sso`).
+            - `urn:hammurabi:problem:sso-identity-conflict` (409): another active account already holds this Okta identity (`PUT /users/{id}/sso`).
         title:
           type: string
           description: Short, human-readable summary of the problem type.

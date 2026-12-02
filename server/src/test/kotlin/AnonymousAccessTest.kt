@@ -18,7 +18,8 @@ import kotlin.test.assertTrue
 /**
  * Every authenticated endpoint answers a uniform 401 to callers without a valid bearer. The sweep is
  * DRIVEN BY THE SPEC: every operation in documentation.yaml that does not opt out with `security: []`
- * (health, ready, login, the MFA step, refresh, the password-reset request and its confirm step — the sanctioned public
+ * (health, ready, login, the MFA step, the Okta sign-in's options and three steps, refresh, the password-reset request and its
+ * confirm step — the sanctioned public
  * surface) is probed without a token, so a route that lands outside `authenticate {}` fails here the moment its spec entry exists
  * (and the conformance plugin fails any route that lands WITHOUT a spec entry).
  */
@@ -99,11 +100,11 @@ class AnonymousAccessTest {
         val PATH_PARAMETER = Regex("\\{[^}]+}")
 
         /**
-         * The tripwire floor for the secured surface: the count of secured operations at 1.8.0 (63; the public ones declare
+         * The tripwire floor for the secured surface: the count of secured operations at 1.9.0 (66; the public ones declare
          * `security: []`), so a shrink is worth a look. The sweep itself covers EVERY secured operation whatever this number says; the
          * floor only catches the spec silently losing operations. When the secured count grows, raise it to the new count (read the
          * current figure from `secured.size` in the sweep test).
          */
-        const val MIN_SECURED_OPERATIONS = 63
+        const val MIN_SECURED_OPERATIONS = 66
     }
 }

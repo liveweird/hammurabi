@@ -139,6 +139,8 @@ class UserService(private val database: R2dbcDatabase) {
     suspend fun assignSsoIdentity(id: UInt, issuer: String, subject: String): SsoAssignment =
         records.assignSsoIdentity(id, issuer, subject)
     suspend fun clearSsoIdentity(id: UInt): Boolean = records.clearSsoIdentity(id)
+    suspend fun removeSsoIdentity(id: UInt): SsoIdentity? = records.removeSsoIdentity(id)
+    suspend fun ssoHolder(issuer: String, subject: String): UInt? = records.ssoHolder(issuer, subject)
 
     /**
      * Whether an ACTIVE account holds [email]: ONE fixed-shape statement (`SELECT id ... LIMIT 1`, the same predicate as

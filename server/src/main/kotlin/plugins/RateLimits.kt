@@ -66,6 +66,16 @@ internal class RateLimitAuditThrottle(
  */
 object RateLimits {
     const val LOGIN = "login"
+    /**
+     * The three Okta sign-in steps (`GET /api/v1/login/sso/start`, `GET .../callback`, `POST .../exchange`, 1.9.0,
+     * `auth/sso/SsoRoutes.kt`): ONE per-IP bucket, 120/min in production and 300/min in development (a number in
+     * `security.rateLimit.ssoPerMinute` pins it). One browser sign-in is three requests. It bounds ONE source only (a /48 is 65,536
+     * keys): what many sources spend of the provider's capacity (the callback's token-endpoint call, our 4 in-flight slots, the client
+     * credentials) is bounded by the per-source and process-wide token budgets of `auth/sso/SsoTokenBudget.kt` (this bucket counts
+     * requests, not token calls).
+     * A throttled GET step is a redirect to `/login#sso_error=failed`, not a problem body.
+     */
+    const val SSO = "sso"
     const val REFRESH = "refresh"
     const val PASSWORD_RESET = "password-reset"
     const val MFA = "mfa"
@@ -177,6 +187,8 @@ object RateLimits {
     private const val PASSWORD_RESET_CONFIRM_PER_MINUTE = 10
     private const val LOGIN_PER_MINUTE_PRODUCTION = 10
     private const val LOGIN_PER_MINUTE_DEVELOPMENT = 1000
+    private const val SSO_PER_MINUTE_PRODUCTION = 120
+    private const val SSO_PER_MINUTE_DEVELOPMENT = 300
     private const val RESET_PER_MINUTE_PRODUCTION = 5
     private const val RESET_PER_MINUTE_DEVELOPMENT = 100
 
@@ -192,6 +204,10 @@ object RateLimits {
     internal fun Application.loginLimit() = configuredLimit(
         "security.rateLimit.loginPerMinute",
         if (developmentMode) LOGIN_PER_MINUTE_DEVELOPMENT else LOGIN_PER_MINUTE_PRODUCTION,
+    )
+    internal fun Application.ssoLimit() = configuredLimit(
+        "security.rateLimit.ssoPerMinute",
+        if (developmentMode) SSO_PER_MINUTE_DEVELOPMENT else SSO_PER_MINUTE_PRODUCTION,
     )
     internal fun Application.refreshLimit() = configuredLimit("security.rateLimit.refreshPerMinute", DEFAULT_REFRESH_PER_MINUTE)
     internal fun Application.readyLimit() = configuredLimit("security.rateLimit.readyPerMinute", DEFAULT_READY_PER_MINUTE)
@@ -225,6 +241,7 @@ fun Application.configureRateLimits() {
     val buckets = with(RateLimits) {
         mapOf(
             LOGIN to loginLimit(),
+            SSO to ssoLimit(),
             REFRESH to refreshLimit(),
             PASSWORD_RESET to passwordResetLimit(),
             MFA to mfaLimit(),

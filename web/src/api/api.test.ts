@@ -11,7 +11,17 @@ import {
   timeoutSignal,
   voidRequest,
 } from "./http";
-import { login, logout, isMfaChallenge, verifyMfa } from "./auth";
+import {
+  exchangeSsoCode,
+  login,
+  loginOptions,
+  logout,
+  isMfaChallenge,
+  SessionChangedError,
+  ssoReturnLocation,
+  startSsoLogin,
+  verifyMfa,
+} from "./auth";
 import {
   TOKEN_KEY,
   clearSession,
@@ -319,6 +329,7 @@ describe("auth flows", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   const fetchMock = () => fetch as unknown as ReturnType<typeof vi.fn>;
@@ -371,6 +382,65 @@ describe("auth flows", () => {
     await expect(pendingVerify).resolves.toEqual(SESSION);
     expect(getToken()).toBe("access-b");
     expect(getRefreshToken()).toBe("refresh-b");
+  });
+
+  test("reads the public login options and exchanges an SSO code without publishing it", async () => {
+    fetchMock()
+      .mockResolvedValueOnce(jsonResponse(200, { sso: { label: "Okta" } }))
+      .mockResolvedValueOnce(jsonResponse(200, SESSION));
+
+    await expect(loginOptions()).resolves.toEqual({ sso: { label: "Okta" } });
+    expect(fetchMock().mock.calls[0][0]).toBe("/api/v1/login/options");
+    await expect(exchangeSsoCode("handoff-1")).resolves.toEqual(SESSION);
+    expect(getToken()).toBeNull();
+    const [url, init] = fetchMock().mock.calls.at(-1)!;
+    expect(url).toBe("/api/v1/login/sso/exchange");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ code: "handoff-1" });
+    expect(init.headers.Authorization).toBeUndefined();
+  });
+
+  test("a failed options request is an ApiError", async () => {
+    fetchMock().mockResolvedValueOnce(jsonResponse(503, { title: "Unavailable", status: 503 }));
+    await expect(loginOptions()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  test("a 401 from the SSO exchange is final: no refresh, no retry, even with a live refresh token", async () => {
+    persistSession(SESSION);
+    fetchMock().mockResolvedValue(jsonResponse(401, { title: "Unauthorized", status: 401 }));
+    await expect(exchangeSsoCode("expired")).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
+    expect(fetchMock().mock.calls.some(([url]) => String(url).includes("/refresh"))).toBe(false);
+    // The failed anonymous exchange never touched the session it was started beside.
+    expect(getToken()).toBe("access-1");
+  });
+
+  test("an SSO exchange whose response lost its session boundary is rejected", async () => {
+    const response = deferred<Response>();
+    fetchMock().mockReturnValueOnce(response.promise);
+    const pending = exchangeSsoCode("stale");
+    persistSession(SESSION);
+    response.resolve(jsonResponse(200, SESSION));
+    await expect(pending).rejects.toBeInstanceOf(SessionChangedError);
+  });
+
+  test("SSO return paths stay same-origin and the start is a top-level navigation", () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    startSsoLogin({ pathname: "/adrs", search: "?q=mine", hash: "#latest" });
+    expect(assign).toHaveBeenCalledWith("/api/v1/login/sso/start");
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(ssoReturnLocation(false)).toEqual({ pathname: "/adrs", search: "?q=mine", hash: "#latest" });
+    expect(ssoReturnLocation(true)).toEqual({ pathname: "/adrs", search: "?q=mine", hash: "#latest" });
+    expect(ssoReturnLocation(false)).toBeNull();
+
+    startSsoLogin({ pathname: "/.//example.test/escape" });
+    expect(ssoReturnLocation(true)).toBeNull();
+    startSsoLogin({ pathname: "//example.test/escape" });
+    expect(ssoReturnLocation(true)).toBeNull();
+    startSsoLogin(null);
+    expect(ssoReturnLocation(true)).toBeNull();
+    sessionStorage.setItem("hammurabi.sso.returnTo", "https://evil.example/x");
+    expect(ssoReturnLocation(true)).toBeNull();
   });
 
   test("login throws ApiError with the response body on 401", async () => {

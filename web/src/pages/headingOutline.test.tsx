@@ -26,6 +26,7 @@ const TAB_TITLES: Record<string, string> = {
   "/": "My work · Hammurabi",
   "/my-work": "My work · Hammurabi",
   "/login": "Sign in · Hammurabi",
+  "/login/sso": "Signing you in · Hammurabi",
   "/reset-password": "Reset password · Hammurabi",
   "/reset-password/confirm": "Choose a new password · Hammurabi",
   "/decision-log": "Decision log · Hammurabi",
@@ -52,11 +53,13 @@ function routeKey(pattern: string): string {
 }
 
 // Pages outside the shell (the auth cards) render signed OUT; the rest need a session.
-const SIGNED_OUT = new Set(["/login", "/reset-password", "/reset-password/confirm"]);
+const SIGNED_OUT = new Set(["/login", "/login/sso", "/reset-password", "/reset-password/confirm"]);
 
 function emptyApi() {
   return vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+    // The login page asks what it may offer beside the password form (Okta off: `sso` is null).
+    if (url === "/api/v1/login/options") return Promise.resolve(jsonResponse(200, { sso: null }));
     if (/\/api\/v1\/(users|teams)(\?|$)/.test(url)) {
       return Promise.resolve(jsonResponse(200, { items: [], page: 1, pageSize: 20, total: 0 }));
     }

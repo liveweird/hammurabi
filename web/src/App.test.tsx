@@ -27,6 +27,16 @@ function renderApp(route: string) {
   return router;
 }
 
+/** The login page asks what it may offer beside the password form: a stub that renders /login must answer (Okta off). */
+function stubLoginOptions() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) =>
+      Promise.resolve(url === "/api/v1/login/options" ? jsonResponse(200, { sso: null }) : new Response(null, { status: 204 })),
+    ),
+  );
+}
+
 describe("App shell", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -274,9 +284,7 @@ describe("App shell", () => {
     });
 
     test("logout clears the session and lands on the login page", async () => {
-      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
-        new Response(null, { status: 204 }),
-      );
+      stubLoginOptions();
       const user = userEvent.setup();
       renderApp("/");
       await user.click(await screen.findByRole("button", { name: /account menu/i }));
@@ -290,11 +298,13 @@ describe("App shell", () => {
 
   describe("when not authenticated", () => {
     test("a protected route redirects to the login page", async () => {
+      stubLoginOptions();
       renderApp("/my-work");
       expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     });
 
     test("the login page renders directly at /login", async () => {
+      stubLoginOptions();
       renderApp("/login");
       expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
       expect(screen.getByText("Hammurabi")).toBeInTheDocument();

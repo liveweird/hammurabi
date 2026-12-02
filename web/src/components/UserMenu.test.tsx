@@ -175,6 +175,7 @@ describe("UserMenu", () => {
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
       if (url === "/api/v1/users/7") return Promise.resolve(Response.json(ME));
       if (url === "/api/v1/logout") return revokeResponse.promise;
+      if (url === "/api/v1/login/options") return Promise.resolve(Response.json({ sso: null }));
       if (url === "/api/v1/login" && init?.method === "POST") {
         return Promise.resolve(Response.json({
           token: "next-token",

@@ -9,6 +9,15 @@ type LoginBody = paths["/api/v1/login"]["post"]["requestBody"]["content"]["appli
 type LoginOk = paths["/api/v1/login"]["post"]["responses"]["200"]["content"]["application/json"];
 type LoginSuccess = components["schemas"]["LoginResponse"];
 export type MfaChallenge = components["schemas"]["MfaChallengeResponse"];
+export type LoginOptions = components["schemas"]["LoginOptionsResponse"];
+
+/** A pending sign-in lost ownership of browser storage to a newer session boundary. */
+export class SessionChangedError extends Error {
+  constructor() {
+    super("The browser session changed while sign-in was pending");
+    this.name = "SessionChangedError";
+  }
+}
 
 export function isMfaChallenge(data: LoginOk): data is MfaChallenge {
   return "mfaRequired" in data;
@@ -50,6 +59,94 @@ export async function verifyMfa(challengeId: string, code: string): Promise<Logi
   const data = (await res.json()) as LoginSuccess;
   if (isSessionCurrent(requestSession)) persistSession(data);
   return data;
+}
+
+/** What the sign-in page offers beside the password form (`sso` is null while the deployment has Okta off). Public: a plain fetch. */
+export async function loginOptions(): Promise<LoginOptions> {
+  const res = await fetch(`${API_BASE}/api/v1/login/options`, { signal: timeoutSignal() });
+  if (!res.ok) throw new ApiError(res.status, await safeJson(res));
+  return (await res.json()) as LoginOptions;
+}
+
+/**
+ * Redeems the one-time Okta hand-off code for the ordinary token pair. An anonymous credential exchange like login: a plain
+ * fetch, NEVER authedFetch, so a 401 (the uniform "invalid or expired code") is an answer and never a refresh-and-retry, and
+ * the code is sent exactly once (no automatic retry). The caller persists the session; a stale one throws SessionChangedError.
+ */
+export async function exchangeSsoCode(code: string): Promise<LoginSuccess> {
+  const requestSession = getSessionSnapshot();
+  const body: components["schemas"]["SsoExchangeRequest"] = { code };
+  const res = await fetch(`${API_BASE}/api/v1/login/sso/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: timeoutSignal(),
+  });
+  if (!isSessionCurrent(requestSession)) throw new SessionChangedError();
+  if (!res.ok) {
+    const responseBody = await safeJson(res);
+    if (!isSessionCurrent(requestSession)) throw new SessionChangedError();
+    throw new ApiError(res.status, responseBody);
+  }
+  const data = (await res.json()) as LoginSuccess;
+  if (!isSessionCurrent(requestSession)) throw new SessionChangedError();
+  return data;
+}
+
+const SSO_RETURN_KEY = "hammurabi.sso.returnTo";
+
+type ReturnLocation = { pathname?: unknown; search?: unknown; hash?: unknown };
+
+/** The saved return path, split the way the router's `location.state.from` spells it. */
+export type SsoReturnLocation = { pathname: string; search: string; hash: string };
+
+/** The ONE same-origin check: an absolute path (never `//host`, never another origin after URL normalisation), as a URL, or null. */
+function sameOriginPath(raw: string): URL | null {
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    return parsed.origin === window.location.origin && !parsed.pathname.startsWith("//") ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Only an exact same-origin path may survive the provider round trip. */
+function safeReturnLocation(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as ReturnLocation;
+  if (typeof candidate.pathname !== "string") return null;
+  const search = typeof candidate.search === "string" && candidate.search.startsWith("?") ? candidate.search : "";
+  const hash = typeof candidate.hash === "string" && candidate.hash.startsWith("#") ? candidate.hash : "";
+  const parsed = sameOriginPath(`${candidate.pathname}${search}${hash}`);
+  return parsed ? `${parsed.pathname}${parsed.search}${parsed.hash}` : null;
+}
+
+/**
+ * Starts the Okta sign-in by a TOP-LEVEL navigation (the provider redirect must be one; never fetch or XHR). The server's start
+ * takes no parameter, so the return path is kept for this tab in sessionStorage and read back by the callback page.
+ */
+export function startSsoLogin(from?: ReturnLocation | null): void {
+  try {
+    const safe = safeReturnLocation(from);
+    if (safe) sessionStorage.setItem(SSO_RETURN_KEY, safe);
+    else sessionStorage.removeItem(SSO_RETURN_KEY);
+  } catch {
+    // Blocked storage only loses the post-login destination.
+  }
+  window.location.assign(`${API_BASE}/api/v1/login/sso/start`);
+}
+
+/** The saved return path (re-validated on the way out) as a `from` location, or null; `consume` also forgets it. */
+export function ssoReturnLocation(consume: boolean): SsoReturnLocation | null {
+  try {
+    const raw = sessionStorage.getItem(SSO_RETURN_KEY);
+    if (consume) sessionStorage.removeItem(SSO_RETURN_KEY);
+    const parsed = raw === null ? null : sameOriginPath(raw);
+    return parsed ? { pathname: parsed.pathname, search: parsed.search, hash: parsed.hash } : null;
+  } catch {
+    return null;
+  }
 }
 
 type PasswordResetBody =

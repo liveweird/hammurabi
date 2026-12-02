@@ -17,6 +17,22 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.0",
+    date: "2026-12-02",
+    en: `**Hammurabi 1.9.0 — Okta sign-in.**
+
+- **Sign in with Okta.** When your administrator has turned it on, the sign-in page offers **Sign in with Okta** (or the name your organisation uses) beside the password form. You sign in at Okta and come back signed in, on the page you were heading for. Your password keeps working.
+- **Who can use it.** An administrator links your account to your Okta user on the user's edit page. Okta sign-in then works only while the verified email Okta reports matches your account's. Administrator accounts and accounts with email two-step sign-in can't be linked; they keep using their password.
+- **Signing out.** Signing out ends your Hammurabi session only, not your Okta session. Linking or unlinking an account, changing its email or role, or turning on its email two-step sign-in signs that person out everywhere.
+- **For operators:** off by default (\`SSO_ENABLED=false\`). Setting it up (the Okta app, the issuer, the client secret, the redirect address) is described in the README, "Connecting to Okta". One additive migration (V29); rolling back to 1.8.x is possible after the 1.9.0 rollback note in \`persistence.md\`. It was tested against a stand-in identity provider, not a live Okta tenant: confirm that your Okta ID token carries \`email\` and \`email_verified\` before you turn it on.`,
+    pl: `**Hammurabi 1.9.0 — logowanie przez Okta.**
+
+- **Logowanie przez Okta.** Gdy administrator/ka je włączy, strona logowania pokazuje obok formularza hasła przycisk **Zaloguj się przez Okta** (albo nazwę używaną w Twojej organizacji). Logujesz się w Okta i wracasz zalogowany/a, na stronę, na którą się wybierałeś/aś. Twoje hasło nadal działa.
+- **Kto może z niego korzystać.** Administrator/ka łączy Twoje konto z Twoim użytkownikiem Okta na stronie edycji użytkownika. Logowanie przez Okta działa wtedy tylko, gdy zweryfikowany adres e-mail podany przez Okta zgadza się z adresem Twojego konta. Kont administratorów i kont z dwuetapowym logowaniem przez e-mail nie można połączyć; ich właściciele dalej logują się hasłem.
+- **Wylogowanie.** Wylogowanie kończy tylko sesję w Hammurabi, nie sesję w Okta. Połączenie lub rozłączenie konta, zmiana jego adresu e-mail lub roli albo włączenie dwuetapowego logowania przez e-mail wylogowuje tę osobę ze wszystkich sesji.
+- **Dla osób obsługujących wdrożenie:** domyślnie wyłączone (\`SSO_ENABLED=false\`). Konfigurację (aplikacja w Okta, wydawca, sekret klienta, adres powrotu) opisuje README, sekcja „Connecting to Okta”. Jedna migracja addytywna (V29); powrót do wersji 1.8.x jest możliwy po przeczytaniu notatki o wycofaniu wersji 1.9.0 w \`persistence.md\`. Funkcję przetestowano z zastępczym dostawcą tożsamości, nie z prawdziwą instancją Okta: przed włączeniem sprawdź, czy token ID z Okta zawiera \`email\` i \`email_verified\`.`,
+  },
+  {
     version: "1.8.0",
     date: "2026-12-02",
     en: `**Hammurabi 1.8.0 — Waiver follow-ups.**

@@ -179,6 +179,15 @@ class AdrEnforcementTest {
                 edge("a blank scope", enforcementRequest(scopeQuery = "  \n ")),
                 edge("a 2001-character scope", enforcementRequest(scopeQuery = "x".repeat(2001))),
                 edge("a scope with a control character", enforcementRequest(scopeQuery = "MATCH\u0007 (s)")),
+                edge("a scope with a right-to-left mark", enforcementRequest(scopeQuery = "MATCH (s) WHERE s.t /*\u200F*/ < 3 RETURN s")),
+                edge(
+                    "instructions with a left-to-right mark",
+                    enforcementRequest(enforcement = manualEnforcement(instructions = "a\u200Eb")),
+                ),
+                edge(
+                    "override instructions with an Arabic letter mark",
+                    enforcementRequest(overrides = listOf(manualOverride("a", instructions = "a\u061Cb"))),
+                ),
                 edge("AUTOMATED without its body", enforcementRequest(enforcement = automatedEnforcement().copy(automated = null))),
                 edge("AUTOMATED with a manual body", enforcementRequest(enforcement = automatedEnforcement().copy(manual = someManual))),
                 edge("MANUAL without its body", enforcementRequest(enforcement = manualEnforcement().copy(manual = null))),

@@ -80,6 +80,34 @@ class ToadieRuleDocumentTest {
     }
 
     @Test
+    fun `the bidirectional controls are dropped from the name and every instructions, closing pushes included (6_4, T-CR-11)`() {
+        val controls = "\u061C\u200E\u200F\u2028\u2029\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069"
+        val marked = example.copy(
+            name = "\u200F${example.name}\u200E",
+            enforcement = manualOnly("Check\u202Ethe\u2066 DI\nconfiguration$controls\tby hand"),
+            overrides = listOf(
+                RuleOverride(
+                    EntityIdentity("service", "legacy-billing"), EnforcementMode.MANUAL,
+                    manual = ManualEnforcement(90, "\u061CBy hand\u2069."),
+                ),
+            ),
+        )
+        for (input in listOf(marked, marked.copy(status = "EXPIRED"), marked.copy(deleted = true))) {
+            val sent = ToadieJson.encodeToString(RuleDocument.serializer(), document(input))
+            assertTrue(sent.none { it in controls }, "nothing Toadie refuses is sent: ${input.status} deleted=${input.deleted}")
+        }
+        val built = document(marked)
+        assertEquals(example.name, built.name)
+        assertEquals("Checkthe DI\nconfiguration\tby hand", built.enforcement.manual?.instructions, "line breaks and tabs stay")
+        assertEquals("By hand.", built.overrides.single().manual?.instructions)
+        assertEquals("ADR-0042", document(example.copy(name = "\u200E \u200F", status = "EXPIRED")).name, "nothing left: the key")
+        val markedQuery = "MATCH (s) WHERE s.t /*\u200F*/ < 3 RETURN s"
+        val sentQuery = document(example.copy(scopeQuery = markedQuery)).scope.query
+        assertEquals(markedQuery, sentQuery, "the query the review gate judged is never altered")
+        assertEquals("ENFORCEMENT", reason(example.copy(enforcement = manualOnly("\u2066\u2069"))))
+    }
+
+    @Test
     fun `the entity grammar - a Unicode letter is fine, a space or a fullwidth digit is not, and lengths count UTF-16 units`() {
         val letter = "\uD835\uDC9C" // U+1D49C MATHEMATICAL SCRIPT CAPITAL A: a letter outside the BMP, two UTF-16 units
         assertEquals(2, letter.length)
@@ -142,7 +170,7 @@ class ToadieRuleDocumentTest {
     fun `the bounds Toadie answers 400 to are refused before anything is sent`() {
         assertEquals("NAME", reason(example.copy(name = "two\nlines")))
         assertEquals("NAME", reason(example.copy(name = "x".repeat(301))))
-        assertEquals("NAME", reason(example.copy(name = "  ")))
+        assertEquals("ADR-0042", document(example.copy(name = "  ")).name, "a blank name is sent as the key")
         assertEquals("SCOPE", reason(example.copy(scopeQuery = "   ")))
         assertEquals("SCOPE", reason(example.copy(scopeQuery = null)))
         assertEquals("SCOPE", reason(example.copy(scopeQuery = "x".repeat(2001))))

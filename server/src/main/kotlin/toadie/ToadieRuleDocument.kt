@@ -1,5 +1,7 @@
 package ch.nokillswit.toadie
 
+import ch.nokillswit.infra.validation.isBidiControl
+import ch.nokillswit.infra.validation.isBidiMark
 import ch.nokillswit.infra.validation.isValidEntityBlueprint
 import ch.nokillswit.infra.validation.isValidEntityIdentifier
 import io.ktor.util.AttributeKey
@@ -74,9 +76,12 @@ private val LINE_BREAK = Regex("[\\r\\n\\u2028\\u2029]")
  * The unused half of an override is left out, `complyBy` is always present, and `deleted` rides only with `WITHDRAWN`. **A push that
  * CLOSES the rule (any status but `ACTIVE`, or a soft delete) carries `overrides: []`**: closing never depends on a body Toadie could
  * refuse, so an ADR whose overrides Toadie will not take can still be withdrawn, expired, superseded or deleted there.
+ * **The bidirectional controls are dropped** from `name` and every `instructions` before anything is checked (T-CR-11,
+ * [withoutBidiControls]).
  */
-fun buildRuleDocument(input: RuleInput, appUrl: String): RuleBuild {
-    if (input.activatedAt == null) return RuleBuild.NotOwed
+fun buildRuleDocument(raw: RuleInput, appUrl: String): RuleBuild {
+    if (raw.activatedAt == null) return RuleBuild.NotOwed
+    val input = raw.withoutBidiControls()
     val url = "${appUrl.trimEnd('/')}/adrs/${input.adrId}"
     val supersededBy = input.supersededByKey.takeIf { !input.deleted && input.status == STATUS_SUPERSEDED }
     val closing = input.deleted || input.status != STATUS_ACTIVE
@@ -106,7 +111,7 @@ fun buildRuleDocument(input: RuleInput, appUrl: String): RuleBuild {
 private fun identityProblem(input: RuleInput, url: String): String? = when {
     input.adrId < 1 || input.revision < 0 -> "IDENTITY"
     !RULE_KEY.matches(input.key) -> "KEY"
-    input.name.isBlank() || input.name.length > MAX_NAME_LENGTH || LINE_BREAK.containsMatchIn(input.name) -> "NAME"
+    input.name.length > MAX_NAME_LENGTH || LINE_BREAK.containsMatchIn(input.name) -> "NAME"
     url.length > MAX_RULE_URL_LENGTH -> "URL"
     else -> null
 }
@@ -136,3 +141,19 @@ private fun wellFormed(mode: EnforcementMode, automated: AutomatedEnforcement?, 
     EnforcementMode.MANUAL -> manual != null && automated == null && manual.instructions.isNotBlank() &&
         manual.instructions.length <= MAX_INSTRUCTIONS_LENGTH
 }
+
+/**
+ * The [RuleInput] with the bidirectional controls dropped from the name (then trimmed; the rule's key when nothing is left, so even a
+ * name of marks alone can be closed) and from the rule's and every override's instructions. The name keeps its marks on the ADR write (a
+ * right-to-left name legitimately carries them, see [isBidiMark]); the instructions refuse them there (`requireNoBidiMark`), so for
+ * them this is the backstop for rows stored before 1.9.1 (instructions of marks alone, stored before then, stay unbuildable: accepted,
+ * implausible). The write already refuses the rest of the set, so no stored row turns a re-push or a closing push into a `400`. The
+ * `url` needs nothing: it is the validated `mail.appUrl` origin (an ASCII host, no path) plus `/adrs/{id}`.
+ */
+private fun RuleInput.withoutBidiControls(): RuleInput = copy(
+    name = name.filterNot(::isBidiControl).trim().ifEmpty { key },
+    enforcement = enforcement?.let { it.copy(manual = it.manual?.withoutBidiControls()) },
+    overrides = overrides.map { it.copy(manual = it.manual?.withoutBidiControls()) },
+)
+
+private fun ManualEnforcement.withoutBidiControls(): ManualEnforcement = copy(instructions = instructions.filterNot(::isBidiControl))

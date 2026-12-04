@@ -1,5 +1,6 @@
 package ch.nokillswit.adrs
 
+import ch.nokillswit.infra.validation.isBidiMark
 import ch.nokillswit.infra.validation.isValidEntityBlueprint
 import ch.nokillswit.infra.validation.isValidEntityIdentifier
 import ch.nokillswit.infra.validation.requireNoDuplicates
@@ -135,6 +136,7 @@ fun normalizedEnforcementRequest(raw: AdrEnforcementRequest): AdrEnforcementRequ
 
 private fun normalizedScopeQuery(raw: String): String {
     val query = sanitizeMultiLine(raw, "scopeQuery").trim() // a query is not a code block: its first line's indentation goes too
+    requireNoBidiMark(query, "scopeQuery")
     if (query.isBlank() || query.length > MAX_SCOPE_QUERY_LENGTH) {
         throw BadRequestException("scopeQuery must be 1-$MAX_SCOPE_QUERY_LENGTH characters, or null")
     }
@@ -195,6 +197,7 @@ private fun normalizedModeBody(
             throw BadRequestException("cadenceDays must be $MIN_CADENCE_DAYS-$MAX_CADENCE_DAYS")
         }
         val instructions = sanitizeMultiLine(manual.instructions, "instructions")
+        requireNoBidiMark(instructions, "instructions")
         if (instructions.isBlank() || instructions.length > MAX_INSTRUCTIONS_LENGTH) {
             throw BadRequestException("instructions must be 1-$MAX_INSTRUCTIONS_LENGTH characters")
         }
@@ -205,3 +208,12 @@ private fun normalizedModeBody(
 /** `YYYY-MM-DD` that is a real calendar date (the stored text is exactly this shape). */
 private fun isRealDay(value: String): Boolean =
     ISO_DAY.matches(value) && runCatching { java.time.LocalDate.parse(value) }.isSuccess
+
+/**
+ * The three bidirectional marks [sanitizeMultiLine] leaves to right-to-left prose are a `400` in the text a rule carries to Toadie: a
+ * mark can make the scope query (code) or the instructions (what an attester acts on) read differently to the Approver than what
+ * Toadie runs and shows, and Toadie refuses them in the instructions (contract 6.4, T-CR-11). `security.md` "Hidden formatting".
+ */
+internal fun requireNoBidiMark(text: String, field: String) {
+    if (text.any(::isBidiMark)) throw BadRequestException("$field must not contain control characters")
+}

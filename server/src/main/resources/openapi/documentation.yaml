@@ -3392,7 +3392,7 @@ components:
       required: [cadenceDays, instructions]
       properties:
         cadenceDays: { type: integer, format: int32, minimum: 7, maximum: 730, description: How often a person checks. }
-        instructions: { type: string, minLength: 1, maxLength: 4000, description: "Markdown: what the reviewer checks. Not blank." }
+        instructions: { type: string, minLength: 1, maxLength: 4000, description: "Markdown: what the reviewer checks. Not blank. Sent to and shown in Toadie, so the bidirectional marks U+061C, U+200E and U+200F are a `400` beside the control and hidden direction characters." }
     AdrEnforcement:
       type: object
       description: One complete enforcement document - the field of its `mode` is set and the other is null.
@@ -3449,7 +3449,7 @@ components:
       type: object
       description: The whole "Applies to" document, a full replace - an omitted field is cleared.
       properties:
-        scopeQuery: { type: string, nullable: true, minLength: 1, maxLength: 2000, description: "Toadie query text, multi-line allowed; null = no scope (an ordinary ADR). A blank string is `400`." }
+        scopeQuery: { type: string, nullable: true, minLength: 1, maxLength: 2000, description: "Toadie query text, multi-line allowed; null = no scope (an ordinary ADR). A blank string is `400`, and so are the control, hidden direction and bidirectional mark characters (U+061C, U+200E, U+200F)." }
         enforcement:
           allOf:
             - $ref: '#/components/schemas/AdrEnforcement'
@@ -3961,7 +3961,7 @@ components:
       type: object
       required: [query]
       properties:
-        query: { type: string, minLength: 1, maxLength: 2000, description: "Toadie query text, multi-line allowed; trimmed." }
+        query: { type: string, minLength: 1, maxLength: 2000, description: "Toadie query text, multi-line allowed; trimmed. The control, hidden direction and bidirectional mark characters (U+061C, U+200E, U+200F) are a `400`." }
         sampleSize: { type: integer, minimum: 0, maximum: 20, description: "How many matching assets to name in `sample`; 20 when omitted." }
 
     ConformanceDiagnostic:

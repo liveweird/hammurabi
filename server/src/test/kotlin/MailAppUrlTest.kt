@@ -45,4 +45,16 @@ class MailAppUrlTest {
         }
         assertFailsWith<IllegalStateException> { validatedAppUrlOrigin("https://" + "h".repeat(2048), development = true) }
     }
+
+    @Test
+    fun `no bidirectional control survives the origin, so the rule's url can never carry one (contract 6_4, T-CR-11)`() {
+        val controls = listOf('\u061C', '\u200E', '\u200F', '\u2028', '\u2029', '\u202A', '\u202E', '\u2066', '\u2069')
+        for (c in controls) {
+            for (bad in listOf("https://ham${c}murabi.example.com", "https://${c}h", "https://h:8443$c", "https://h/$c")) {
+                assertFailsWith<IllegalStateException>("U+%04X in '%s'".format(c.code, bad.replace(c, '?'))) {
+                    validatedAppUrlOrigin(bad, development = true)
+                }
+            }
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package ch.nokillswit.toadie
 
+import ch.nokillswit.infra.validation.isBidiControl
 import ch.nokillswit.infra.validation.isBidiMark
 import ch.nokillswit.infra.validation.isHiddenFormatting
 import ch.nokillswit.infra.validation.isValidEntityBlueprint
@@ -152,7 +153,7 @@ private fun entry(row: WaiverRow, urlBase: String): WaiverEntry? {
  * What Toadie refuses in the reason and the approver's name (its `BIDI_CONTROLS` and `isISOControl`): control characters, the line and
  * paragraph separators and the bidirectional controls, among them the three marks [isHiddenFormatting] leaves out ([isBidiMark]).
  */
-private fun refusedByToadie(c: Char): Boolean = c.isISOControl() || isHiddenFormatting(c) || isBidiMark(c)
+private fun refusedByToadie(c: Char): Boolean = c.isISOControl() || isBidiControl(c)
 
 /** A real calendar day in the canonical `YYYY-MM-DD` form, or null (the table only checks the shape). */
 private fun parseDay(text: String): LocalDate? = if (!ISO_DAY.matches(text)) null else try {

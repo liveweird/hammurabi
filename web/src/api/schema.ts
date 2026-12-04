@@ -2198,7 +2198,7 @@ export interface components {
              * @description How often a person checks.
              */
             cadenceDays: number;
-            /** @description Markdown: what the reviewer checks. Not blank. */
+            /** @description Markdown: what the reviewer checks. Not blank. Sent to and shown in Toadie, so the bidirectional marks U+061C, U+200E and U+200F are a `400` beside the control and hidden direction characters. */
             instructions: string;
         };
         /** @description One complete enforcement document - the field of its `mode` is set and the other is null. */
@@ -2231,7 +2231,7 @@ export interface components {
         };
         /** @description The whole "Applies to" document, a full replace - an omitted field is cleared. */
         AdrEnforcementRequest: {
-            /** @description Toadie query text, multi-line allowed; null = no scope (an ordinary ADR). A blank string is `400`. */
+            /** @description Toadie query text, multi-line allowed; null = no scope (an ordinary ADR). A blank string is `400`, and so are the control, hidden direction and bidirectional mark characters (U+061C, U+200E, U+200F). */
             scopeQuery?: string | null;
             enforcement?: components["schemas"]["AdrEnforcement"] | null;
             /** @description At most 200, each entity once (case-insensitively); the instructions of all of them together at most 20,000 characters. */
@@ -2662,7 +2662,7 @@ export interface components {
             total: number;
         };
         ScopePreviewRequest: {
-            /** @description Toadie query text, multi-line allowed; trimmed. */
+            /** @description Toadie query text, multi-line allowed; trimmed. The control, hidden direction and bidirectional mark characters (U+061C, U+200E, U+200F) are a `400`. */
             query: string;
             /** @description How many matching assets to name in `sample`; 20 when omitted. */
             sampleSize?: number;

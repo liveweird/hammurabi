@@ -124,6 +124,7 @@ typealias ConformanceRecordsPage = PageResponse<ConformanceRecordRow>
 /** The preview request as the gateway takes it: the query sanitised and trimmed (1-2000 characters), the sample in 0-20 (`400`). */
 fun normalizedPreviewRequest(raw: ScopePreviewRequest): ScopePreviewRequest {
     val query = sanitizeMultiLine(raw.query, "query").trim()
+    requireNoBidiMark(query, "query")
     if (query.isEmpty() || query.length > MAX_SCOPE_QUERY_LENGTH) {
         throw BadRequestException("query must be 1-$MAX_SCOPE_QUERY_LENGTH characters")
     }

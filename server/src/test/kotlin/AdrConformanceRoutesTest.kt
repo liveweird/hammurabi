@@ -125,6 +125,7 @@ class AdrConformanceRoutesTest {
             val client = adrActor("pv400").client
             val bad = listOf(
                 """{"query":""}""", """{"query":"   \n "}""", """{"query":"${"x".repeat(2001)}"}""", """{"query":"a\u0007b"}""",
+                """{"query":"a\u200Fb"}""",
                 """{"query":"q","sampleSize":21}""", """{"query":"q","sampleSize":-1}""", """{"sampleSize":3}""", "[]", "not json",
             )
             for (body in bad) assertEquals(HttpStatusCode.BadRequest, client.postJson("$CF_ADRS/scope/preview", body).status, body)

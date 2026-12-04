@@ -32,6 +32,12 @@ fun isHiddenFormatting(c: Char): Boolean = c in '\u202A'..'\u202E' || c in '\u20
 fun isBidiMark(c: Char): Boolean = c == '\u061C' || c == '\u200E' || c == '\u200F'
 
 /**
+ * Every Unicode bidirectional control Toadie refuses (its `BIDI_CONTROLS`; contract 6.4 T-CR-11 for a rule, 6.5 for a waiver):
+ * [isHiddenFormatting] plus the three marks [isBidiMark]. Only for text that leaves the deployment; local fields keep the marks.
+ */
+fun isBidiControl(c: Char): Boolean = isHiddenFormatting(c) || isBidiMark(c)
+
+/**
  * Canonical multi-line free text (a message body and the like), the [sanitizeSingleLine] sibling for text that wraps. It normalises
  * CRLF and a lone CR to LF, then rejects every control character except `\n` and `\t`, and the hidden characters of
  * [isHiddenFormatting], as a clean 400 instead of stored garbage. The result has its leading blank lines and all trailing whitespace

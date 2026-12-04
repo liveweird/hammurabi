@@ -142,7 +142,7 @@ services:
   # the app through TOADIE_API_KEY); its default here is EMPTY, and the fake exits on a blank key, so a stack started without one refuses instead of answering open.
   fake-toadie:
     profiles: ["e2e"]
-    image: node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+    image: node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
     restart: "no"
     command: ["node", "/app/server.mjs"]
     environment:

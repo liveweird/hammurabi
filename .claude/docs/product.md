@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.0** (Okta sign-in; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.9.1** (Okta sign-in, plus rule texts safe for Toadie 2.45.0; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -142,6 +142,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.9.1 — rule texts safe for Toadie 2.45.0 (2026-12-04)
+
+Toadie 2.45.0 implements four `conformance/v1` changes (T-CR-8 to T-CR-11; `CONTRACT.md` is updated byte-for-byte). Only T-CR-11 concerns Hammurabi: Toadie answers `400` to a rule push whose name, url or instructions carry a Unicode bidirectional control. A rule push now drops them from the name (an empty name is sent as the rule key) and from every instructions, closing pushes included, and the enforcement write and the scope preview refuse the three bidirectional marks (U+061C, U+200E, U+200F) in the scope query and the instructions with a `400`, because a mark can make them read differently to the Approver than what Toadie runs. ADR names keep the marks. No migration; works with Toadie 2.44 and 2.45. A rule Toadie 2.45.0 refused for such a character under Hammurabi 1.9.0 is rebuilt and re-sent at its next hourly retry.
 
 ### v1.9.0 — Okta sign-in (2026-12-02)
 

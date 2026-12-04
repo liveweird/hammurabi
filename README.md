@@ -7,7 +7,7 @@ the decision, the alternatives considered and the accepted consequences; every c
 they are active (comments and questions) and challenged after (issues and escalations). The name is Hammurabi of Babylon, whose stele carried one of the oldest written codes:
 decisions written down so that they bind and can be looked up.
 
-## What's here today (1.9.0 — Okta sign-in)
+## What's here today (1.9.1 — Okta sign-in)
 
 Hammurabi's repository started as an exact copy of [Flow](https://github.com/liveweird/flow) (1.57.1, `4e43e480`), trimmed to its generic foundation (0.1.0); 0.2.0 built the ADR core on it, 0.3.0 added the discussion, 0.4.0 the tags and successors, 0.5.0 the search, 0.6.0 the notifications, 0.7.0 the send back and the withdrawal of a decision, 0.8.0 the Markdown export, 0.9.0 the decision log page, 1.0.0 the checkup (the hardening, the frozen API names, a decision in force ends only by its Approver), 1.1.0 the visual Markdown editor and the Lifecycle diagram, 1.2.0 the safety net (the mail budget, the write bucket, backup and restore), 1.3.0 My work, the personal landing page, and 1.4.0 Applies to, the link to Toadie's conformance checks, 1.5.0 Manual conformance, the review of each asset and the weekly report, 1.6.0 Automated conformance, the results of CI checks and how long they stay fresh, 1.7.0 Waivers, an asset exempted from a decision for a while, 1.8.0 Waiver follow-ups, the requests in My work, extending a waiver and a reminder before one ends, and 1.9.0 Okta sign-in, signing in with Okta beside the password:
 

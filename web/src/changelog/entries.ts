@@ -17,6 +17,20 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.1",
+    date: "2026-12-04",
+    en: `**Hammurabi 1.9.1 — rule texts safe for Toadie 2.45.**
+
+- **Applies to:** the scope query and the instructions (a rule's own and each override's) can no longer contain the invisible left-to-right and right-to-left marks (U+061C, U+200E, U+200F). Such a mark can make the text on the ADR page read differently from what Toadie checks, so saving it is refused with an error, and so is a scope preview. Remove the mark and save again.
+- **Sending rules to Toadie:** Toadie 2.45.0 refuses a rule whose name or instructions contain invisible text-direction characters. Hammurabi now leaves them out of what it sends, so a rule is never stuck because of them. ADR names keep the marks right-to-left text needs.
+- **For operators:** no migration; works with Toadie 2.44 and 2.45. A rule Toadie 2.45.0 refused for such a character while Hammurabi 1.9.0 was running is sent again within the hour.`,
+    pl: `**Hammurabi 1.9.1 — teksty reguł zgodne z Toadie 2.45.**
+
+- **Zakres stosowania:** zapytanie zakresu i instrukcje (reguły i każdego wyjątku) nie mogą już zawierać niewidocznych znaczników kierunku tekstu (U+061C, U+200E, U+200F). Taki znacznik może sprawić, że tekst na stronie ADR-a czyta się inaczej niż to, co sprawdza Toadie, więc zapis z nim kończy się błędem, podobnie jak podgląd zakresu. Usuń znacznik i zapisz ponownie.
+- **Wysyłanie reguł do Toadie:** Toadie 2.45.0 odrzuca regułę, której nazwa lub instrukcje zawierają niewidoczne znaki kierunku tekstu. Hammurabi pomija je teraz w tym, co wysyła, więc reguła nigdy przez nie nie utknie. Nazwy ADR-ów zachowują znaczniki potrzebne tekstom pisanym od prawej do lewej.
+- **Dla administratorów/ek wdrożenia:** bez migracji; działa z Toadie 2.44 i 2.45. Reguła, którą Toadie 2.45.0 odrzucił z powodu takiego znaku, gdy działał Hammurabi 1.9.0, zostanie wysłana ponownie w ciągu godziny.`,
+  },
+  {
     version: "1.9.0",
     date: "2026-12-02",
     en: `**Hammurabi 1.9.0 — Okta sign-in.**

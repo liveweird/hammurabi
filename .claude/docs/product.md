@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.1** (Okta sign-in, plus rule texts safe for Toadie 2.45.0; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.9.2** (Okta sign-in, plus rule texts safe for Toadie 2.45.0 and a compose override for a real Toadie; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -142,6 +142,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.9.2 — reaching a real Toadie from compose (2026-12-06)
+
+No application change. On OrbStack `host.docker.internal` resolves to `0.250.250.254`, inside the `0.0.0.0/8` the outbound guard never allows, so a compose stack pointed at a Toadie on the host answered every scope preview with `503` (`outbound.blocked`). The new override `docker-compose.real-toadie.yaml` (Astrolabe's `docker-compose.real-flow.yaml` shape) joins Toadie's `toadie_default` network, calls `http://toadie-app:8081` and addresses Hammurabi's own Postgres and Mailpit by container name, since the bare names collide with Toadie's there. The guard is unchanged; the compose comment, the README, `ci.md` and the run-stack skill point at the override.
 
 ### v1.9.1 — rule texts safe for Toadie 2.45.0 (2026-12-04)
 

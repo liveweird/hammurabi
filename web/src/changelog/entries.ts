@@ -17,6 +17,18 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.2",
+    date: "2026-12-06",
+    en: `**Hammurabi 1.9.2 — connecting to a Toadie running beside it.**
+
+- **For operators:** nothing changes in the application. When Hammurabi runs with Docker Compose and Toadie runs as its own Compose stack on the same machine, start Hammurabi with the new override file \`docker-compose.real-toadie.yaml\` (the README explains it). It connects the two stacks directly.
+- **Why:** on OrbStack the usual \`host.docker.internal\` address points at a range Hammurabi never calls, for security reasons, so the scope preview and the conformance views answered "unavailable". The override avoids that address; the security rule stays as it is.`,
+    pl: `**Hammurabi 1.9.2 — połączenie z Toadie działającym obok.**
+
+- **Dla administratorów/ek wdrożenia:** w samej aplikacji nic się nie zmienia. Gdy Hammurabi działa w Docker Compose, a Toadie jako osobny stos Compose na tym samym komputerze, uruchom Hammurabiego z nowym plikiem nakładki \`docker-compose.real-toadie.yaml\` (opisuje go README). Łączy on oba stosy bezpośrednio.
+- **Dlaczego:** w OrbStacku zwykły adres \`host.docker.internal\` wskazuje zakres, z którym Hammurabi ze względów bezpieczeństwa nigdy się nie łączy, więc podgląd zakresu i widoki zgodności odpowiadały „niedostępne”. Nakładka omija ten adres; reguła bezpieczeństwa pozostaje bez zmian.`,
+  },
+  {
     version: "1.9.1",
     date: "2026-12-04",
     en: `**Hammurabi 1.9.1 — rule texts safe for Toadie 2.45.**

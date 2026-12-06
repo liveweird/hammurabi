@@ -79,7 +79,7 @@ describe("AdrConformanceRecords (under the summary)", () => {
   });
 
   test("rows keep Toadie's order (worst first, no client sort) and every status wears its badge; an unknown status is neutral", async () => {
-    const statuses = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "COMPLIANT", "FROM_THE_FUTURE"];
+    const statuses = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "COMPLIANT", "FROM_THE_FUTURE"];
     serve((url) =>
       isRecordsRequest(url)
         ? recordsAnswer(statuses.map((status, index) => recordFixture({ status: status as never, entity: { id: index + 1, blueprint: "service", identifier: `asset-${index}`, title: null, team: null } })))
@@ -89,7 +89,7 @@ describe("AdrConformanceRecords (under the summary)", () => {
     const table = await recordsTable();
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[0].textContent)).toEqual(statuses.map((_, index) => expect.stringContaining(`asset-${index}`)));
-    const labels = ["Non-compliant", "Stale", "Unknown", "Adopting", "Exempt", "Compliant", "Other status"];
+    const labels = ["Non-compliant", "Stale", "Unknown", "Adopting", "Exempt", "Not applicable", "Compliant", "Other status"];
     rows.forEach((row, index) => expect(within(row).getAllByRole("cell")[2]).toHaveTextContent(labels[index]));
     // A record with no team reads as a dash, not as a team.
     expect(within(rows[0]).getAllByRole("cell")[1]).toHaveTextContent("—");
@@ -155,7 +155,7 @@ describe("AdrConformanceRecords (under the summary)", () => {
     renderWithProviders(panel());
     await recordsTable();
     await user.click(screen.getByRole("combobox", { name: "Status" }));
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Non-compliant", "Stale", "Unknown", "Adopting", "Exempt", "Compliant"]);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Non-compliant", "Stale", "Unknown", "Adopting", "Exempt", "Not applicable", "Compliant"]);
     await user.click(screen.getByRole("option", { name: "Stale" }));
     await waitFor(() => expect(seen.records()).toContain("/api/v1/adrs/1/conformance/records?page=1&pageSize=10&status=STALE"));
     await waitFor(() => expectLive(screen.getByRole("combobox", { name: "Status" })));

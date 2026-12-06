@@ -160,7 +160,7 @@ private fun PreviewResponse.toResponse(sampleSize: Int) = ScopePreviewResponse(
 private fun EntitySample.toResponse() =
     ConformanceEntity(id, blueprint.capped(), identifier.capped(), title.cappedOrNull(), team.cappedOrNull())
 
-/** `byStatus` always carries the six statuses (a missing one is 0), and nothing else: an unknown key is not passed on. */
+/** `byStatus` always carries the seven statuses (a missing one is 0), and nothing else: an unknown key is not passed on. */
 private fun SummaryResponse.toResponse(expectedKey: String): ConformanceSummary {
     if (key != expectedKey) malformed()
     return ConformanceSummary(

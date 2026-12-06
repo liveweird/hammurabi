@@ -220,7 +220,8 @@ class ToadieClientContractTest {
         assertEquals("GET", fake.requests[0].method)
         assertEquals("/integration/conformance/v1/rules/ADR-0042/summary", fake.requests[0].path)
         assertEquals(140, summary.total)
-        assertEquals(6, summary.byStatus.size)
+        assertEquals(7, summary.byStatus.size, "A-CR-1: all seven keys")
+        assertEquals(0, summary.byStatus.getValue("NOT_APPLICABLE"))
         assertEquals(112, summary.byStatus.getValue("COMPLIANT"))
         assertEquals(10, summary.byTeam.single().byStatus.getValue("COMPLIANT"))
         assertNull(summary.scopeHealth)
@@ -277,6 +278,24 @@ class ToadieClientContractTest {
         assertEquals(setOf("waiverId", "until", "reason", "approvedBy", "url"), waiver?.keys, "the waiver without its entity")
         assertEquals("2027-06-30", waiver?.getValue("until")?.jsonPrimitive?.content)
         assertEquals("Ada Lovelace", waiver?.getValue("approvedBy")?.jsonPrimitive?.content)
+        // A-CR-1: a NOT_APPLICABLE row is an AUTOMATED row whose latest verdict is NOT_APPLICABLE too, fresh until an instant.
+        val notApplicableText = ConformanceContract.text("records-page-not-applicable.json")
+        val notApplicable = ToadieJson.decodeFromString(RecordsPage.serializer(), notApplicableText)
+        val skipped = notApplicable.items.single()
+        assertEquals("NOT_APPLICABLE", skipped.status)
+        assertEquals("AUTOMATED", skipped.mode)
+        assertEquals("NOT_APPLICABLE", skipped.latest?.verdict)
+        assertEquals("anubis", skipped.latest?.reporter)
+        assertNull(skipped.latest?.evidenceUrl)
+        assertEquals(1796504800000, skipped.freshUntil)
+        assertNull(skipped.dueOn)
+        assertNull(skipped.waiver)
+        val summary = ToadieJson.decodeFromString(SummaryResponse.serializer(), ConformanceContract.text("summary.json"))
+        assertEquals(
+            listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "UNKNOWN", "STALE"),
+            summary.byStatus.keys.toList(),
+            "the seven keys in the contract's order",
+        )
         val withWaiver = ConformanceContract.text("records-page.json")
             .replace("\"waiver\": null", "\"waiver\": {\"waiverId\": 5, \"until\": \"2027-06-30\"}, \"added\": 1")
         val opaque = ToadieJson.decodeFromString(RecordsPage.serializer(), withWaiver).items.single().waiver

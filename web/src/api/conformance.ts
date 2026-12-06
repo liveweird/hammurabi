@@ -17,7 +17,7 @@ type ConformanceStatus = components["schemas"]["ConformanceStatus"];
 interface RecordsQuery {
   page: number;
   pageSize: number;
-  /** ONE of the six statuses; omitted = all (an empty string is a 400, never "all"). */
+  /** ONE of the seven statuses; omitted = all (an empty string is a 400, never "all"). */
   status?: ConformanceStatus;
   /** One line, 1 to 200 characters; omitted = every team. */
   team?: string;

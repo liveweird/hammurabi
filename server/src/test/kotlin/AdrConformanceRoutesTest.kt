@@ -170,7 +170,7 @@ class AdrConformanceRoutesTest {
     }
 
     @Test
-    fun `a summary always carries all six statuses, and nothing Toadie adds`() = testApplication {
+    fun `a summary always carries all seven statuses, and nothing Toadie adds`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)
             val adr = adrCast().scoped()
@@ -179,7 +179,10 @@ class AdrConformanceRoutesTest {
                 """"byTeam":[{"team":null,"total":4,"byStatus":{"STALE":4,"BOGUS":9}}],"undetermined":0}"""
             val summary = adrActor("sum6").client.get("$CF_ADRS/${adr.id}/conformance").jsonBody().getValue("summary").jsonObject
             assertEquals(
-                mapOf("COMPLIANT" to 0, "NON_COMPLIANT" to 0, "ADOPTING" to 0, "EXEMPT" to 0, "UNKNOWN" to 0, "STALE" to 4),
+                mapOf(
+                    "COMPLIANT" to 0, "NON_COMPLIANT" to 0, "ADOPTING" to 0, "EXEMPT" to 0, "NOT_APPLICABLE" to 0, "UNKNOWN" to 0,
+                    "STALE" to 4,
+                ),
                 summary.getValue("byStatus").jsonObject.mapValues { it.value.jsonPrimitive.int },
             )
             assertEquals(JsonPrimitive("BROKEN"), summary.getValue("scopeHealth"))
@@ -438,10 +441,11 @@ class AdrConformanceRoutesTest {
                 assertEquals(HttpStatusCode.BadRequest, client.get("$CF_ADRS/${adr.id}/conformance/records?$query").status, query)
             }
             assertTrue(fake.requests.isEmpty())
-            // The edges that are fine: the six statuses and 100 rows.
-            for (status in listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE")) {
+            // The edges that are fine: the seven statuses and 100 rows, each one passed on as the filter.
+            for (status in listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "UNKNOWN", "STALE")) {
                 val path = "$CF_ADRS/${adr.id}/conformance/records?status=$status&pageSize=100"
                 assertEquals(HttpStatusCode.OK, client.get(path).status, status)
+                assertEquals("status=$status&page=1&pageSize=100", fake.requests.last().query, status)
             }
             // A blank filter is a 400, never "no filter" (the spec says minLength 1 and the enum).
             for (blank in listOf("team=", "status=", "team=%20%20", "team=&status=")) {

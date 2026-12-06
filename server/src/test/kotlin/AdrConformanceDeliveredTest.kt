@@ -9,6 +9,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -136,6 +137,24 @@ class AdrConformanceDeliveredTest {
             assertEquals("2027-06-30", row.getValue("waiver").jsonObject.getValue("until").jsonPrimitive.content)
             val text = row.toString()
             assertTrue(listOf("Ada Lovelace", "billing-v2", "hammurabi.example.com").none { it in text }, text)
+        }
+    }
+
+    @Test
+    fun `a NOT_APPLICABLE row reaches the browser with its status, its verdict and its freshness (A-CR-1)`() = testApplication {
+        FakeToadie().use { fake ->
+            useToadie(fake)
+            clearOutbox()
+            val cast = adrCast()
+            val active = cast.activeRule()
+            fake.recordsFixture = "records-page-not-applicable.json"
+            val response = cast.stranger.client.get("/api/v1/adrs/${active.id}/conformance/records?status=NOT_APPLICABLE")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("status=NOT_APPLICABLE&page=1&pageSize=20", fake.requests.last().query)
+            val row = response.jsonBody().getValue("items").jsonArray.single().jsonObject
+            assertEquals("NOT_APPLICABLE", row.getValue("status").jsonPrimitive.content)
+            assertEquals("NOT_APPLICABLE", row.getValue("latest").jsonObject.getValue("verdict").jsonPrimitive.content)
+            assertEquals(1796504800000, row.getValue("freshUntil").jsonPrimitive.long)
         }
     }
 

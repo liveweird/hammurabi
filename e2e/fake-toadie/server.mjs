@@ -384,7 +384,7 @@ function summary(res, ruleKey) {
   return send(res, 200, answer);
 }
 
-const STATUSES = ["COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE"];
+const STATUSES = ["COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "UNKNOWN", "STALE"];
 const FAKE_EVIDENCE_HOST = "evidence.e2e.test";
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
 
@@ -458,7 +458,7 @@ function automatedRows(fixtureRow) {
 }
 
 /** Worst first, as 6.7 sorts a rule's records: status severity, then identifier. */
-const SEVERITY = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "COMPLIANT"];
+const SEVERITY = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "COMPLIANT"];
 
 /**
  * The row of an asset the held rule overrides: the override's mode with the date that mode carries (a manual row a `dueOn`, an automated one a
@@ -479,7 +479,7 @@ function overridden(row, override) {
 /**
  * The rows of a held ACTIVE rule as Toadie would show them: each takes its asset's override mode, and an asset with a waiver in force (6.5: `until`
  * today or later, the asset matched case-insensitively) is EXEMPT carrying the T-CR-6 `waiver` object, its dates null and its mode and latest result
- * as they were. Re-sorted worst first, Exempt just above Compliant.
+ * as they were. Re-sorted worst first, Exempt and Not applicable just above Compliant.
  */
 function withWaiversAndOverrides(rows, held, ruleKey) {
   const overrides = new Map(held.doc.overrides.map((override) => [assetKey(override.entity), override]));

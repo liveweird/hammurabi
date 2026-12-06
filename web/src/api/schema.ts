@@ -1151,7 +1151,7 @@ export interface paths {
          *     not an error. Otherwise `summary` is Toadie's (bounded: its `key` must be this ADR's and no count negative, else `503`; the 100
          *     largest `byTeam` entries; names cut at 300 characters): the `revision` it holds, its `scopeHealth` (null when healthy), when it
          *     last reconciled the rule's assets (`lastReconciledAt`, null before the first time), the `total` of assets in scope, `byStatus` (ALL
-         *     six statuses, zero included), `byTeam` (a team with no assets is absent, and so is a status with none in it) and the `undetermined`
+         *     seven statuses, zero included), `byTeam` (a team with no assets is absent, and so is a status with none in it) and the `undetermined`
          *     count.
          *
          *     Cached in memory for 60 seconds per ADR, and dropped as soon as a push of the ADR's rule is delivered; a failure is never cached.
@@ -1188,8 +1188,8 @@ export interface paths {
          *     cached.
          *
          *     The answer is the list envelope `{items, page, pageSize, total}` (`total` counts the matches across all pages), in Toadie's order:
-         *     by status severity (`NON_COMPLIANT`, `STALE`, `UNKNOWN`, `ADOPTING`, `EXEMPT`, `COMPLIANT`), then by identifier. There is NO `sort`
-         *     (a `sort` is `400`, never ignored). Filters, both optional and passed through: `status` - ONE of the six statuses (a repeated key or
+         *     by status severity (`NON_COMPLIANT`, `STALE`, `UNKNOWN`, `ADOPTING`, `EXEMPT`, `NOT_APPLICABLE`, `COMPLIANT`), then by identifier. There is NO `sort`
+         *     (a `sort` is `400`, never ignored). Filters, both optional and passed through: `status` - ONE of the seven statuses (a repeated key or
          *     an unknown value is `400`; a blank one is `400` too) - and `team` - 1 to 200 characters on one line, matched by Toadie. Toadie
          *     refusing a filter we validated is a plain `400`, not a `503`. An ADR without a scope and a rule never pushed are an EMPTY page with
          *     `total` 0, not an error. Toadie's page is BOUNDED: at most `pageSize` rows, our own `page` and `pageSize` (never Toadie's echo), a
@@ -2721,13 +2721,14 @@ export interface components {
             evaluatedAt: number;
         };
         /** @enum {string} */
-        ConformanceStatus: "COMPLIANT" | "NON_COMPLIANT" | "ADOPTING" | "EXEMPT" | "UNKNOWN" | "STALE";
-        /** @description The count per status, ALL six keys, zero included. */
+        ConformanceStatus: "COMPLIANT" | "NON_COMPLIANT" | "ADOPTING" | "EXEMPT" | "NOT_APPLICABLE" | "UNKNOWN" | "STALE";
+        /** @description The count per status, ALL seven keys, zero included. */
         ConformanceByStatus: {
             COMPLIANT: number;
             NON_COMPLIANT: number;
             ADOPTING: number;
             EXEMPT: number;
+            NOT_APPLICABLE: number;
             UNKNOWN: number;
             STALE: number;
         };
@@ -2773,7 +2774,7 @@ export interface components {
         };
         /** @description The newest result reported for a record. */
         ConformanceLatest: {
-            /** @description The runner's verdict token: `PASS`, `FAIL` or `ERROR` (the check itself failed to run; only errors reported). An open string: a token this build does not know is possible and read neutrally. */
+            /** @description The runner's verdict token: `PASS`, `FAIL`, `NOT_APPLICABLE` (the check does not apply to the asset) or `ERROR` (the check itself failed to run; only errors reported). An open string: a token this build does not know is possible and read neutrally. */
             verdict: string;
             /** Format: int64 */
             checkedAt: number;
@@ -2798,7 +2799,7 @@ export interface components {
             latest: components["schemas"]["ConformanceLatest"] | null;
             /**
              * Format: int64
-             * @description An INSTANT (epoch milliseconds), not a day: the newest PASS or FAIL `checkedAt` plus the rule's `freshnessDays`, after which the record reads STALE. Null until a PASS or FAIL exists (an ERROR alone sets none) and always null on MANUAL rows; set on AUTOMATED rows only.
+             * @description An INSTANT (epoch milliseconds), not a day: the newest PASS, FAIL or NOT_APPLICABLE `checkedAt` plus the rule's `freshnessDays`, after which the record reads STALE. Null until a decisive result (PASS, FAIL or NOT_APPLICABLE) exists (an ERROR alone sets none) and always null on MANUAL rows; set on AUTOMATED rows only.
              */
             freshUntil: number | null;
             /** @description `YYYY-MM-DD` (UTC): when the manual check is due; set only on MANUAL rows, null on AUTOMATED ones. */

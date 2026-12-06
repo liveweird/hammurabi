@@ -10,7 +10,7 @@ export const SUMMARY: Summary = {
   scopeHealth: null,
   lastReconciledAt: Date.UTC(2026, 10, 29, 9, 15),
   total: 140,
-  byStatus: { COMPLIANT: 112, NON_COMPLIANT: 9, ADOPTING: 0, EXEMPT: 3, UNKNOWN: 10, STALE: 6 },
+  byStatus: { COMPLIANT: 112, NON_COMPLIANT: 9, ADOPTING: 0, EXEMPT: 3, NOT_APPLICABLE: 0, UNKNOWN: 10, STALE: 6 },
   byTeam: [{ team: "payments", total: 12, byStatus: { COMPLIANT: 10, NON_COMPLIANT: 2 } }],
   undetermined: 9,
 };

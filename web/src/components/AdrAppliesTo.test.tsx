@@ -16,7 +16,7 @@ const ENFORCED = {
 const SUMMARY = {
   key: "ADR-0001",
   pushed: true,
-  summary: { revision: 3, scopeHealth: null, lastReconciledAt: null, total: 4, byStatus: { COMPLIANT: 4, NON_COMPLIANT: 0, ADOPTING: 0, EXEMPT: 0, UNKNOWN: 0, STALE: 0 }, byTeam: [], undetermined: 0 },
+  summary: { revision: 3, scopeHealth: null, lastReconciledAt: null, total: 4, byStatus: { COMPLIANT: 4, NON_COMPLIANT: 0, ADOPTING: 0, EXEMPT: 0, NOT_APPLICABLE: 0, UNKNOWN: 0, STALE: 0 }, byTeam: [], undetermined: 0 },
 };
 
 describe("AdrAppliesTo", () => {

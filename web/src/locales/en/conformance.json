@@ -5,6 +5,7 @@
     "NON_COMPLIANT": "Non-compliant",
     "ADOPTING": "Adopting",
     "EXEMPT": "Exempt",
+    "NOT_APPLICABLE": "Not applicable",
     "UNKNOWN": "Unknown",
     "STALE": "Stale",
     "other": "Other status"
@@ -163,7 +164,8 @@
     "other": "Other statuses",
     "staleLegendManual": "Stale: the review is overdue",
     "staleLegendAutomated": "Stale: the newest result is older than the freshness window",
-    "staleLegendBoth": "Stale: an automated check's newest result is older than its freshness window, or a manual review is overdue"
+    "staleLegendBoth": "Stale: an automated check's newest result is older than its freshness window, or a manual review is overdue",
+    "notApplicableLegend": "Not applicable: the automated check found that it does not apply to the asset"
   },
   "records": {
     "title": "Assets and their review",
@@ -203,6 +205,7 @@
     "verdict": {
       "PASS": "Passed",
       "FAIL": "Failed",
+      "NOT_APPLICABLE": "Not applicable",
       "ERROR": "Check error",
       "other": "Other result"
     },

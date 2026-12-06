@@ -35,6 +35,19 @@ describe("AdrConformancePanel", () => {
     expect(legends).toEqual(sentence === null ? [] : [sentence]);
   });
 
+  test("the Not applicable legend shows only when the rule has assets in that status", async () => {
+    stubConformance(() => answer());
+    const { unmount } = renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    await screen.findByRole("table", { name: "Assets by conformance status" });
+    expect(screen.queryByText(/^Not applicable: /)).not.toBeInTheDocument();
+    unmount();
+    stubConformance(() => answer({ ...SUMMARY, byStatus: { ...SUMMARY.byStatus, NOT_APPLICABLE: 2 } }));
+    renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
+    const counts = await screen.findByRole("table", { name: "Assets by conformance status" });
+    expect(within(counts).getByText("Not applicable").closest("tr")).toHaveTextContent("2");
+    expect(screen.getByText("Not applicable: the automated check found that it does not apply to the asset")).toBeInTheDocument();
+  });
+
   test("the legend defaults to none", async () => {
     stubConformance(() => answer());
     renderWithProviders(<AdrConformancePanel adrId={1} status="ACTIVE" hasScope />);
@@ -83,7 +96,7 @@ describe("AdrConformancePanel", () => {
     expect(screen.queryByRole("heading", { name: "Conformance" })).not.toBeInTheDocument();
   });
 
-  test("draws the counts of all six statuses and the per-team breakdown, with the time of the last check", async () => {
+  test("draws the counts of all seven statuses and the per-team breakdown, with the time of the last check", async () => {
     stubConformance(() => answer());
     renderWithProviders(<AdrConformancePanel adrId={1} status="IN_REVIEW" hasScope />);
     const counts = await screen.findByRole("table", { name: "Assets by conformance status" });
@@ -91,7 +104,8 @@ describe("AdrConformancePanel", () => {
     expect(row("Non-compliant")).toHaveTextContent("9");
     expect(row("Compliant")).toHaveTextContent("112");
     expect(row("Adopting")).toHaveTextContent("0");
-    expect(within(counts).getAllByRole("row")).toHaveLength(7);
+    expect(row("Not applicable")).toHaveTextContent("0");
+    expect(within(counts).getAllByRole("row")).toHaveLength(8);
     expect(screen.getByText("Last checked 2026-11-29 09:15. Toadie holds revision 7 of this rule.")).toBeInTheDocument();
     const teams = screen.getByRole("table", { name: "Conformance by team" });
     expect(within(teams).getByText("payments")).toBeInTheDocument();

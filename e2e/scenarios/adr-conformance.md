@@ -33,7 +33,7 @@
 3. They click **Activate**.
    - *Expected*: the status reads **Active** and the panel says "Being sent to the conformance service".
 4. They press **Refresh** in the panel until the rule is delivered (the delivery loop's tick and the fake's pause: no fixed wait).
-   - *Expected*: **Assets in scope: 140**, the six counts by status (Compliant 112, Non-compliant 9) and "Toadie holds revision N of this rule".
+   - *Expected*: **Assets in scope: 140**, the seven counts by status (Compliant 112, Non-compliant 9) and "Toadie holds revision N of this rule".
 5. They click **Withdraw decision**, give a reason and confirm. They reload the page and open the tab until the closing push has landed.
    - *Expected*: the status reads **Withdrawn**; the panel reads **Assets in scope: 0** and the revision Toadie holds is higher than N.
 

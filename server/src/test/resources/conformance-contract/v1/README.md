@@ -4,7 +4,8 @@ These fixtures are the JSON examples of the Toadie conformance contract (`CONTRA
 copied **verbatim**: the code block, dedented, with one trailing newline. Toadie keeps the same files under the same names.
 `rule-deleted.json` is `rule.json` with `"revision": 8`, `"status": "WITHDRAWN"` and `"deleted": true` after `status` (change request H-CR-1).
 `waivers-response.json` is the 6.5 answer `{ key, revision, applied }` (H-CR-3) and `records-page-exempt.json` is the 6.7 page around one
-`EXEMPT` row, whose `waiver` carries the 6.5 waiver without its entity (T-CR-6).
+`EXEMPT` row, whose `waiver` carries the 6.5 waiver without its entity (T-CR-6). `records-page-not-applicable.json` and
+`results-request-not-applicable.json` are the A-CR-1 variants of `records-page.json` and `results-request.json` (6.11 says how they differ).
 
 - **Do not edit a fixture to make a test pass.** Changing one changes the contract. Write a change request to the user, who
   coordinates both repositories. `CONTRACT.md` and the fixtures then change together in both repositories, byte-identical.

@@ -143,6 +143,15 @@ describe("AdrConformanceReviewCell", () => {
     expect(screen.queryByText(/out of date|overdue/)).not.toBeInTheDocument();
   });
 
+  test("a not applicable result says so, with its freshness like a compliant one and no due line (A-CR-1)", () => {
+    const latest = { verdict: "NOT_APPLICABLE", checkedAt: Date.UTC(2026, 10, 28, 9, 15), reporter: "anubis", evidenceUrl: null };
+    renderWithProviders(<AdrConformanceReviewCell latest={latest} dueOn={null} freshUntil={Date.UTC(2026, 11, 4, 8, 30)} status="NOT_APPLICABLE" />);
+    expect(screen.getByText("Not applicable")).toBeInTheDocument();
+    expect(screen.getByText("anubis")).toBeInTheDocument();
+    expect(screen.getByText("Fresh until 2026-12-04 08:30")).toBeInTheDocument();
+    expect(screen.queryByText(/out of date|overdue|^Review /)).not.toBeInTheDocument();
+  });
+
   test("a STALE automated result reads out of date by its status, in orange, whatever the browser clock says", () => {
     // The instant is in the future on this clock, yet the server says STALE: the wording follows the status.
     renderWithProviders(<AdrConformanceReviewCell latest={LATEST} dueOn={null} freshUntil={Date.UTC(2027, 0, 4, 8, 30)} status="STALE" />);

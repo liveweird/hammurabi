@@ -21,8 +21,8 @@ const val MAX_PREVIEW_SAMPLE = 20
 /** The longest `team` filter of the records page. */
 const val MAX_TEAM_FILTER_LENGTH = 200
 
-/** The six conformance statuses of a record (6.6): the filter's values and the keys of every `byStatus`. */
-val CONFORMANCE_STATUSES: List<String> = listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE")
+/** The seven conformance statuses of a record (6.6): the filter's values and the keys of every `byStatus`. */
+val CONFORMANCE_STATUSES: List<String> = listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "UNKNOWN", "STALE")
 
 /** `POST /adrs/scope/preview`: the query is 1-2000 characters after trimming, the sample 0-20 entities (default 20). */
 @Serializable
@@ -66,7 +66,7 @@ data class ScopePreviewResponse(
 @Serializable
 data class ConformanceTeamSummary(val team: String?, val total: Int, val byStatus: Map<String, Int>)
 
-/** The rule's conformance in Toadie (6.6); [byStatus] always carries all six keys. */
+/** The rule's conformance in Toadie (6.6); [byStatus] always carries all seven keys. */
 @Serializable
 data class ConformanceSummary(
     val revision: Long,
@@ -132,7 +132,7 @@ fun normalizedPreviewRequest(raw: ScopePreviewRequest): ScopePreviewRequest {
     return ScopePreviewRequest(query, raw.sampleSize)
 }
 
-/** The records filters as they are sent on: a status of the six (`400` otherwise), a team of 1-200 characters on one line. */
+/** The records filters as they are sent on: a status of the seven (`400` otherwise), a team of 1-200 characters on one line. */
 class RecordsFilter(val status: String?, val team: String?)
 
 fun recordsFilter(status: String?, team: String?): RecordsFilter {

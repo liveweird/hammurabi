@@ -184,7 +184,7 @@ class ConformanceBoundsTest {
     }
 
     @Test
-    fun `a summary keeps the six statuses, the 100 teams with most assets, and nothing it does not know`() = runBlocking {
+    fun `a summary keeps the seven statuses, the 100 teams with most assets, and nothing it does not know`() = runBlocking {
         summary = ToadieResult.Ok(
             summaryOf(
                 byStatus = mapOf("STALE" to 2, "BOGUS" to 9),
@@ -192,7 +192,10 @@ class ConformanceBoundsTest {
             ),
         )
         val answer = gateway.summary("ADR-0042").value()!!
-        assertEquals(listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "UNKNOWN", "STALE"), answer.byStatus.keys.toList())
+        assertEquals(
+            listOf("COMPLIANT", "NON_COMPLIANT", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "UNKNOWN", "STALE"),
+            answer.byStatus.keys.toList(),
+        )
         assertEquals(2, answer.byStatus.getValue("STALE"))
         assertEquals((149 downTo 50).toList(), answer.byTeam.map { it.total })
         assertTrue(answer.byTeam.all { it.byStatus.keys == setOf("STALE") })
@@ -237,6 +240,17 @@ class ConformanceBoundsTest {
             records = ToadieResult.Ok(bad)
             gateway.records("ADR-0042", null, null, 1, 20).assertMalformed(name)
         }
+    }
+
+    @Test
+    fun `a NOT_APPLICABLE row passes with its status, its verdict and its freshness (A-CR-1)`() = runBlocking {
+        val fixture = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page-not-applicable.json"))
+        records = ToadieResult.Ok(fixture)
+        val item = gateway.records("ADR-0042", "NOT_APPLICABLE", null, 1, 20).value()!!.items.single()
+        assertEquals("NOT_APPLICABLE", item.status)
+        assertEquals("NOT_APPLICABLE", item.latest?.verdict)
+        assertEquals(fixture.items.single().freshUntil, item.freshUntil)
+        assertNull(item.waiver)
     }
 
     @Test

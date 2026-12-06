@@ -34,6 +34,7 @@ describe("Toadie's open strings", () => {
     expect(statusView("ADOPTING").color).toBe("cyan");
     expect(statusView("STALE").color).toBe("orange");
     expect(statusView("EXEMPT").color).toBe("gray");
+    expect(statusView("NOT_APPLICABLE")).toEqual({ color: "gray", label: "conformance.status.NOT_APPLICABLE" });
     expect(statusView("SOMETHING_NEW")).toEqual({ color: "gray", label: "conformance.status.other" });
     // Object.prototype members are not statuses either.
     expect(statusView("constructor")).toEqual({ color: "gray", label: "conformance.status.other" });
@@ -155,6 +156,7 @@ describe("a record's review", () => {
     expect(verdictView("PASS")).toEqual({ color: "teal", label: "conformance.review.verdict.PASS" });
     expect(verdictView("FAIL")).toEqual({ color: "red", label: "conformance.review.verdict.FAIL" });
     expect(verdictView("ERROR")).toEqual({ color: "orange", label: "conformance.review.verdict.ERROR" });
+    expect(verdictView("NOT_APPLICABLE")).toEqual({ color: "gray", label: "conformance.review.verdict.NOT_APPLICABLE" });
     expect(verdictView("SKIPPED")).toEqual({ color: "gray", label: null });
     expect(verdictView("constructor")).toEqual({ color: "gray", label: null });
     expect(verdictView("__proto__")).toEqual({ color: "gray", label: null });

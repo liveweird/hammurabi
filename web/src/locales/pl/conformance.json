@@ -5,6 +5,7 @@
     "NON_COMPLIANT": "Niezgodny",
     "ADOPTING": "Wdrażany",
     "EXEMPT": "Zwolniony",
+    "NOT_APPLICABLE": "Nie dotyczy",
     "UNKNOWN": "Nieznany",
     "STALE": "Nieaktualny",
     "other": "Inny status"
@@ -163,7 +164,8 @@
     "other": "Inne statusy",
     "staleLegendManual": "Nieaktualny: przegląd jest spóźniony",
     "staleLegendAutomated": "Nieaktualny: najnowszy wynik jest starszy niż okno aktualności",
-    "staleLegendBoth": "Nieaktualny: najnowszy wynik kontroli automatycznej jest starszy niż jej okno aktualności albo przegląd ręczny jest spóźniony"
+    "staleLegendBoth": "Nieaktualny: najnowszy wynik kontroli automatycznej jest starszy niż jej okno aktualności albo przegląd ręczny jest spóźniony",
+    "notApplicableLegend": "Nie dotyczy: kontrola automatyczna ustaliła, że nie ma zastosowania do tego zasobu"
   },
   "records": {
     "title": "Zasoby i ich przeglądy",
@@ -205,6 +207,7 @@
     "verdict": {
       "PASS": "Zaliczono",
       "FAIL": "Nie zaliczono",
+      "NOT_APPLICABLE": "Nie dotyczy",
       "ERROR": "Błąd sprawdzenia",
       "other": "Inny wynik"
     },

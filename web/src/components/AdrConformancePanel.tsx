@@ -4,7 +4,7 @@ import { useIsFetching, useQuery, type UseQueryResult } from "@tanstack/react-qu
 import type { AdrEnforcementMode, AdrStatus } from "../api/adrs";
 import { getAdrConformance } from "../api/conformance";
 import type { components } from "../api/schema";
-import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, staleLegendKey, teamStatusParts, webLink } from "../utils/conformance";
+import { clampText, CONFORMANCE_STATUSES, formatCount, healthView, MAX_GROUP_ROWS, safeToadieTime, staleLegendKey, teamStatusParts, webLink, wholeCount } from "../utils/conformance";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
 import AdrConformanceRecords from "./AdrConformanceRecords";
@@ -61,7 +61,7 @@ function TeamStatuses({ byStatus }: { byStatus: Record<string, unknown> }) {
   );
 }
 
-/** The counts per status (all six, worst first) and the per-team breakdown, every figure clamped and every name a text node. */
+/** The counts per status (all seven, worst first) and the per-team breakdown, every figure clamped and every name a text node. */
 function SummaryTables({ summary }: { summary: Summary }) {
   const { t } = useTranslation();
   const teams = summary.byTeam.slice(0, MAX_GROUP_ROWS);
@@ -162,6 +162,11 @@ function SummaryView({
       {legend !== null && (
         <Text size="xs" c="dimmed">
           {t(legend)}
+        </Text>
+      )}
+      {wholeCount(summary.byStatus.NOT_APPLICABLE) > 0 && (
+        <Text size="xs" c="dimmed">
+          {t("conformance.panel.notApplicableLegend")}
         </Text>
       )}
       <AdrConformanceRecords adrId={adrId} byTeam={summary.byTeam} summaryBusy={summaryBusy} canRequestWaiver={canRequestWaiver} />

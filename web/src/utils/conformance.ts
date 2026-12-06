@@ -12,8 +12,8 @@ import { isValidIsoDate } from "./isoDate";
 
 export type ConformanceStatus = components["schemas"]["ConformanceStatus"];
 
-/** The six statuses the summary always carries, in the order the table lists them (worst first, as Toadie's records are). */
-export const CONFORMANCE_STATUSES: readonly ConformanceStatus[] = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "COMPLIANT"];
+/** The seven statuses the summary always carries, in the order the table lists them (worst first, as Toadie's records are). */
+export const CONFORMANCE_STATUSES: readonly ConformanceStatus[] = ["NON_COMPLIANT", "STALE", "UNKNOWN", "ADOPTING", "EXEMPT", "NOT_APPLICABLE", "COMPLIANT"];
 
 /** teal = success, red = blocking, cyan = in progress, orange = warning, gray = neutral (the app-wide colour vocabulary). */
 const STATUS_VIEW: ReadonlyMap<string, { color: MantineColor; label: ParseKeys }> = new Map([
@@ -21,6 +21,8 @@ const STATUS_VIEW: ReadonlyMap<string, { color: MantineColor; label: ParseKeys }
   ["NON_COMPLIANT", { color: "red", label: "conformance.status.NON_COMPLIANT" }],
   ["ADOPTING", { color: "cyan", label: "conformance.status.ADOPTING" }],
   ["EXEMPT", { color: "gray", label: "conformance.status.EXEMPT" }],
+  // The automated check found that it does not apply to the asset (A-CR-1): neutral, like an exempt one, but nobody waived anything.
+  ["NOT_APPLICABLE", { color: "gray", label: "conformance.status.NOT_APPLICABLE" }],
   ["UNKNOWN", { color: "gray", label: "conformance.status.UNKNOWN" }],
   ["STALE", { color: "orange", label: "conformance.status.STALE" }],
 ]);
@@ -136,7 +138,7 @@ export function safeToadieTime(value: unknown): number | null {
 }
 
 /**
- * A team's per-status counts as the table draws them: the six statuses we know, in table order and only where the team has assets there,
+ * A team's per-status counts as the table draws them: the seven statuses we know, in table order and only where the team has assets there,
  * plus ONE sum for every other key Toadie sent (its own enum may grow). Only whole non-negative counts add up; the figures are clamped when drawn.
  */
 export function teamStatusParts(byStatus: Record<string, unknown>): { known: { status: ConformanceStatus; count: number }[]; other: number } {
@@ -153,7 +155,8 @@ export function teamStatusParts(byStatus: Record<string, unknown>): { known: { s
 const VERDICT_VIEW: ReadonlyMap<string, { color: MantineColor; label: ParseKeys }> = new Map([
   ["PASS", { color: "teal", label: "conformance.review.verdict.PASS" }],
   ["FAIL", { color: "red", label: "conformance.review.verdict.FAIL" }],
-  // The check itself failed to run: a warning, not a failed result (the record reads UNKNOWN until a PASS or FAIL arrives).
+  ["NOT_APPLICABLE", { color: "gray", label: "conformance.review.verdict.NOT_APPLICABLE" }],
+  // The check itself failed to run: a warning, not a failed result (the record reads UNKNOWN until a PASS, FAIL or NOT_APPLICABLE arrives).
   ["ERROR", { color: "orange", label: "conformance.review.verdict.ERROR" }],
 ]);
 
@@ -200,7 +203,7 @@ export function reviewDue(status: string, dueOn: unknown, t: TFunction, now = Da
  * The freshness line of an AUTOMATED record, chosen by the STATUS first, as `reviewDue` is, so the badge and the text never contradict
  * each other and the browser clock decides nothing: `STALE` reads "out of date since <when>", any other status "fresh until <when>".
  * `freshUntil` is an INSTANT (epoch milliseconds), drawn as a date and time in the reader's zone. `null` when there is nothing to say:
- * no usable `freshUntil` (a manual record, or an automated one with no PASS or FAIL yet; a STALE one without it cannot occur) or an
+ * no usable `freshUntil` (a manual record, or an automated one with no decisive result (PASS, FAIL or NOT_APPLICABLE) yet; a STALE one without it cannot occur) or an
  * exempt record.
  */
 export function resultFresh(status: string, freshUntil: unknown, t: TFunction): { text: string; stale: boolean } | null {

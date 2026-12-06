@@ -81,9 +81,10 @@ services:
       NOTIFICATIONS_SWEEP_INTERVAL_SECONDS: "${NOTIFICATIONS_SWEEP_INTERVAL_SECONDS:-60}"
       CONFORMANCE_REPORT_INTERVAL_SECONDS: "${CONFORMANCE_REPORT_INTERVAL_SECONDS:-604800}"
       # The Toadie conformance integration (toadie/, security.md "Outbound HTTP calls"): OFF unless TOADIE_ENABLED=true, then BASE_URL and
-      # API_KEY are required and MAIL_APP_URL must be set. The demo runs in development mode, so an http origin works: a Toadie on the host
-      # is http://host.docker.internal:<port> (that host skips the address check). The key is a secret: set it in your shell or an .env
-      # file, never in this one.
+      # API_KEY are required and MAIL_APP_URL must be set. The demo runs in development mode, so an http origin on a loopback or private
+      # address works. Toadie's own compose stack: use the override docker-compose.real-toadie.yaml (it joins Toadie's network and calls
+      # http://toadie-app:8081); `host.docker.internal` works on Docker Desktop but NOT on OrbStack (0.250.250.254 is in the never-allowed
+      # 0.0.0.0/8). The key is a secret: set it in your shell or an .env file, never in this one.
       TOADIE_ENABLED: "${TOADIE_ENABLED:-false}"
       TOADIE_BASE_URL: "${TOADIE_BASE_URL:-}"
       # Optional, link-only: the origin a BROWSER reaches Toadie's web app at (never called by the server); no links into Toadie unless set.

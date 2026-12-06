@@ -118,6 +118,13 @@ side on one machine; host ports bind to 127.0.0.1:
   `docker compose -p hammurabi-sso-e2e -f docker-compose.yaml -f e2e/compose.sso.yaml up -d --build --wait` (app on 19090, Mailpit 18031, the stub issuer on
   `http://127.0.0.1:19091`; `e2e/README.md` "Okta sign-in journey"), then `down -v`. It runs in development mode, which is what lets it call an `http` issuer.
 
+- **A real Toadie (optional, off by default):** start Toadie's own compose stack first, then this one with the override:
+  `TOADIE_API_KEY="$(<path/to/rules.key)" docker compose -f docker-compose.yaml -f docker-compose.real-toadie.yaml up -d` (it joins `toadie_default`
+  and calls `http://toadie-app:8081`; the header of the file explains why). Do NOT use `http://host.docker.internal:8081` on OrbStack: it resolves to
+  `0.250.250.254`, which the outbound guard never allows, so the scope preview answers 503 and the log shows `outbound.blocked`. A `curl` from inside
+  the container does not go through that guard; check with the ADR editor's scope preview instead. Re-run the same command after any recreate:
+  a bare `docker compose up` drops the override and turns the integration off.
+
 The root `Dockerfile` is a 3-stage build: (1) Node 24.22.1 builds `web/dist` (`npm ci
 --legacy-peer-deps`), (2) Temurin 21.0.13+9 JDK on Ubuntu 24.04 Noble runs `:server:installDist`
 with the committed Gradle project and plugin locks, (3) the matching Temurin JRE bundles the

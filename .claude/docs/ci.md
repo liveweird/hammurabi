@@ -65,7 +65,7 @@ files count as entries, so a flagged export is unused even by tests) — the gen
 `admin@hammurabi.local` — see the README for where the initial password comes from); local dev is
 `docker compose up postgres mailpit` (Postgres on host port **5440**) + `./gradlew :server:run`
 (API on **8090**) + `cd web && npm run dev` (Vite on **5181**, proxying `/api` to :8090), each in
-its own terminal. The compose stack is postgres + mailpit + app only (plus the `fake-toadie` of the `e2e` profile, which a plain `up` never starts), and bundles **Mailpit** (`http://localhost:8031`) and wires the
+its own terminal. The compose stack is postgres + mailpit + app only (plus the `fake-toadie` of the `e2e` profile, which a plain `up` never starts; a REAL Toadie, its own compose stack, is reached through the override `docker-compose.real-toadie.yaml`, never `host.docker.internal` on OrbStack: README `TOADIE_BASE_URL`), and bundles **Mailpit** (`http://localhost:8031`) and wires the
 app's password-reset and MFA email to it (`MAIL_TRANSPORT=smtp`). Ports deliberately differ across the sibling repos so every stack can run side by side
 (host ports bind to 127.0.0.1 only):
 

@@ -1,0 +1,39 @@
+# Development only: reach a REAL Toadie (its own compose stack, project `toadie`) from this stack's `app`. Use it as an override:
+#
+#   TOADIE_API_KEY="$(<path/to/the/rules.key)" docker compose -f docker-compose.yaml -f docker-compose.real-toadie.yaml up -d
+#
+# Start Toadie's compose stack FIRST: the external network `toadie_default` below is the one Toadie's compose project creates, and `up`
+# fails when it does not exist. On it Toadie is `toadie-app` (Toadie's container name, port 8081, plain http). The key is Hammurabi's
+# integration key (scope `rules`), minted in Toadie; it is a secret, so pass it from your shell or the git-ignored `.env`, never here.
+# Without it the app refuses to start (TOADIE_ENABLED=true needs a key), which is the intended failure.
+#
+# Why not `http://host.docker.internal:8081` or `http://localhost:8081`? Inside this container `localhost` is the container itself, and
+# on OrbStack `host.docker.internal` resolves to 0.250.250.254, which lies in 0.0.0.0/8: a never-allowed address class even for a
+# development host (infra/outbound/OutboundGuard.kt `isDevelopmentReachable`, security.md "Outbound HTTP calls"); the scope preview
+# answers 503 and the log has `outbound.blocked`. That rule is kept on purpose; do not look for a way around it. (On Docker Desktop
+# `host.docker.internal` is a private address and works without this file.) The container's address on `toadie_default` is private,
+# which development mode admits for the configured host only, so TOADIE_ALLOWED_CIDRS stays blank.
+#
+# Name collision: on `toadie_default` the bare names `postgres`, `mailpit` and `app` also belong to Toadie's containers, so which one a
+# bare name resolves to is undefined. The override therefore addresses Hammurabi's own dependencies by their unique container names
+# (hammurabi-*). Reachability is two-way: Toadie's containers can reach `hammurabi-app:8090` on that network (Toadie never calls it).
+#
+# Every stack started with this file pushes its rules into that ONE Toadie, so a throwaway or e2e stack must not use it (the e2e suite
+# has its own fake Toadie, profile `e2e`). Development mode only: production refuses an http origin at boot. CI does not exercise this
+# file.
+services:
+  app:
+    environment:
+      TOADIE_ENABLED: "true"
+      TOADIE_BASE_URL: http://toadie-app:8081
+      # Link-only (the browser's view of Toadie, never called by the server): the host port Toadie's compose publishes.
+      TOADIE_BROWSER_URL: ${TOADIE_BROWSER_URL:-http://localhost:8081}
+      POSTGRES_JDBC_URL: jdbc:postgresql://hammurabi-postgres:5432/hammurabi
+      POSTGRES_R2DBC_URL: r2dbc:postgresql://hammurabi-postgres:5432/hammurabi
+      SMTP_HOST: hammurabi-mailpit
+    networks: [default, toadie]
+
+networks:
+  toadie:
+    name: toadie_default
+    external: true

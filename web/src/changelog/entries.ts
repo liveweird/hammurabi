@@ -17,6 +17,18 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.3",
+    date: "2026-12-06",
+    en: `**Hammurabi 1.9.3 — ready for "Not applicable" results from Toadie.**
+
+- **Applies to:** the conformance panel knows a seventh status, **Not applicable**: the automated check found that it does not apply to an asset in scope (for example a web coverage check on a repository with no web module). It has its own count, badge, filter option and a one-line explanation under the counts when any asset has it. It is not a waiver: nobody approved it and it has no end date, and like any result it goes stale after the rule's freshness window, so the asset is checked again.
+- **For operators:** no migration. Install this version before the Toadie version that reports the new status: an older Hammurabi answers "Toadie cannot be used right now" for a page of assets that holds one. The weekly conformance report is unchanged (a not-applicable asset is not owed anything).`,
+    pl: `**Hammurabi 1.9.3 — gotowość na wyniki „Nie dotyczy” z Toadie.**
+
+- **Zakres stosowania:** panel zgodności zna siódmy status, **Nie dotyczy**: kontrola automatyczna ustaliła, że nie ma zastosowania do zasobu objętego zakresem (na przykład kontrola pokrycia interfejsu webowego w repozytorium bez modułu webowego). Ma własny licznik, plakietkę, opcję filtra i jednozdaniowe wyjaśnienie pod licznikami, gdy jakiś zasób go ma. To nie jest zwolnienie: nikt go nie zatwierdził i nie ma daty końca, a jak każdy wynik przedawnia się po oknie świeżości reguły, więc zasób zostanie sprawdzony ponownie.
+- **Dla administratorów/ek wdrożenia:** bez migracji. Zainstaluj tę wersję przed wersją Toadie, która zgłasza nowy status: starszy Hammurabi odpowiada „Z Toadie nie można teraz korzystać” dla strony zasobów, na której jest taki zasób. Cotygodniowy raport zgodności się nie zmienia (zasób z wynikiem „Nie dotyczy” nie ma zaległości).`,
+  },
+  {
     version: "1.9.2",
     date: "2026-12-06",
     en: `**Hammurabi 1.9.2 — connecting to a Toadie running beside it.**

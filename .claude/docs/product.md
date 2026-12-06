@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.2** (Okta sign-in, plus rule texts safe for Toadie 2.45.0 and a compose override for a real Toadie; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.9.3** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie and the `NOT_APPLICABLE` conformance status; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -142,6 +142,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.9.3 — the `NOT_APPLICABLE` conformance status (2026-12-06)
+
+Contract change request A-CR-1 (from Anubis, approved by the user in Hammurabi and in Toadie as a `conformance/v1` change): a runner may report `NOT_APPLICABLE` when its check does not apply to an asset in scope, and Toadie derives a seventh current status from it (a decisive result, like `PASS` and `FAIL`; it goes `STALE` after `freshnessDays`). Hammurabi ships first because it bounds Toadie's answers strictly: before this a `NOT_APPLICABLE` row made the records page a `503` and the summary silently dropped the key. Now the status enum, the spec, the Applies to panel (a gray badge, filter option and a legend while any asset has it) and the e2e fake Toadie know it; the weekly report ignores it (nothing is owed). Toadie follows in 2.52.0, and Anubis sends the verdict only once both have shipped.
 
 ### v1.9.2 — reaching a real Toadie from compose (2026-12-06)
 

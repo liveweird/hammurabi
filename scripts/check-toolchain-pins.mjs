@@ -2,7 +2,7 @@
 // see .claude/docs/dependencies.md "CI toolchain pins and scans"):
 //   node: mise.toml == .nvmrc == every `FROM node:<v>-…` in the Dockerfile == every `image: node:<v>-…` in docker-compose.yaml (the e2e fake Toadie, same digest too) and in e2e/compose.sso.yaml (the stub IdP)
 //   java: mise.toml (temurin-<v>+…) == every `java-version:` in ci.yml == every `eclipse-temurin:<v>_…` in the Dockerfile,
-//         the Docker tag including mise's respin (temurin-21.0.12+101 → 21.0.12.1)
+//         with the Docker tag also matching the respin in mise.toml
 // Run from anywhere: node scripts/check-toolchain-pins.mjs — exits 1 with one line per mismatch.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -27,11 +27,11 @@ const expect = (label, want, wantFrom, got) => {
 };
 
 const node = misePin("node");
-const javaRaw = misePin("java"); // temurin-21.0.12+101.0.LTS
-const javaMatch = javaRaw?.match(/^temurin-(\d+\.\d+\.\d+)\+(\d+)/);
-// Adoptium's semver folds a respin into the build number: 21.0.12.1+1 is 21.0.12+101 (respin × 100 + build).
+const javaRaw = misePin("java");
+const javaMatch = javaRaw?.match(/^temurin-(\d+\.\d+\.\d+)(?:\.(\d+))?\+(\d+)/);
+// mise lists the respin explicitly (21.0.13.1+2). Older identifiers folded it into the build number (21.0.12+101).
 const java = javaMatch?.[1];
-const javaRespin = javaMatch ? Math.floor(Number(javaMatch[2]) / 100) : 0;
+const javaRespin = javaMatch ? Number(javaMatch[2] ?? Math.floor(Number(javaMatch[3]) / 100)) : 0;
 const javaFull = javaRespin > 0 ? `${java}.${javaRespin}` : java;
 if (!node) problems.push("mise.toml: no node pin");
 if (!java) problems.push(`mise.toml: cannot read the java patch version from "${javaRaw}"`);

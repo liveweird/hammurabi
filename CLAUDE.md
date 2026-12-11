@@ -28,7 +28,7 @@ when Hammurabi needs a capability a sibling already has, port its implementation
 
 Gradle wrapper: `./gradlew` (`gradlew.bat` on Windows). JDK 21 toolchain required
 (auto-provisioned via foojay-resolver; the dev JDK is pinned in `mise.toml` —
-`temurin-21.0.13+9.0.LTS`, Node 24.22.1). Run `mise install`, then `mise exec -- <command>`
+`temurin-21.0.13.1+2.0.LTS`, Node 24.24.0). Run `mise install`, then `mise exec -- <command>`
 or activate mise. If `./gradlew` resolves the wrong JDK, point it explicitly: `JAVA_HOME=$(mise where java) ./gradlew build`.
 
 - All local gates, timed like CI: `scripts/gates.sh [server|web|e2e|all]` (stops at the first failure; `.claude/docs/build-times.md`)

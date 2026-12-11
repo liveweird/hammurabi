@@ -36,6 +36,9 @@ buildscript {
             // Jib's google-http-client/auth libraries pull Guava; HIGH CVE-2026-102554 is fixed in 33.7.2
             // (build-time only; the application's own floor is `libs.guava` below).
             classpath("com.google.guava:guava:33.8.0-jre")
+            // Guava selects 3.1; pin it directly so Gradle does not inspect Jib's obsolete 1.3
+            // request while verifying the buildscript graph.
+            classpath("com.google.j2objc:j2objc-annotations:3.1")
         }
     }
 }

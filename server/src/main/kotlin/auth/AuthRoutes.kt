@@ -44,15 +44,20 @@ internal const val MAX_DURATION_SECONDS = 30L * 24 * 3600
 /** Ceiling for the in-memory throttle/challenge stores' `maxTracked` capacities — bounds the memory an operator can commit. */
 internal const val MAX_TRACKED_IDENTITIES = 1_000_000
 
-internal fun JwtConfig.authResponse(userId: UInt, user: User): LoginResponse {
+/**
+ * [ssoSignedInAt] is the sign-in time of an Okta-started session, copied into both tokens (null for a password session). It has no
+ * default on purpose: a new sign-in route that forgets it must fail to compile, not mint an uncapped Okta session.
+ */
+internal fun JwtConfig.authResponse(userId: UInt, user: User, ssoSignedInAt: Long?): LoginResponse {
     val roles = user.additionalRoles
-    val access = issueAccessToken(userId, user.email, roles, user.disabledFeatures, user.credentialRevision)
+    val access = issueAccessToken(userId, user.email, roles, user.disabledFeatures, user.credentialRevision, ssoSignedInAt)
     val refresh = issueRefreshToken(
         userId,
         user.email,
         roles,
         user.disabledFeatures,
         user.credentialRevision,
+        ssoSignedInAt,
     )
     return LoginResponse(
         token = access.token,
@@ -191,7 +196,7 @@ private fun Route.login(deps: AuthDeps) {
         }
         guess.recordSuccess()
         audit("login.success", "email" to user.email, "userId" to userId.toLong())
-        call.respond(HttpStatusCode.OK, jwtConfig.authResponse(userId, user))
+        call.respond(HttpStatusCode.OK, jwtConfig.authResponse(userId, user, ssoSignedInAt = null))
     }
 }
 
@@ -200,10 +205,10 @@ private fun Route.refresh(deps: AuthDeps) {
     val userService = deps.userService
     val blocklist = deps.blocklist
     val refreshVerifier = deps.refreshVerifier
-    // Not behind `authenticate`: the access token may already be expired here. Pure-sliding with
-    // ROTATION: the presented refresh token is blocklisted (until its own expiry) by an atomic claim
-    // and a fresh pair is minted, so the token works once. A replay inside REFRESH_REPLAY_GRACE_MS of
-    // the rotation still gets a pair (the response was probably lost); beyond it, a `replayed` 401.
+    // Not behind `authenticate`: the access token may already be expired here. Sliding with ROTATION (each pair gets a full TTL,
+    // except an Okta-started session, which is capped at its absolute lifetime): the presented refresh token is blocklisted
+    // (until its own expiry) by an atomic claim and a fresh pair is minted, so the token works once. A replay inside
+    // REFRESH_REPLAY_GRACE_MS of the rotation still gets a pair (the response was probably lost); beyond it, a `replayed` 401.
     // The access token it was paired with is left to expire on its own (<= 15 min).
     post("/api/v1/refresh") {
         val req = call.receive<RefreshRequest>()
@@ -244,6 +249,17 @@ private fun Route.refresh(deps: AuthDeps) {
         if (credentialRevision != user.credentialRevision) {
             reject("credential_changed", rawUserId)
         }
+        // A session an SSO sign-in started carries that sign-in's time and ends an absolute lifetime after it, however active the
+        // user is. The marking is copied unchanged into every pair, so a refresh can neither extend nor shed it. A marking that is
+        // present but not an integral number is malformed (the claim is signed; only a bug or an older build could write it).
+        val ssoSignedInAt: Long? = if (decoded.getClaim(CLAIM_SSO_SIGNED_IN_AT).isMissing) {
+            null
+        } else {
+            decoded.strictLongClaim(CLAIM_SSO_SIGNED_IN_AT)?.takeIf { it >= 0 } ?: reject("malformed", rawUserId)
+        }
+        if (ssoSignedInAt != null && nowMillis() - ssoSignedInAt >= jwtConfig.ssoSessionMaxMillis) {
+            reject("sso_session_expired", rawUserId)
+        }
         // Rotation: claim the presented token LAST, after every other check passed, with one atomic
         // insert. Two concurrent refreshes with the same token both pass the fast path above; only the
         // insert's winner is CLAIMED, the other is answered by the grace (its own pair) or rejected.
@@ -254,7 +270,7 @@ private fun Route.refresh(deps: AuthDeps) {
             RefreshClaim.REPLAYED -> reject("replayed", rawUserId)
             RefreshClaim.REVOKED -> reject("revoked", rawUserId)
         }
-        call.respond(HttpStatusCode.OK, jwtConfig.authResponse(userId, user))
+        call.respond(HttpStatusCode.OK, jwtConfig.authResponse(userId, user, ssoSignedInAt))
     }
 }
 

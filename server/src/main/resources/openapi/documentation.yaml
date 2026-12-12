@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: hammurabi-api
-  version: 1.9.3
+  version: 1.9.4
   description: |
     JWT-authenticated REST API for Hammurabi — Architecture Decision Records (ADRs) across their lifecycle, with DACI
     responsibility. It serves the Hammurabi web app and is versioned by its `/api/v1` path prefix. It exposes the ADRs
@@ -288,8 +288,9 @@ paths:
         Redeems the 60-second hand-off code once, from the browser that started the attempt (the attempt cookie must be the one the code is
         bound to: any other browser, a repeat, an expired or unknown code, and an account that changed since the callback - an identity,
         role, email, MFA or password change, or a delete - are ALL the same uniform `401`). A code that is not exactly 43 URL-safe characters
-        is `400`. The answer is the ordinary `LoginResponse` (the language is the account's). A plain `404` while the sign-in is off.
-        Rides the per-IP `sso` bucket; never cached.
+        is `400`. The answer is the ordinary `LoginResponse` (the language is the account's), except that the session it starts is
+        capped: neither token expires later than the sign-in plus the configured limit (`SSO_SESSION_MAX_HOURS`, default 12 hours).
+        A plain `404` while the sign-in is off. Rides the per-IP `sso` bucket; never cached.
       security: []
       requestBody:
         required: true
@@ -316,9 +317,11 @@ paths:
       operationId: refresh
       summary: Exchange a refresh token for a fresh access + refresh pair
       description: |
-        Pure-sliding session renewal with refresh-token rotation. Accepts a valid, unexpired,
+        Sliding session renewal (an Okta-started session is capped, see below) with refresh-token rotation. Accepts a valid, unexpired,
         non-revoked refresh token and returns a brand-new access token and refresh token (each with
-        a full TTL). The presented refresh token is retired: it is blocklisted until its own expiry,
+        a full TTL, except that a session an Okta sign-in started has an absolute lifetime: both tokens of its every pair
+        expire no later than the sign-in plus `SSO_SESSION_MAX_HOURS`, and a refresh at or past that moment is the same `401`).
+        The presented refresh token is retired: it is blocklisted until its own expiry,
         so it works once. A replay of an already-rotated token is `401`, except that a replay within
         a short grace window after the rotation (60 seconds by default; it covers a response lost in
         flight, at most twice per token, and not after a logout that reached the server) is answered with another fresh pair.

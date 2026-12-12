@@ -165,6 +165,8 @@ spec:
               value: ""
             - name: SSO_REDIRECT_URI
               value: ""
+            - name: SSO_SESSION_MAX_HOURS
+              value: "12"
             - name: SSO_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

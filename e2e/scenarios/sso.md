@@ -65,4 +65,5 @@
 
 - **The provider's own pages** (a real Okta tenant, its MFA, its session): the stub trusts what is typed; the protocol's edges (state,
   nonce, PKCE, ID-token claims, discovery, the throttles) are the server suite's (`SsoProtocolTest` and its siblings).
+- **The absolute session lifetime** (`ssoAt`, `SSO_SESSION_MAX_HOURS`, 1.9.4): ending a session after 12 hours is not driveable by a browser journey; the claim, the cap on both tokens, the refusal past it are `SsoSessionLifetimeTest`'s, the boot bound `NumericConfigBoundsTest`'s (the sign-in's own marking is in `SsoProtocolTest`).
 - **Production mode** (`https`, the `__Host-` cookie): the overlay is a development stack by design.

@@ -7,6 +7,7 @@ import ch.nokillswit.auth.auditDigest
 import ch.nokillswit.authz.UnauthorizedException
 import ch.nokillswit.infra.clientAddressKey
 import ch.nokillswit.infra.catchingFailures
+import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.plugins.JwtConfig
 import ch.nokillswit.plugins.JwtConfigKey
 import ch.nokillswit.plugins.RateLimits
@@ -143,11 +144,12 @@ private fun Route.ssoCallback(flow: SsoFlow, cookie: AttemptCookie, refusals: Re
 }
 
 /**
- * `POST /login/sso/exchange`: the hand-off code (single use, 60 s) for the ordinary token pair. The code must be the exact shape, the
- * attempt cookie must be genuine and must be the one the code is bound to (a wrong browser burns nothing), and the account is read
- * AGAIN at the revision the hand-off was minted under, so an identity change, a promotion, an email or MFA change, a password change
- * or a delete between the callback and now ends it. Every refusal is the same `401`; one that follows a CONSUMED hand-off names the
- * account in its audit line, one before it (anyone can send those) is coalesced.
+ * `POST /login/sso/exchange`: the hand-off code (single use, 60 s) for the ordinary token pair, marked with the sign-in time (the
+ * session's absolute lifetime starts there). The code must be the exact shape, the attempt cookie must be genuine and must be the
+ * one the code is bound to (a wrong browser burns nothing), and the account is read AGAIN at the revision the hand-off was minted
+ * under, so an identity change, a promotion, an email or MFA change, a password change or a delete between the callback and now
+ * ends it. Every refusal is the same `401`; one that follows a CONSUMED hand-off names the account in its audit line, one before
+ * it (anyone can send those) is coalesced.
  */
 private fun Route.ssoExchange(flow: SsoFlow, cookie: AttemptCookie, users: UserService, jwt: JwtConfig, refusals: RefusalAudit) {
     post(SSO_EXCHANGE_PATH) {
@@ -168,6 +170,7 @@ private fun Route.ssoExchange(flow: SsoFlow, cookie: AttemptCookie, users: UserS
         cookie.clear(call)
         val user = users.readSsoUser(handoff.userId, handoff.credentialRevision) ?: reject(handoff.userId.toLong())
         audit("login.sso_success", "userId" to handoff.userId.toLong())
-        call.respond(HttpStatusCode.OK, jwt.authResponse(handoff.userId, user))
+        // The sign-in time starts the session's absolute lifetime (refresh enforces it).
+        call.respond(HttpStatusCode.OK, jwt.authResponse(handoff.userId, user, ssoSignedInAt = nowMillis()))
     }
 }

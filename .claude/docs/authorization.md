@@ -23,7 +23,7 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   (`TokenBlocklistService.accessVerdict`: one uncached statement - non-revoked `jti`, user exists and not deleted,
   `credentialRevision` and `roles` equal the stored ones; `security.md` "JWT model"), so a refresh token cannot
   authenticate an API call and a stale access token is a `401` on its very next request.
-- **Session auto-extension (pure sliding).** `/api/v1/refresh` (rate-limited, no `authenticate` —
+- **Session auto-extension (sliding; an Okta session is capped).** `/api/v1/refresh` (rate-limited, no `authenticate` —
   the access token may be expired) verifies the refresh token's signature/issuer/audience/`typ`/
   non-revocation, then does **one** `userService.read(userId)` to confirm the user is still active
   (soft-delete-filtered) and pick up their current roles/email, **requires the signed
@@ -38,7 +38,8 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   answered with another pair (at most twice per token, and a logout that reaches the route ends the grace of that user's rotations) and audited
   `refresh.replay_grace`, a replay after it is the uniform `401` with
   `refresh.rejected reason=replayed` (`revoked` stays for logout-revoked tokens; the grace/records are in memory,
-  per instance, and a restart falls back to strict - `security.md` "Token storage"). There is no family-wide revocation; the superseded access token lives until its own expiry; an idle session (no refresh
+  per instance, and a restart falls back to strict - `security.md` "Token storage"). An Okta-started session is the one exception to the sliding: its tokens carry `ssoAt` and none outlives `ssoAt + SSO_SESSION_MAX_HOURS`, so
+  a refresh at or past it is the same `401` (`refresh.rejected reason=sso_session_expired`, `security.md` "SSO login (OIDC)" "Session lifetime"). There is no family-wide revocation; the superseded access token lives until its own expiry; an idle session (no refresh
   within the refresh TTL) ends, as does one hit by a password change/reset or account delete (`security.md` "Token storage"
   states the consequence). Every rejection is audited (`refresh.rejected` with `reason`). Frontend:
   `web/src/api/http.ts` `authedFetch` silently refreshes (single-flighted within the current

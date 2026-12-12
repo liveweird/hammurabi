@@ -69,7 +69,7 @@ internal fun Route.mfaVerify(
                 audit("login.mfa_success", "email" to user.email, "userId" to userId.toLong())
                 call.respond(
                     HttpStatusCode.OK,
-                    jwtConfig.authResponse(userId, user),
+                    jwtConfig.authResponse(userId, user, ssoSignedInAt = null),
                 )
             }
         }

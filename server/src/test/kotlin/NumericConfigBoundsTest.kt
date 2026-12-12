@@ -10,7 +10,7 @@ import kotlin.test.Test
  * a malformed or out-of-range override refuses startup, naming the key — the `DurationConfigBoundsTest`
  * pattern, for `jwt.*ExpiresInSeconds` (`plugins/Security.kt`), the three `maxTracked` capacities and
  * `mfa.codeTtlSeconds` (`auth/AuthRoutes.kt`), `mail.smtp.port` (`infra/mail/Mail.kt`) and the per-IP
- * `security.rateLimit.*PerMinute` overrides (`plugins/RateLimits.kt`).
+ * `security.rateLimit.*PerMinute` overrides (`plugins/RateLimits.kt`); `sso.sessionMaxHours` (`plugins/Security.kt`) is one too.
  */
 class NumericConfigBoundsTest {
 
@@ -27,6 +27,11 @@ class NumericConfigBoundsTest {
     fun `a malformed or out-of-range JWT lifetime refuses to start`() {
         assertRefused("jwt.accessExpiresInSeconds", "0", "-5", "abc", Long.MAX_VALUE.toString())
         assertRefused("jwt.refreshExpiresInSeconds", "0", "-5", "abc", Long.MAX_VALUE.toString())
+    }
+
+    @Test
+    fun `a blank, malformed or out-of-range Okta session lifetime refuses to start`() {
+        assertRefused("sso.sessionMaxHours", "", "0", "-3", "soon", "721")
     }
 
     @Test
@@ -76,6 +81,7 @@ class NumericConfigBoundsTest {
         configureApp(
             "jwt.accessExpiresInSeconds" to (365L * 24 * 3600).toString(),
             "jwt.refreshExpiresInSeconds" to "1",
+            "sso.sessionMaxHours" to "720",
             "security.lockout.maxTracked" to "1000000",
             "security.mfa.codeTtlSeconds" to "0",
             "security.rateLimit.loginPerMinute" to "1000000",

@@ -6,6 +6,7 @@ import ch.nokillswit.auth.sso.SsoExchangeRequest
 import ch.nokillswit.plugins.RateLimits
 import ch.nokillswit.users.Feature
 import ch.nokillswit.users.UserRole
+import com.auth0.jwt.JWT
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -126,7 +127,9 @@ class SsoProtocolTest {
             assertEquals("http://localhost$CALLBACK", token.redirectUri)
             assertTrue(audit.events.none { it.message == "login.sso_success" }, "nothing is signed in until the exchange")
 
+            val beforeExchange = System.currentTimeMillis()
             val exchange = rig.exchange(handoff, attempt.cookie)
+            val afterExchange = System.currentTimeMillis()
             assertEquals(HttpStatusCode.OK, exchange.status)
             exchange.assertNoStore()
             exchange.clearsCookie()
@@ -135,6 +138,15 @@ class SsoProtocolTest {
             assertEquals(emptyList(), session.roles)
             assertEquals("pl", session.language, "the language comes from the account")
             assertTrue(audit.events.single { it.message == "login.sso_success" }.hasKeyValue("userId", user.id.toLong()))
+
+            // The Okta sign-in marks both tokens with its time (the session's absolute lifetime starts here); refresh keeps it.
+            val signedInAt = JWT.decode(session.token).getClaim("ssoAt").asLong()
+            assertNotNull(signedInAt)
+            assertTrue(signedInAt in beforeExchange..afterExchange, "the sign-in time is the exchange's own: $signedInAt")
+            val limit = signedInAt + 12 * 3_600_000L
+            assertTrue(session.expiresAt <= limit, "the access token ends within the 12-hour limit")
+            assertTrue(session.refreshExpiresAt <= limit, "and so does the refresh token")
+            assertEquals(signedInAt, JWT.decode(session.refreshToken).getClaim("ssoAt").asLong())
 
             // It is the ordinary pair: the bearer works, and the refresh token rotates like any other.
             val bearer = createClient { testClientDefaults() }.get("/api/v1/users/directory?q=${user.email.take(10)}") {
@@ -146,6 +158,9 @@ class SsoProtocolTest {
                 setBody(ch.nokillswit.auth.RefreshRequest(session.refreshToken))
             }
             assertEquals(HttpStatusCode.OK, refreshed.status)
+            val renewed = refreshed.body<LoginResponse>()
+            assertEquals(signedInAt, JWT.decode(renewed.token).getClaim("ssoAt").asLong())
+            assertEquals(signedInAt, JWT.decode(renewed.refreshToken).getClaim("ssoAt").asLong())
 
             // Single use: the same code, with the right cookie, is the uniform 401.
             assertEquals(HttpStatusCode.Unauthorized, rig.exchange(handoff, attempt.cookie).status)

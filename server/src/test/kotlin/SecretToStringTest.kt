@@ -97,6 +97,7 @@ class SecretToStringTest {
     fun `configuration shapes mask their secrets`() {
         val jwt = JwtConfig(secret, "issuer-x", "aud-x", "realm-x", 900, 86_400)
         assertMasked(jwt.toString(), "issuer-x")
+        assertTrue("ssoSessionMaxMillis=43200000" in jwt.toString(), jwt.toString())
         val origin = Origin("https", "toadie.example.com", 443)
         val connection = ToadieConnection("https://toadie.example.com", origin, secret, SelfManagedHosts.NONE)
         assertMasked(connection.toString(), "toadie.example.com")

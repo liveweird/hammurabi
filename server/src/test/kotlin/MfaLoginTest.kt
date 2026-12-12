@@ -11,6 +11,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import io.ktor.client.HttpClient
+import com.auth0.jwt.JWT
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -224,6 +225,9 @@ class MfaLoginTest {
                 assertEquals(HttpStatusCode.OK, verified.status)
                 val tokens = verified.body<LoginResponse>()
                 assertEquals(userId, tokens.userId)
+                // An MFA session is a password session: neither token carries the Okta sign-in marking (never capped).
+                assertTrue(JWT.decode(tokens.token).getClaim("ssoAt").isMissing)
+                assertTrue(JWT.decode(tokens.refreshToken).getClaim("ssoAt").isMissing)
                 // MFA enabled = the default MFA-disabled row was removed.
                 assertEquals(emptyList(), tokens.disabledFeatures)
                 assertNotNull(

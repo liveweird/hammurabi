@@ -91,6 +91,7 @@ orients you):
 | CI `images` (plain `docker compose build`, no layer cache, + Trivy) | 3 min | 5 min |
 | CI `k8s-static` | 20 s | 45 s |
 | CI `e2e` (nightly) and its five steps (`ci-steps`) | 7 min | 15 min (one run measured so far) |
+| CI `e2e` Okta steps: start the isolated SSO stack / run the Okta journeys (`ci-steps`, measured 2026-12-12 over 16 runs) | 25 s / 30 s | 60 s / 60 s |
 | local `server-build` (`cleanTest check :server:installDist -Pforks=2`) | 75 s | 2.5 min |
 | local `server-test` | 1 min | 2.5 min |
 | local `web-gates` | 20 s | 1 min |

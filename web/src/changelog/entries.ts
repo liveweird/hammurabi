@@ -17,6 +17,20 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.4",
+    date: "2026-12-12",
+    en: `**Hammurabi 1.9.4 — Okta sessions have a time limit.**
+
+- **A session started with Okta ends 12 hours after you signed in**, however much you use Hammurabi in between; you then sign in with Okta again. Text you had not saved in an open form is lost when that happens. Sessions started with a password work as before.
+- **Why.** Until now such a session lasted as long as you kept using it, so someone removed in Okta kept the session they already had open. Unlinking the account from Okta, or deleting it, still ends the session at once.
+- **For operators:** the limit is \`SSO_SESSION_MAX_HOURS\` (1 to 720, default 12); a blank or out-of-range value refuses startup, whether Okta sign-in is on or off. No migration. Sessions started with Okta before the upgrade keep the old behaviour until they end; to end them at once, change \`JWT_SECRET\` (this signs everyone out). Removing a person in Okta does not remove their Hammurabi password: delete the account in Hammurabi when someone leaves.`,
+    pl: `**Hammurabi 1.9.4 — sesje Okta mają limit czasu.**
+
+- **Sesja rozpoczęta przez Okta kończy się 12 godzin po zalogowaniu**, niezależnie od tego, jak dużo w tym czasie korzystasz z Hammurabi; potem logujesz się przez Okta ponownie. Tekst, którego nie zapisałeś/aś w otwartym formularzu, wtedy przepada. Sesje rozpoczęte hasłem działają jak dotąd.
+- **Dlaczego.** Dotąd taka sesja trwała tak długo, jak długo z niej korzystałeś/aś, więc osoba usunięta w Okta zachowywała sesję, którą miała już otwartą. Rozłączenie konta z Okta albo jego usunięcie nadal kończy sesję od razu.
+- **Dla osób obsługujących wdrożenie:** limit ustawia \`SSO_SESSION_MAX_HOURS\` (od 1 do 720, domyślnie 12); wartość pusta albo spoza zakresu blokuje start, niezależnie od tego, czy logowanie przez Okta jest włączone. Bez migracji. Sesje rozpoczęte przez Okta przed aktualizacją działają po staremu, dopóki się nie skończą; aby zakończyć je od razu, zmień \`JWT_SECRET\` (to wylogowuje wszystkich). Usunięcie osoby w Okta nie usuwa jej hasła w Hammurabi: gdy ktoś odchodzi, usuń jego/jej konto w Hammurabi.`,
+  },
+  {
     version: "1.9.3",
     date: "2026-12-06",
     en: `**Hammurabi 1.9.3 — ready for "Not applicable" results from Toadie.**

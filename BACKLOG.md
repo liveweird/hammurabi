@@ -25,6 +25,13 @@ The `backlog` mod (`liveweird/claude-mods`) summarises the tags on the status li
 
 - [new] **Don't log a client's cancelled response as an ERROR.** When the browser goes away mid-response (a tab closed while `/logo-light.svg` streams), `ErrorHandling.respondInternalError` logs `Unhandled exception ... Response was cancelled` at ERROR with a stack trace; it is noise that hides real errors. Classify a cancelled or closed response channel as a debug line (seen at sync point S3, 2026-11-30).
 
+- [new] **Stop the foojay plugin miss from failing CI.** On 2026-12-12 the Gradle Plugin Portal refused to serve `org.gradle.toolchains.foojay-resolver-convention` 1.0.0 to GitHub's runners several times: in master's `gradle-vulnerability-scan` (`:verifySettingsPluginAudit`, run 48994314780), in the Docker `server` stage of a manual `e2e.yml` run (48995331507), and in the `images` build of Dependabot #46. Maven Central and the portal also returned 429 to the PR #43 and #48 runs and to master `db5bf4e`. Each time all three `scripts/gradle-retry.sh` attempts failed within about a minute, and a manual rerun passed. A retry pause of 15 s then 30 s is too short for a rate limit. The likely cause is cold caches: `cache: gradle` and the Docker build start cold after any lockfile change. Options:
+  - a longer retry schedule for the plugin-portal and 429 signatures only;
+  - a Docker BuildKit cache mount for `GRADLE_USER_HOME` in the `server` stage;
+  - drop foojay from CI: CI already provides JDK 21 through `setup-java`, and the image has the Temurin 21 JDK as its base, so toolchain auto-provisioning is never used there. The plugin would then be needed only for local development (`settings.gradle.kts`, the `foojayResolverVersion` property and `:verifySettingsPluginAudit` would move together).
+
+  Measure first: count the reruns across a week of master and PR runs (`gh run list`, attempt > 1).
+
 ## 1.0.0 checkup follow-ups
 
 Source: `.claude/docs/audit-status.md` (the findings table has the evidence and the proposed fix of every id).

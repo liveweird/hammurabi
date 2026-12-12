@@ -18,7 +18,7 @@ interface ChangelogEntry {
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
     version: "1.9.4",
-    date: "2026-12-12",
+    date: "2026-12-13",
     en: `**Hammurabi 1.9.4 — Okta sessions have a time limit.**
 
 - **A session started with Okta ends 12 hours after you signed in**, however much you use Hammurabi in between; you then sign in with Okta again. Text you had not saved in an open form is lost when that happens. Sessions started with a password work as before.

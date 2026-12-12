@@ -143,7 +143,7 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 
 ## Release history
 
-### v1.9.4 — Okta sessions end after 12 hours (2026-12-12)
+### v1.9.4 — Okta sessions end after 12 hours (2026-12-13)
 
 A session an Okta sign-in started now ends an absolute `SSO_SESSION_MAX_HOURS` (12 by default, 1..720) after the sign-in, however active the person is, instead of sliding for as long as it is used; ported from Astrolabe's 2.3.1 (`ab87554a`). The sign-in marks both tokens with an `ssoAt` claim, `/refresh` copies it unchanged into every pair and refuses at the limit (`refresh.rejected reason=sso_session_expired`), and no token of such a session expires later than the limit. The user's decisions (2026-12-12): 12 hours; no warning in the SPA yet (a `BACKLOG.md` item); sessions started before the upgrade are left alone. **Upgrade:** (1) one new optional setting, `SSO_SESSION_MAX_HOURS`, validated at every boot whether the sign-in is on or off (a blank or out-of-range value refuses startup; compose and the Kubernetes manifest pass it). (2) No migration, no API shape change (the `/refresh` and `/login/sso/exchange` descriptions say so). (3) Password sessions are unaffected; removing a person in Okta does not remove their Hammurabi password (delete the account). Sessions started before the upgrade keep sliding while used; to end them at once, change `JWT_SECRET` (signs everyone out). Rolling back to 1.9.3 stops enforcing the limit, and one refresh on 1.9.3 leaves that session uncapped even after upgrading again (the way back is the same `JWT_SECRET` change, or unlinking and re-assigning the identity); the limit sends the person back through Okta, which may sign them straight in again (`security.md` "Session lifetime").
 

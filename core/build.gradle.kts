@@ -21,6 +21,11 @@ detekt {
 
 kotlin {
     jvm()
+    // Kotlin compiler warnings fail the build (zero since the Kotlin 2.5 cleanup, PR #48), the same
+    // zero-findings rule detekt applies. A toolchain bump that adds warnings is fixed in its own PR.
+    compilerOptions {
+        allWarningsAsErrors = true
+    }
 
     sourceSets {
         commonMain.dependencies {

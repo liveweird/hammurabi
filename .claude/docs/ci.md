@@ -51,6 +51,12 @@ first; extend the config only for a genuinely deliberate idiom, and prefer a con
 `@Suppress` (a per-site `@Suppress` needs a one-line justifying comment). Runs in seconds, no
 Docker — safe to run anytime, unlike the test suite.
 
+**Compiler warnings (Kotlin).** `core` and `server` compile with `allWarningsAsErrors` (their
+`kotlin { compilerOptions }` blocks), so every compile task (main and test) fails on a warning — the same
+zero-findings rule, since the Kotlin 2.5 cleanup (PR #48). A Kotlin, Ktor or library bump that brings new
+deprecations fixes them in the same PR; a per-site `@Suppress` follows the detekt rule above (one
+justifying comment).
+
 **Frontend static analysis (sonarjs + knip).** The SPA's counterpart, same
 zero-findings/no-baseline policy: `cd web && npm run lint` carries `eslint-plugin-sonarjs`
 (recommended set) plus core size/complexity backstops tuned generously for React's

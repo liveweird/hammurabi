@@ -30,7 +30,8 @@ class UserRowLockTest {
         fun execute(sql: String) = connection.createStatement().use { it.execute(sql) }
 
         override fun close() {
-            runCatching { connection.rollback() }
+            // Best-effort: the rollback of a connection that is already gone is not worth masking the test's own failure.
+            val _ = runCatching { connection.rollback() }
             connection.close()
         }
     }

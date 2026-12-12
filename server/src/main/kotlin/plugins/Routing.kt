@@ -7,6 +7,15 @@ import io.ktor.server.plugins.swagger.swaggerUI
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
 
+// `onCall` runs in `ApplicationCallPipeline.Plugins`, the phase the former `Route.intercept` used, on this route's
+// own pipeline (the route-scoped plugin replaces the deprecated `intercept`).
+private val ApiNamespaceGuard = createRouteScopedPlugin("ApiNamespaceGuard") {
+    onCall { call ->
+        val path = call.request.path()
+        if (path == "/api" || path.startsWith("/api/")) throw NotFoundException("Resource not found")
+    }
+}
+
 fun Application.configureRouting() {
     val staticDir = environment.config.propertyOrNull("web.staticDir")?.getString()?.takeIf { it.isNotBlank() }
 
@@ -26,10 +35,7 @@ fun Application.configureRouting() {
                 // under it (nor for `/api` itself). Declared API routes are siblings of this node and
                 // out-rank its tail-card, so only calls that would have fallen into the SPA get here; the
                 // throw reaches StatusPages — the standard 404 ProblemDetail, like any other not-found.
-                intercept(ApplicationCallPipeline.Plugins) {
-                    val path = call.request.path()
-                    if (path == "/api" || path.startsWith("/api/")) throw NotFoundException("Resource not found")
-                }
+                install(ApiNamespaceGuard)
                 singlePageApplication {
                     filesPath = staticDir
                     defaultPage = "index.html"

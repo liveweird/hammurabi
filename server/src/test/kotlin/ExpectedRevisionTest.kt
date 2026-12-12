@@ -142,8 +142,6 @@ class ExpectedRevisionTest {
 
     private fun HttpResponse.contentType(): ContentType? = headers[HttpHeaders.ContentType]?.let(ContentType::parse)
 
-    private fun ContentType.withoutParameters(): ContentType = ContentType(contentType, contentSubtype)
-
     private companion object {
         const val ECHO_ROUTE = "/revision-probe/echo"
         const val GUARD_ROUTE = "/revision-probe/guard"

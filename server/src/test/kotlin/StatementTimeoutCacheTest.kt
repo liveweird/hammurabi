@@ -73,7 +73,7 @@ class StatementTimeoutCacheTest {
         // transaction into an exception, and Exposed rolls back after a failed commit. Together they revert the transaction's
         // session-level SET on the server, and the cache must have forgotten it: the next borrower asking for 2s sees 2s.
         assertEquals("0", db.show(0))
-        runCatching {
+        val _ = runCatching {
             suspendTransaction(db) {
                 queryTimeout = 2
                 assertEquals("2s", showTimeout())

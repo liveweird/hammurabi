@@ -180,8 +180,8 @@ internal class NotificationDigest(
             afterClaim()
             while (queue.isNotEmpty() && inARow < DIGEST_MAX_CONSECUTIVE_FAILURES && sent + failed < maxPerRun) {
                 val (recipientId, notices) = queue.first()
-                val leave = { if (queue.firstOrNull()?.key == recipientId) queue.removeFirst() else null }
-                val outcome = deliver(mailer, recipientId, notices, now) { leave() }
+                val leave: () -> Unit = { if (queue.firstOrNull()?.key == recipientId) queue.removeFirst() }
+                val outcome = deliver(mailer, recipientId, notices, now, leave)
                 when (outcome) {
                     Delivery.SENT -> { sent++; inARow = 0 }
                     Delivery.FAILED -> { failed++; inARow++ }

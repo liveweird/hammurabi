@@ -151,7 +151,7 @@ class LensFilterNamesMigrationTest {
             )
         } finally {
             // A failing drop must not mask the assertion error that is already propagating.
-            runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
+            val _ = runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
         }
     }
 }

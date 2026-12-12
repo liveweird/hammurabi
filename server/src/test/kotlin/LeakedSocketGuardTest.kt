@@ -160,14 +160,14 @@ class LeakedSocketGuardTest {
                 .map { row, _ -> row.get(0) }.awaitSingle()
             injectResponseQueueOverflow(connection)
             assertFalse(connection.validate(io.r2dbc.spi.ValidationDepth.LOCAL).awaitSingle(), "the driver considers it closed")
-            runCatching { connection.close().awaitFirstOrNull() }
+            val _ = runCatching { connection.close().awaitFirstOrNull() }
             delay(UNGUARDED_SETTLE_MS)
             assertEquals(listOf("idle in transaction"), backendStates(appName), "r2dbc-postgresql no longer leaks the socket?")
             assertFalse(foreignSessionCanLock(team, waitMillis = 500), "the leaked backend still holds the row lock")
         } finally {
             // A healthy connection (an assertion failed before the injection, or a fixed driver) closes and rolls back here; a
             // leaked one is a no-op close, so the guard's own cleanup ends its backend. Either way no FOR UPDATE outlives the test.
-            runCatching { connection.close().awaitFirstOrNull() }
+            val _ = runCatching { connection.close().awaitFirstOrNull() }
             LeakedSockets.closeIfLeaked(connection)
             awaitNoBackend(appName, withinMillis = 10_000)
         }
@@ -196,7 +196,7 @@ class LeakedSocketGuardTest {
         assertEquals(mapOf(key to "1000"), withIdleInTransactionTimeout(operatorSet, five).getValue(opt))
         @Suppress("UNCHECKED_CAST") // the URL form of `options` is its string, which the declared Map type does not cover
         val asString = baseOptions.mutate().option(opt as io.r2dbc.spi.Option<Any>, "search_path=public").build()
-        assertEquals("search_path=public;$key=300000", withIdleInTransactionTimeout(asString, five).getValue(opt).toString())
+        assertEquals("search_path=public;$key=300000", withIdleInTransactionTimeout(asString, five).getValue(opt)?.toString())
     }
 
     @Test

@@ -3,6 +3,7 @@ package ch.nokillswit.plugins
 import ch.nokillswit.getOpenTelemetry
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.opentelemetry.instrumentation.api.config.IncludeExclude
 import io.opentelemetry.instrumentation.ktor.v3_0.KtorServerTelemetry
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender
 import io.opentelemetry.sdk.OpenTelemetrySdk
@@ -68,7 +69,9 @@ fun Application.configureOpenTelemetry() {
 
     install(KtorServerTelemetry) {
         setOpenTelemetry(openTelemetry)
-        capturedRequestHeaders(HttpHeaders.UserAgent)
+        // `requestHeaders` takes glob patterns (`*`, `?`); "User-Agent" has none, so it stays the one literal header
+        // (the extractor lower-cases the selector, exactly as the deprecated `capturedRequestHeaders` did).
+        requestHeaders(IncludeExclude.builder().setIncluded(HttpHeaders.UserAgent).build())
         // No spanKindExtractor: these are HTTP SERVER spans and the plugin's default says so.
         // (The Ktor scaffold's template maps POST→PRODUCER/else→CLIENT, which mislabels
         // every span for trace consumers — deliberately removed.)

@@ -31,7 +31,7 @@ internal suspend fun ByteWriteChannel.writeArchive(rows: List<AdrExportRow>, exp
     } catch (failure: Throwable) {
         cancel(failure)
         // Releases the deflater; the cancelled channel refuses the bytes `close` would write, which is the point.
-        runCatching { zip.close() }
+        val _ = runCatching { zip.close() } // best-effort: the original failure is the one that propagates
         throw failure
     }
     zip.close()

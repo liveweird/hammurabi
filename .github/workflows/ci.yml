@@ -109,7 +109,9 @@ jobs:
       # gradle/verification-metadata.xml already triggers — see .claude/docs/dependency-reproducibility.md.
       # `-Pforks=2`: two parallel test JVMs, each with its own Testcontainers Postgres (`.claude/docs/testing.md`
       # "Parallel forks"; `-Xmx512m` x 2 forks + 2 Postgres fit the 16 GB / 4 vCPU runner).
-      - run: ./gradlew --dependency-verification strict check :server:installDist --no-daemon --stacktrace -Pforks="$TEST_FORKS"
+      # `:server:koverXmlReport` writes the coverage XML for the `anubis-reports` artifact below; it reads the binary report
+      # `check` already produced, so it adds seconds, not a second test run.
+      - run: ./gradlew --dependency-verification strict check :server:installDist :server:koverXmlReport --no-daemon --stacktrace -Pforks="$TEST_FORKS"
       # Time visibility, never a gate: the slowest test classes/cases go to the job summary, and a
       # ::warning:: annotation fires when the test time exceeds the `ci.server` alarm in
       # scripts/timings/budgets.json. Uses the runner's preinstalled node (>= 20; the script needs 18+,
@@ -126,6 +128,16 @@ jobs:
           name: server-reports
           path: server/build/reports/
           retention-days: 7
+      # Half of `anubis-reports` (the job of that name merges the halves): the Kover XML and the JUnit XML, which Anubis, the
+      # family's quality assessor, reads through the GitHub API (`.claude/docs/ci.md` "Reports for Anubis").
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: anubis-reports-server
+          path: |
+            server/build/reports/kover/report.xml
+            server/build/test-results/**/*.xml
+          retention-days: 1
 
   gradle-vulnerability-scan:
     # Scan resolved project and plugin classpaths, including build and test dependencies.
@@ -231,6 +243,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "vitest shuffle seed: $seed"
           npm run test:coverage -- --sequence.shuffle --sequence.seed="$seed"
+      # The other half of `anubis-reports`: vitest's `json-summary` coverage (web/vite.config.ts).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: anubis-reports-web
+          path: web/coverage/coverage-summary.json
+          retention-days: 1
       - run: npm run build
         env:
           # The runner's checkout is a detached HEAD; stamp the build from the event instead of
@@ -378,12 +397,28 @@ jobs:
             image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
             --cache-dir /cache --no-progress hammurabi-app
 
+  # One artifact named `anubis-reports` per run, the name Anubis looks up in every sibling repo (`.claude/docs/ci.md` "Reports
+  # for Anubis"): the halves `server` and `web` uploaded, merged and then deleted. Runs whenever either half may exist; on a
+  # Markdown-only pull request `server` is skipped and the artifact holds the web half alone.
+  anubis-reports:
+    needs: [server, web]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anubis-reports
+          pattern: anubis-reports-*
+          delete-merged: true
+          retention-days: 14
+
   # Any red job on a master push opens (or comments on) the one "master CI is failing" issue (`ci-alert.yml`; closing it is
   # manual, `.claude/docs/ci.md` "Failure alerting"). It `needs` every job above, so `failure()` is true when any of them
   # failed; a skipped job does not count. Pull requests never reach it (`github.ref` is not master): their author sees the
   # red check. Keep the `needs` list complete when a job is added.
   alert:
-    needs: [changes, server, gradle-vulnerability-scan, web, e2e-static, k8s-static, images]
+    needs: [changes, server, gradle-vulnerability-scan, web, e2e-static, k8s-static, images, anubis-reports]
     if: ${{ failure() && github.ref == 'refs/heads/master' }}
     permissions:
       issues: write

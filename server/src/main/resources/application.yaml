@@ -178,9 +178,10 @@ jwt:
   realm: "$JWT_REALM:hammurabi-api"
   # Short-lived access token used as the API bearer; the SPA silently refreshes it.
   accessExpiresInSeconds: "$JWT_ACCESS_EXPIRES_IN_SECONDS:900"
-  # Longer-lived refresh token exchanged at POST /api/v1/refresh. Pure-sliding with rotation: each
+  # Longer-lived refresh token exchanged at POST /api/v1/refresh. Sliding with rotation: each
   # refresh mints a fresh pair and retires the presented refresh token (security.refresh below), so an
-  # idle session ends only after this window elapses.
+  # idle session ends only after this window elapses. The exception is a session an Okta sign-in
+  # started: no token of it outlives `sso.sessionMaxHours` after that sign-in (below).
   refreshExpiresInSeconds: "$JWT_REFRESH_EXPIRES_IN_SECONDS:3600"
 
 bootstrap:
@@ -316,6 +317,9 @@ sso:
   # per-SOURCE budget (a person's sign-in is one call) is checked first and the process-wide one only caps a distributed flood.
   tokenCallsPerSourcePerMinute: "$SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE:6"
   tokenCallsPerMinute: "$SSO_TOKEN_CALLS_PER_MINUTE:300"
+  # The ABSOLUTE lifetime (hours, 1..720, checked at every boot, SSO on or off) of a session an Okta sign-in started: refresh stops working that
+  # long after the sign-in, however active the user is, and they sign in through Okta again. Password sessions are unaffected.
+  sessionMaxHours: "$SSO_SESSION_MAX_HOURS:12"
 
 notifications:
   # How long a notice is kept (`notifications/NotificationSweep.kt`): older rows are deleted, at most once an hour, in the sweep's own scope

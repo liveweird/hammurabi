@@ -8,6 +8,7 @@ import ch.nokillswit.auth.strictLongClaim
 import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.maskedSecret
+import ch.nokillswit.infra.time.MILLIS_PER_HOUR
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.auth0.jwt.exceptions.JWTDecodeException
@@ -27,11 +28,22 @@ data class JwtConfig(
     val realm: String,
     val accessExpiresInSeconds: Long,
     val refreshExpiresInSeconds: Long,
+    /**
+     * The absolute lifetime of a session an SSO sign-in started (`sso.sessionMaxHours`), in millis: refresh refuses past it and
+     * no token of such a session is minted to outlive it (`auth/Tokens.kt`).
+     */
+    val ssoSessionMaxMillis: Long = DEFAULT_SSO_SESSION_MAX_MILLIS,
 ) {
     override fun toString(): String =
         "JwtConfig(secret=${maskedSecret(secret)}, issuer=$issuer, audience=$audience, realm=$realm, " +
-            "accessExpiresInSeconds=$accessExpiresInSeconds, refreshExpiresInSeconds=$refreshExpiresInSeconds)"
+            "accessExpiresInSeconds=$accessExpiresInSeconds, refreshExpiresInSeconds=$refreshExpiresInSeconds, " +
+            "ssoSessionMaxMillis=$ssoSessionMaxMillis)"
 }
+
+private const val DEFAULT_SSO_SESSION_MAX_MILLIS = 12 * MILLIS_PER_HOUR
+
+/** Upper bound of `sso.sessionMaxHours` (30 days). */
+private const val MAX_SSO_SESSION_HOURS = 30L * 24
 
 /**
  * Set on the call when the token-blocklist lookup inside `validate` threw: the challenge answers
@@ -85,6 +97,10 @@ fun Application.configureSecurity() {
         refreshExpiresInSeconds = requireConfigLong(
             environment.config, "jwt.refreshExpiresInSeconds", min = 1, max = MAX_TOKEN_LIFETIME_SECONDS,
         ),
+        // Boot-validated even while SSO is off (a typo must not wait for the day it is enabled); the 30-day bound keeps the
+        // millis conversion far from overflow.
+        ssoSessionMaxMillis = requireConfigLong(environment.config, "sso.sessionMaxHours", min = 1, max = MAX_SSO_SESSION_HOURS) *
+            MILLIS_PER_HOUR,
     )
     // Production uses a private 32-byte key encoded as 64 hex characters (the documented
     // `openssl rand -hex 32` format). The structural check cannot prove entropy; operators

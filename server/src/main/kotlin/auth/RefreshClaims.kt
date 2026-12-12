@@ -19,6 +19,7 @@ internal val REFRESH_REJECT_MESSAGES = mapOf(
     "malformed" to "Malformed refresh token",
     "user_gone" to "User no longer exists",
     "credential_changed" to "Refresh token predates a password change",
+    "sso_session_expired" to "Single sign-on session expired",
 )
 
 /** Numeric security claims are accepted only as integral JSON numbers. Auth0's generic claim

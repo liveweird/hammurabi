@@ -110,6 +110,7 @@ services:
       SSO_RATE_LIMIT_PER_MINUTE: "${SSO_RATE_LIMIT_PER_MINUTE:-}"
       SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE: "${SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE:-6}"
       SSO_TOKEN_CALLS_PER_MINUTE: "${SSO_TOKEN_CALLS_PER_MINUTE:-300}"
+      SSO_SESSION_MAX_HOURS: "${SSO_SESSION_MAX_HOURS:-12}"
     ports:
       - "127.0.0.1:8090:8090"
     # Mirrors the image's HEALTHCHECK (stated here so `depends_on: service_healthy` and the e2e

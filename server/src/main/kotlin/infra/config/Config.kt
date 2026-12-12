@@ -8,13 +8,14 @@ import io.ktor.server.config.ApplicationConfig
  * would leave the app with no connections. Refuses to start in EVERY mode (the
  * `security.encryption.key` malformed-key precedent in `infra/crypto/Crypto.kt` — this is not
  * gated by `developmentMode`). Both bounds are inclusive; a non-numeric override is rejected the
- * same way as an out-of-range one, with the key in the message.
+ * same way as an out-of-range one, with the key in the message and never the value (a misrouted secret would otherwise reach
+ * the crash log).
  */
 fun requireConfigInt(config: ApplicationConfig, key: String, min: Int, max: Int = Int.MAX_VALUE): Int {
     val raw = config.property(key).getString()
     val value = raw.toIntOrNull()
     if (value == null || value < min || value > max) {
-        error("Config \"$key\" must be an integer ${bounds(min.toLong(), max.toLong(), Int.MAX_VALUE.toLong())} (was \"$raw\")")
+        error("Config \"$key\" must be an integer ${bounds(min.toLong(), max.toLong(), Int.MAX_VALUE.toLong())} (the value is not echoed)")
     }
     return value
 }
@@ -24,7 +25,7 @@ fun requireConfigLong(config: ApplicationConfig, key: String, min: Long, max: Lo
     val raw = config.property(key).getString()
     val value = raw.toLongOrNull()
     if (value == null || value < min || value > max) {
-        error("Config \"$key\" must be an integer ${bounds(min, max, Long.MAX_VALUE)} (was \"$raw\")")
+        error("Config \"$key\" must be an integer ${bounds(min, max, Long.MAX_VALUE)} (the value is not echoed)")
     }
     return value
 }

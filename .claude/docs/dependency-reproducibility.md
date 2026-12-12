@@ -33,7 +33,7 @@ own, so root, `core` and `server` each activate locking explicitly for their `bu
 configurations.classpath { resolutionStrategy.activateDependencyLocking() } }` block — that is why
 there are three separate `buildscript-gradle.lockfile`s alongside the three project ones. The root
 buildscript currently carries one constraint (`org.freemarker:freemarker` above CVE-2026-84939 —
-see `.claude/docs/dependencies.md`'s "Buildscript advisory follow-up"); if another buildscript
+see `.claude/docs/dependencies.md`'s "Buildscript advisory follow-up"); the `server` buildscript carries the advisory floors for what Ktor's Shadow and Jib integrations load (Jackson, log4j, plexus-utils, Guava) plus `j2objc-annotations:3.1`, each commented in `server/build.gradle.kts`. If another buildscript
 dependency is introduced elsewhere, activate locking for its `classpath` configuration too.
 
 Gradle's settings-plugins DSL (the `foojay-resolver-convention` plugin applied in

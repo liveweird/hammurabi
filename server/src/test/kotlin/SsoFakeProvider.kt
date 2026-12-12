@@ -73,10 +73,10 @@ internal class FakeSsoProvider(
         if (grants[code]?.mode == FakeTokenMode.NOT_SENT) throw SsoHttpException("idp.test", sent = false)
         tokenRequests += FakeTokenRequest(code, basicAuth.first, basicAuth.second, fields.getValue("redirect_uri"))
         val grant = grants[code]
-        val authentic = basicAuth.first == clientId && basicAuth.second == clientSecret &&
-            fields["grant_type"] == "authorization_code" && grant != null &&
+        val authentic = grant != null && basicAuth.first == clientId && basicAuth.second == clientSecret &&
+            fields["grant_type"] == "authorization_code" &&
             pkce(fields.getValue("code_verifier")) == grant.challenge
-        if (!authentic || grant == null) return SsoHttpResponse(400, """{"error":"invalid_grant"}""")
+        if (grant == null || !authentic) return SsoHttpResponse(400, """{"error":"invalid_grant"}""")
         return when (grant.mode) {
             FakeTokenMode.TOKEN_REFUSED -> SsoHttpResponse(401, "{}")
             FakeTokenMode.ID_TOKEN_MISSING -> SsoHttpResponse(200, "{}")

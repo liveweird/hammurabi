@@ -71,6 +71,25 @@ class LogoutTest {
     }
 
     @Test
+    fun `a logout with a JSON content type and an empty body is still a 204 - there is no refresh token to revoke`() = testApplication {
+        usePostgresTestcontainer()
+        val email = uniqueEmail("logout-empty")
+        TestUsers.seed(email = email, password = "pw")
+        val client = jsonClient()
+        val session = client.login(email, "pw").body<LoginResponse>()
+
+        val logout = client.post("/api/v1/logout") {
+            header(HttpHeaders.Authorization, "Bearer ${session.token}")
+            contentType(ContentType.Application.Json)
+        }
+        assertEquals(HttpStatusCode.NoContent, logout.status)
+        val replay = client.post("/api/v1/logout") {
+            header(HttpHeaders.Authorization, "Bearer ${session.token}")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, replay.status, "the access token was revoked all the same")
+    }
+
+    @Test
     fun `a malformed logout body's parse failure never logs the raw exception or its message`() =
         testApplication {
             usePostgresTestcontainer()

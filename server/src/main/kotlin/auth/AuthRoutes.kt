@@ -28,7 +28,6 @@ import ch.nokillswit.plugins.RateLimits
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
-import io.ktor.server.request.receiveNullable
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.application
@@ -278,7 +277,7 @@ private fun Route.logout(deps: AuthDeps) {
         // and logged — a blanket catch would silently skip revocation on unrelated errors
         // and swallow coroutine cancellation.
         val body = try {
-            call.receiveNullable<LogoutRequest>()
+            call.receive<LogoutRequest?>()
         } catch (cause: BadRequestException) {
             // ContentNegotiation's malformed-JSON wrap. The cause chain can embed a body
             // excerpt (kotlinx's decode error message) — log the exception CLASS NAME

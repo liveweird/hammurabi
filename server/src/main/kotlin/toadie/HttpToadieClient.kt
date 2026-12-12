@@ -19,7 +19,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import java.io.InterruptedIOException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
@@ -220,7 +220,7 @@ class HttpToadieClient internal constructor(
             val failure = if (status == BAD_REQUEST && isRegistryFull(response)) ToadieFailure.REGISTRY_FULL else failureFor(status)
             return ToadieResult.Failed(failure, if (status == TOO_MANY_REQUESTS) retryAfter(response) else null)
         }
-        val bytes = response.bodyAsChannel().readRemaining(maxResponseBytes + 1).readByteArray()
+        val bytes = response.bodyAsChannel().readBuffer(maxResponseBytes + 1).readByteArray()
         if (bytes.size > maxResponseBytes || jsonCeilingBreach(bytes, defaultMaxResponseNodes(maxResponseBytes)) != null) {
             return ToadieResult.Failed(ToadieFailure.MALFORMED_RESPONSE)
         }
@@ -238,7 +238,7 @@ class HttpToadieClient internal constructor(
      */
     private suspend fun isRegistryFull(response: HttpResponse): Boolean = catchingFailures(
         block = {
-            val bytes = response.bodyAsChannel().readRemaining(MAX_PROBLEM_BYTES + 1).readByteArray()
+            val bytes = response.bodyAsChannel().readBuffer(MAX_PROBLEM_BYTES + 1).readByteArray()
             bytes.size <= MAX_PROBLEM_BYTES && jsonCeilingBreach(bytes, defaultMaxResponseNodes(MAX_PROBLEM_BYTES)) == null &&
                 (ToadieJson.parseToJsonElement(bytes.decodeToString()) as? JsonObject)
                     ?.get("type")?.let { it as? JsonPrimitive }?.takeIf { it.isString }?.content == REGISTRY_FULL_PROBLEM

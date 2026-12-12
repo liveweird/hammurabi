@@ -30,6 +30,7 @@ import kotlin.test.assertEquals
  */
 class CallerPrincipalTest {
     private val probeHeader = "X-Probe-Token"
+    private val lenientJson = Json { ignoreUnknownKeys = true }
 
     private fun Application.probes() {
         configureErrorHandling()
@@ -60,7 +61,7 @@ class CallerPrincipalTest {
     }
 
     private suspend fun HttpResponse.detail(): String? =
-        Json { ignoreUnknownKeys = true }.decodeFromString<ProblemDetail>(bodyAsText()).detail
+        lenientJson.decodeFromString<ProblemDetail>(bodyAsText()).detail
 
     @Test
     fun `a complete token is the caller, with no disabled features when the claim is absent`() = probe {

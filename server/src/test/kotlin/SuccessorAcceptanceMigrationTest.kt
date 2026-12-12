@@ -108,7 +108,7 @@ class SuccessorAcceptanceMigrationTest {
             refuses(database, "UPDATE adrs SET supersedes_accepted_id = ${idOf(5)} WHERE \"number\" = 5", "an acceptance with no link")
         } finally {
             // A failing drop must not mask the assertion error that is already propagating.
-            runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
+            val _ = runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
         }
     }
 }

@@ -102,7 +102,7 @@ class BackgroundScopeTest {
     fun `a beforeCancel that fails still cancels and joins the scope`() {
         lateinit var scope: CoroutineScope
         // Ktor may surface the failed handler from the stop; either way the scope must be finished.
-        runCatching {
+        val _ = runCatching {
             bootAndStop {
                 scope = backgroundScope("failing-hook") { error("close failed") }
                 scope.launch { awaitCancellation() }

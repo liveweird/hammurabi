@@ -29,6 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -245,13 +246,13 @@ class ToadieClientContractTest {
 
     @Test
     fun `every response fixture parses with the contract's types, and an unknown key is tolerated`() {
-        ToadieJson.decodeFromString(PreviewResponse.serializer(), ConformanceContract.text("preview-response.json"))
-        ToadieJson.decodeFromString(RuleResponse.serializer(), ConformanceContract.text("rule-response.json"))
+        assertNotNull(ToadieJson.decodeFromString(PreviewResponse.serializer(), ConformanceContract.text("preview-response.json")))
+        assertNotNull(ToadieJson.decodeFromString(RuleResponse.serializer(), ConformanceContract.text("rule-response.json")))
         assertEquals(
             WaiversResponse("ADR-0042", 12, applied = true),
             ToadieJson.decodeFromString(WaiversResponse.serializer(), ConformanceContract.text("waivers-response.json")),
         )
-        ToadieJson.decodeFromString(SummaryResponse.serializer(), ConformanceContract.text("summary.json"))
+        assertNotNull(ToadieJson.decodeFromString(SummaryResponse.serializer(), ConformanceContract.text("summary.json")))
         val page = ToadieJson.decodeFromString(RecordsPage.serializer(), ConformanceContract.text("records-page.json"))
         assertEquals("payments-api", page.items.single().entity.identifier)
         // T-CR-3: a MANUAL row has a due date and no freshness, and its latest result names the person and no evidence.
@@ -299,7 +300,11 @@ class ToadieClientContractTest {
         val withWaiver = ConformanceContract.text("records-page.json")
             .replace("\"waiver\": null", "\"waiver\": {\"waiverId\": 5, \"until\": \"2027-06-30\"}, \"added\": 1")
         val opaque = ToadieJson.decodeFromString(RecordsPage.serializer(), withWaiver).items.single().waiver
-        assertEquals(5, opaque?.jsonObject?.getValue("waiverId").toString()?.toInt(), "the 6.7 waiver is carried as an opaque value")
+        assertEquals(
+            5,
+            assertNotNull(opaque).jsonObject.getValue("waiverId").toString().toInt(),
+            "the 6.7 waiver is carried as an opaque value",
+        )
     }
 
     @Test

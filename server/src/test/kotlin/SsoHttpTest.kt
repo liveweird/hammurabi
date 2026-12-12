@@ -309,7 +309,8 @@ class SsoHttpTest {
         }
         stub.server.createContext("/streamed") { exchange ->
             exchange.sendResponseHeaders(200, 0)
-            runCatching { exchange.responseBody.use { it.write(oversized) } }
+            // The client abandons the stream once it is over the cap, so the write is expected to fail part-way.
+            val _ = runCatching { exchange.responseBody.use { it.write(oversized) } }
         }
         stub.server.createContext("/exact") { exchange ->
             exchange.sendResponseHeaders(200, MAX_SSO_HTTP_BODY_BYTES.toLong())

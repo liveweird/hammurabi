@@ -68,7 +68,7 @@ class ToadieOutboxMigrationTest {
             }
             assertEquals(0, outbox, "the resync, not the migration, owes the rules")
         } finally {
-            runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
+            val _ = runCatching { execute("DROP DATABASE IF EXISTS $database WITH (FORCE)") }
         }
     }
 }

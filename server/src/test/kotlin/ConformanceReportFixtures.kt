@@ -81,8 +81,8 @@ fun answering(value: ConformanceSummary?, enabled: Boolean = true) = RecordingCo
 fun failing(failure: ConformanceFailure) = RecordingConformance { ConformanceAnswer.Unavailable(failure) }
 
 /** Writes `rule_delivered_revision` straight into the table: Toadie acknowledged a push of the rule (no outbox, no Toadie). */
-suspend fun forceRuleDelivered(vararg ids: UInt, revision: Long = 1) {
-    ids.forEach { execRaw("UPDATE adrs SET rule_delivered_revision = $revision WHERE id = $it") }
+suspend fun forceRuleDelivered(id: UInt, revision: Long = 1) {
+    execRaw("UPDATE adrs SET rule_delivered_revision = $revision WHERE id = $id")
 }
 
 /**

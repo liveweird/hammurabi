@@ -15,6 +15,7 @@ const session = (userId: number, token: string): LoginSuccess => ({
   roles: [],
   disabledFeatures: [],
   language: "en",
+  sessionExpiresAt: null,
 });
 
 const deferred = <T,>() => {
@@ -37,6 +38,16 @@ describe("session query cache", () => {
   afterEach(() => {
     unbind();
     queryClient.clear();
+  });
+
+  test("a refresh that moves the session end never resets the cache", () => {
+    persistSession({ ...session(1, "token-a"), sessionExpiresAt: 1_900_000_000_000 });
+    queryClient.setQueryData(["notifications", "unread"], { total: 3 });
+    const snapshot = getSessionSnapshot();
+
+    expect(persistRefreshedSession({ ...session(1, "token-b"), sessionExpiresAt: 1_900_000_900_000 }, snapshot)).not.toBeNull();
+
+    expect(queryClient.getQueryData(["notifications", "unread"])).toEqual({ total: 3 });
   });
 
   test("a replacement login removes the previous caller's cached notifications", () => {

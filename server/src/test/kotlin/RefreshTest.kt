@@ -23,10 +23,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RefreshTest {
@@ -48,7 +50,10 @@ class RefreshTest {
         val response = client.postJson("/api/v1/refresh", RefreshRequest(session.refreshToken))
 
         assertEquals(HttpStatusCode.OK, response.status)
+        // A password session only slides: the refreshed pair carries the key too, as `null`.
+        assertEquals(JsonNull, response.rawSessionExpiresAt())
         val renewed = response.body<LoginResponse>()
+        assertNull(renewed.sessionExpiresAt)
         assertTrue(renewed.token.isNotBlank())
         assertNotEquals(session.token, renewed.token, "a fresh access token is minted")
 

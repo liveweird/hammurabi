@@ -68,8 +68,10 @@ class SecretToStringTest {
             roles = listOf(UserRole.ADMIN),
             disabledFeatures = emptyList(),
             language = "pl",
+            sessionExpiresAt = 99,
         )
         assertMasked(login.toString(), "userId=7")
+        assertMasked(login.toString(), "sessionExpiresAt=99")
         assertFalse(secret in login.toString())
         assertMasked(IssuedToken(secret, expiresAt = 9).toString(), "expiresAt=9")
     }

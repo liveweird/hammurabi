@@ -70,6 +70,8 @@ internal fun JwtConfig.authResponse(userId: UInt, user: User, ssoSignedInAt: Lon
         // Not a JWT claim: the SPA reads it from this response, and emails read it fresh
         // at send time — nothing needs it inside the token.
         language = user.language,
+        // Recomputed from the copied `ssoAt` and the limit in force, so it follows a limit the operator changed.
+        sessionExpiresAt = ssoSignedInAt?.let { it + ssoSessionMaxMillis },
     )
 }
 

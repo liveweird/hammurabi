@@ -179,7 +179,11 @@ fun Application.ssoConfig(): SsoConfig? = attributes[SsoConfigKey].config
 fun Application.configureSsoConfig() {
     val config = readSsoConfig(environment.config, developmentMode, mailAppUrl())
     attributes.put(SsoConfigKey, SsoConfigHolder(config))
-    if (config == null) return
+    if (config == null) {
+        // The turn-off leaves a line too: open Okta sessions run to their limit, and an operator reading the log sees the sign-in is off.
+        log.info("Okta sign-in is off")
+        return
+    }
     val http = GuardedSsoHttp(config)
     // ONE long-lived client, closed on stop so its dispatcher and pool threads do not leak.
     monitor.subscribe(ApplicationStopped) { http.close() }

@@ -19,6 +19,7 @@ function session(userId: number, token: string): LoginSuccess {
     roles: [],
     disabledFeatures: [],
     language: "en",
+    sessionExpiresAt: null,
   };
 }
 

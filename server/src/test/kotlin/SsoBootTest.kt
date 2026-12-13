@@ -251,11 +251,19 @@ class SsoBootTest {
     }
 
     @Test
-    fun `a default boot publishes no provider and no client`() = testApplication {
-        configureApp()
-        startApplication()
-        assertNull(application.attributes[SsoConfigKey].config)
-        assertFalse(application.attributes.contains(SsoHttpKey), "a disabled sign-in builds no client")
+    fun `a default boot publishes no provider and no client, and says once that the sign-in is off`() = testApplication {
+        val log = LogCapture(org.slf4j.Logger.ROOT_LOGGER_NAME)
+        try {
+            configureApp()
+            startApplication()
+            assertNull(application.attributes[SsoConfigKey].config)
+            assertFalse(application.attributes.contains(SsoHttpKey), "a disabled sign-in builds no client")
+            val lines = log.events.filter { "Okta sign-in" in it.formattedMessage }
+            assertEquals(listOf("Okta sign-in is off"), lines.map { it.formattedMessage })
+            assertEquals(ch.qos.logback.classic.Level.INFO, lines.single().level)
+        } finally {
+            log.detach()
+        }
     }
 
     @Test

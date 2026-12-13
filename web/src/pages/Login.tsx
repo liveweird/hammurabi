@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Anchor, Button, Center, Divider, PasswordInput, PinInput, Stack, Text, TextInput } from "@mantine/core";
 import { isEmail, isNotEmpty, useForm } from "@mantine/form";
 import { isMfaChallenge, login, ssoReturnLocation, startSsoLogin, verifyMfa, type MfaChallenge } from "../api/auth";
 import { saveErrorMessage } from "../utils/saveError";
-import { consumeSignedOut, notifyAuthChange, pendingSignedOut, signInDestination, type SignInLocationState } from "../auth";
+import {
+  consumeSignedOut,
+  notifyAuthChange,
+  pendingSignedOut,
+  signInDestination,
+  type SignedOutReason,
+  type SignInLocationState,
+} from "../auth";
 import { useLoginOptions } from "../hooks/useSsoQueries";
 import AuthCard from "../components/AuthCard";
 import { MAX_EMAIL_LENGTH } from "../utils/userForm";
@@ -14,6 +22,13 @@ import FormErrorAlert from "../components/FormErrorAlert";
 // The server's four `sso_error` constants (`/login#sso_error=...`). Any other value is ignored: nothing is shown and the raw text is never rendered.
 const SSO_ERRORS = ["cancelled", "expired", "failed", "not_allowed"] as const;
 type SsoError = (typeof SSO_ERRORS)[number];
+
+// One notice per reason, exhaustive on purpose: a new SignedOutReason fails to compile here instead of showing the wrong sentence.
+const SIGNED_OUT_NOTICE: Record<SignedOutReason, ParseKeys> = {
+  sessionEnded: "auth.signedOut",
+  sessionLimitReached: "auth.sessionLimitReached",
+  passwordChanged: "auth.passwordChangedSignIn",
+};
 
 function ssoErrorFromHash(hash: string): SsoError | null {
   const code = new URLSearchParams(hash.slice(1)).get("sso_error");
@@ -196,7 +211,7 @@ export default function Login() {
           {signedOut && !form.isDirty() && !error && (
             // No explicit color: the theme's primary palette, not Mantine's stock blue.
             <Alert variant="light">
-              {signedOut === "passwordChanged" ? t("auth.passwordChangedSignIn") : t("auth.signedOut")}
+              {t(SIGNED_OUT_NOTICE[signedOut])}
             </Alert>
           )}
           {error && (

@@ -210,7 +210,9 @@ Connect** → **Web Application**. Then:
 - Hammurabi asks for the scopes `openid email` (fixed, not configurable). **The ID token must carry `email` and `email_verified`
   (`true`)**: a sign-in is matched on the account's linked subject AND a verified email equal to the account's email. The default
   custom authorization server (`https://<org>.okta.com/oauth2/default`) does this for the `email` scope; **confirm it for your own
-  authorization server** (decode a test ID token, or use Okta's token preview) before you roll this out.
+  authorization server** (decode a test ID token, or use Okta's token preview) before you roll this out. Hammurabi also sends `max_age`
+  (the session limit in seconds) and requires the ID token to carry **`auth_time`** no older than that: **the provider must honour `max_age`
+  and put `auth_time` in the ID token** (Okta does for the authorization code flow). A provider that omits it fails every sign-in.
 
 **2. Find the issuer.** `https://<org>.okta.com/oauth2/default` for the default custom authorization server, or
 `https://<org>.okta.com` for the org authorization server (use your custom domain if you have one and Okta reports it). Tenants on `oktapreview.com` and `okta-emea.com` work the same way. Open
@@ -235,8 +237,9 @@ a private address and an internal CA are refused; see `BACKLOG.md`). Production 
 console; confirm it against a token, it is case-sensitive). There is no approve-on-first-sign-in step: an unlinked person is refused.
 
 - **Who can be linked.** Regular (`USER`) accounts without email MFA only. An **ADMIN** or an **email-MFA** account cannot be linked
-  (the assignment answers `409`) and keeps using its password; an identity stored before an account was promoted or got MFA is ignored
-  until it is eligible again.
+  (the assignment answers `409`) and keeps using its password; an identity stored before an account was promoted or got MFA is kept and shown as
+  **Inactive**, with the reason, in the *Single sign-on* panel; it works again, without a new assignment, when the account is eligible again
+  (remove it if that should not happen).
 - **What signs the person out.** Linking, unlinking, an email change, a role change and switching email MFA on for a linked account end every session the person
   has (password sessions too). A sign-in through Okta needs the account's saved email to equal Okta's verified one, so change the email
   in both places together.
@@ -245,13 +248,16 @@ console; confirm it against a token, it is case-sensitive). There is no approve-
 - **Sign-out is local only.** It ends the Hammurabi session; the person's Okta browser session stays open (provider sign-out is in
   `BACKLOG.md`).
 - **An Okta session has an absolute limit.** It ends `SSO_SESSION_MAX_HOURS` (12 by default, 1 to 720) after the person signed in, however
-  much they use Hammurabi, and they then sign in with Okta again (text typed into an open form and not saved is lost). A password session is
+  much they use Hammurabi, and they then sign in with Okta again (text typed into an open form and not saved is lost). Five minutes before the end Hammurabi shows a notice with the end time on every page (it cannot extend the session), and the sign-in page that follows says the limit was reached. A password session is
   unaffected. Removing someone in Okta therefore ends their Hammurabi session within that limit, not at once: to end it now, unlink them (or
   delete the account) in Hammurabi, which does. Removing a person in Okta does **not** remove their Hammurabi password: delete the account when
   someone leaves. Sessions that Okta started before the upgrade to 1.9.4 keep the old behaviour (they slide for as long as they are used) until they end; to end them at once, change `JWT_SECRET`
   (this signs everyone out). Switching `SSO_ENABLED` off does not end a session early. Rolling back to 1.9.3 stops enforcing the limit, and one refresh on
   1.9.3 leaves that session uncapped even after you upgrade again: change `JWT_SECRET`, or unlink and re-assign the person's identity, to cap it. The limit
-  makes the person go through Okta again; it does not force Okta to ask for a password if their Okta browser session is still live.
+  makes the person authenticate again: Hammurabi asks Okta for an authentication no older than the limit (`max_age`) and refuses an ID token whose
+  `auth_time` is older, so a live Okta browser session older than the limit asks for the credentials again (Okta's own policies still apply).
+  **After upgrading to 1.9.5, try one Okta sign-in:** if it fails and the audit log shows `login.sso_failure` with `reason=auth_time_missing`, your provider
+  does not put `auth_time` in the ID token; `auth_time_too_old` means it ignored `max_age`. Until that is fixed, people sign in with their password.
 - **Turning it off.** Set `SSO_ENABLED=false` and restart: the button and the routes go away, and a linked account keeps its password.
   An identity can still be removed while it is off. Existing sessions run to their normal expiry unless the identity is removed.
 - **Behind a reverse proxy,** the callback URL carries the provider's one-time `code` and `state` in its query string: keep them out of
@@ -350,7 +356,7 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `SSO_RATE_LIMIT_PER_MINUTE` | *(blank)* | Per-IP bucket on the sign-in routes (start, callback, exchange); blank follows the mode (120 prod / 300 dev); one browser sign-in is three requests. Validated on every boot, but no route rides it while the sign-in is off. |
 | `SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE` | `6` | Calls to Okta's token endpoint one source address may cause in a rolling minute (1..100000; a person's sign-in is one call). Checked first; over it the sign-in is refused with nothing sent. |
 | `SSO_TOKEN_CALLS_PER_MINUTE` | `300` | The process-wide budget of token-endpoint calls in a rolling minute (1..100000); it only caps a distributed flood. |
-| `SSO_SESSION_MAX_HOURS` | `12` | The absolute lifetime in hours (1..720) of a session an Okta sign-in started (1.9.4): it ends that long after the sign-in, however active the person is. Checked at every boot, enabled or not; a blank or out-of-range value refuses startup. Password sessions are unaffected. |
+| `SSO_SESSION_MAX_HOURS` | `12` | The absolute lifetime in hours (1..720) of a session an Okta sign-in started (1.9.4): it ends that long after the sign-in, however active the person is. The same number of seconds is sent to the provider as `max_age`, and the ID token's `auth_time` must be no older (1.9.5). Checked at every boot, enabled or not; a blank or out-of-range value refuses startup. Password sessions are unaffected. |
 | `POSTGRES_JDBC_URL` | `jdbc:postgresql://localhost:5440/hammurabi` | Flyway's JDBC URL. |
 | `POSTGRES_R2DBC_URL` | `r2dbc:postgresql://localhost:5440/hammurabi` | The runtime R2DBC URL. |
 | `POSTGRES_USER` | `hammurabi` | Database user. |

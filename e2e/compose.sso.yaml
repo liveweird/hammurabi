@@ -39,6 +39,9 @@ services:
       # Every browser sign-in of this file comes from one address and spends a token call, refused or not: the default budget of 6 a
       # minute per source (`sso.tokenCallsPerSourcePerMinute`) would turn back-to-back runs and CI retries into `provider_budget_source`.
       SSO_TOKEN_CALLS_PER_SOURCE_PER_MINUTE: "100"
+      # Pinned: the stale-auth journey sends an `auth_time` 50,000 s old, older than this 12-hour limit (43,200 s) plus its 60 s leeway; a
+      # changed default (or an exported variable) must not turn that refusal into a sign-in.
+      SSO_SESSION_MAX_HOURS: "12"
     ports: !override
       - "127.0.0.1:19090:8090"
       # The stub's port, published through the app (the stub joins the app's network namespace and cannot publish its own).

@@ -55,9 +55,9 @@
         "why": "measured 2026-11-21: median 5 s, max 14 s over 11 runs: one checkout + kubeconform validation, raw and rendered"
       },
       "e2e": {
-        "target": 420,
-        "alarm": 900,
-        "why": "measured 2026-11-21: the first nightly run took 5m49s (one run so far; re-baseline after a few more): images build + compose up + Playwright"
+        "target": 660,
+        "alarm": 1200,
+        "why": "measured 2026-12-13 (Hammurabi WHY 1): 7m42s-10m56s, median 8m57s over 19 of the 21 green runs 2026-12-01..12 (105-106 tests); the other two, schedule runs at 17 and 25 min lost the time in Install Playwright browser (a cache miss), not in the tests"
       }
     },
     "ci-steps": {
@@ -83,9 +83,9 @@
         "why": "measured 2026-11-21: 15 s on the first run: postgres + app (JVM boot + Flyway) healthy under `up --wait`"
       },
       "e2e/Run E2E": {
-        "target": 150,
-        "alarm": 360,
-        "why": "measured 2026-11-21: 1m45s on the first run: the Playwright specs alone against a running stack"
+        "target": 300,
+        "alarm": 600,
+        "why": "measured 2026-12-13 (Hammurabi WHY 1): 3m22s-4m40s, median 4m07s over all 21 runs; the critical path is adr-waivers.spec.ts (4 serial journeys, ~158 s) waiting on the Toadie outbox's 15 s floor"
       },
       "e2e/Start the isolated SSO stack": {
         "target": 25,

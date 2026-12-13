@@ -25,6 +25,8 @@ The `backlog` mod (`liveweird/claude-mods`) summarises the tags on the status li
 
 - [new] **Don't log a client's cancelled response as an ERROR.** When the browser goes away mid-response (a tab closed while `/logo-light.svg` streams), `ErrorHandling.respondInternalError` logs `Unhandled exception ... Response was cancelled` at ERROR with a stack trace; it is noise that hides real errors. Classify a cancelled or closed response channel as a debug line (seen at sync point S3, 2026-11-30).
 
+- [new] **Order-dependent web test: `pages/headingOutline.test.tsx`.** Under the full shuffled vitest run (`isolate: false`) "/changelog starts at h2 and never skips a level" failed once with `expected 'Hammurabi' to be 'Changelog · Hammurabi'`; it passed alone and on a re-run (seen in the foojay removal, PR #56, 2026-12-13). The test reads `document.title` once, right after the `waitFor` that only waits for headings and loaders, so the tab title can still be the previous route's reset. Reproduce with `npx vitest run --sequence.shuffle` (`testing.md`: a test that passes only in file order is the bug), then wait for the title inside the `waitFor` or find what resets it late.
+
 ## 1.0.0 checkup follow-ups
 
 Source: `.claude/docs/audit-status.md` (the findings table has the evidence and the proposed fix of every id).

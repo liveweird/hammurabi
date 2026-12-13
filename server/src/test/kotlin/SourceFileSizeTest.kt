@@ -13,6 +13,10 @@ import kotlin.test.assertTrue
  * Detekt has no file-length rule (`LargeClass` measures one class, and `TooManyFunctions` is off on purpose — see
  * `config/detekt/detekt.yml`), hence this test.
  *
+ * The web half reads files that are not inputs of the Gradle `test` task: after a web-only edit a local `./gradlew :server:test` can be
+ * UP-TO-DATE and skip this check. Deliberately not an input (it would rerun the whole suite on every web edit); `scripts/gates.sh` and CI
+ * run `cleanTest`, so nothing ships unchecked.
+ *
  * Policy: a NEW file stays at or under [MAX_LINES]. Today's oversized files are grandfathered in [OVERSIZED] with their
  * CURRENT size as the ceiling, and the ratchet is exact: a listed file that grew fails, a listed file that SHRANK fails
  * too ("lower the ceiling to N"), and one at or under [MAX_LINES] must be deleted from the list — so every ceiling always
@@ -34,7 +38,8 @@ class SourceFileSizeTest {
 
     /** The SPA's own sources, keyed `web/src/<path>` (a server key never starts with `web/`); tests, fixtures and the schema are out. */
     private fun webSizes(): Map<String, Int> {
-        val root = locate("../web/src", "web/src")
+        val root = File(System.getProperty("repo.root") ?: "..", "web/src")
+        assertTrue(root.isDirectory, "${root.absolutePath} not found")
         return root.walkTopDown().filter { file ->
             val path = file.relativeTo(root).invariantSeparatorsPath
             file.isFile && file.extension in setOf("ts", "tsx") && ".test." !in file.name &&

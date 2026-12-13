@@ -72,7 +72,7 @@ class AdrExpirySweep(
 
     /** One ADR in its own transaction: true when it moved, false when it did not (or failed: logged, never fatal to the pass). */
     private suspend fun expireQuietly(id: UInt, today: String): Boolean = catchingFailures({ expire(id, today) }) { failure ->
-        // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+        // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
         log.warn("Could not expire ADR {}: {}", id, failure.scrubbedSummary())
         false
     }

@@ -245,7 +245,7 @@ internal class ConformanceReports(
 
     /** One ADR's failure is logged and does not stop the rest (its marker is unchanged, so the next tick tries it again). */
     private suspend fun <T> quietly(due: Due, block: suspend () -> T): T? = catchingFailures<T?>({ block() }) { failure ->
-        // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+        // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
         log.warn("Could not report the conformance of ADR {}: {}", due.id, failure.scrubbedSummary())
         null
     }

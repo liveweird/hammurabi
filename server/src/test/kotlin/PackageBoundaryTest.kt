@@ -138,9 +138,10 @@ class PackageBoundaryTest {
     }
 
     /**
-     * The feature-to-feature edges that exist (C-GATE-6), by importing feature. A NEW edge fails the test below: it is a design decision
-     * (does the dependency belong in `infra/`, behind an interface the importing side owns, as `ConformanceGateway` is?), so adding one
-     * is a reviewed change to this list, with its reason in the commit. An edge that no longer exists must be dropped.
+     * The feature-to-feature edges that exist (C-GATE-6), by importing feature. A NEW edge among the [domainFeatures] fails the test
+     * below (a new feature package must be added to [domainFeatures] to be covered): it is a design decision (does the dependency belong
+     * in `infra/`, behind an interface the importing side owns, as `ConformanceGateway` is?), so adding one is a reviewed change to this
+     * list, with its reason in the commit. An edge that no longer exists must be dropped.
      */
     private val allowedDomainEdges: Map<String, Set<String>> = mapOf(
         "adrs" to setOf("users", "tags"),

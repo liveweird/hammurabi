@@ -86,7 +86,7 @@ class AdrWaiverExpiry(
                 if (expired.count < EXPIRY_BATCH) break
             }
         }) { failure ->
-            // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+            // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
             log.warn("Could not expire the waivers of ADR {}: {}", adrId, failure.scrubbedSummary())
         }
         return total

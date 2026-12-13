@@ -64,7 +64,7 @@ opposite: it is set only while the ADR is pre-active (a link on an `ACTIVE` ADR 
 - accept successor (1.0.0, `POST /adrs/{id}/successor/accept` `{successorId}`, no header): judged on the PREDECESSOR - the standing (404), the coarse role (403: Approver, ADMIN), the body (400), then under the locks a terminal predecessor (409 `adr-frozen`), a predecessor not `ACTIVE` yet (409), a pending successor other than `successorId` (404), already accepted (204, nothing written);
 - the activation also needs the ADR it replaces to be `ACTIVE` (below), judged with the other requirements (400), and - over an `ACTIVE` one - its Approver's acceptance: **409 `successor-not-accepted`, after the stale revision and before the reason and the requirements**, ADMIN included.
 
-The document, participants, tags and supersedes PUTs share the order of their first four checks in one place, `AdrService.guardedWrite` (the row lock and standing 404, the write's role guard 403, a terminal ADR 409, the stale revision 409); every revision bump is `bumpRevision` (`AdrRevision.kt`).
+The document, participants, tags and supersedes PUTs share the order of their first four checks in one place, `AdrService.guardedWrite` (the row lock and standing 404, the write's role guard 403, a terminal ADR 409, the stale revision 409); every bump of the ADR row's own `revision` is `bumpRevision` (`AdrRevision.kt`; not the waiver set's `waiver_revision`, nor a discussion entry's revision).
 
 A save that changes nothing is `204`, bumps nothing and records nothing.
 

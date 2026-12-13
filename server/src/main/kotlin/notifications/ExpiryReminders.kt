@@ -102,7 +102,7 @@ internal class ExpiryReminders(
 
     private suspend fun remindQuietly(id: UInt, first: String, last: String): Boolean =
         catchingFailures({ remind(id, first, last) }) { failure ->
-            // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+            // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
             log.warn("Could not remind about the expiry of ADR {}: {}", id, failure.scrubbedSummary())
             false
         }

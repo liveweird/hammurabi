@@ -26,8 +26,8 @@ when Hammurabi needs a capability a sibling already has, port its implementation
 
 ## Commands
 
-Gradle wrapper: `./gradlew` (`gradlew.bat` on Windows). JDK 21 toolchain required
-(auto-provisioned via foojay-resolver; the dev JDK is pinned in `mise.toml` —
+Gradle wrapper: `./gradlew` (`gradlew.bat` on Windows). Gradle must run on JDK 21
+(no toolchain auto-provisioning; the dev JDK is pinned in `mise.toml` —
 `temurin-21.0.13.1+2.0.LTS`, Node 24.24.0). Run `mise install`, then `mise exec -- <command>`
 or activate mise. If `./gradlew` resolves the wrong JDK, point it explicitly: `JAVA_HOME=$(mise where java) ./gradlew build`.
 

@@ -1,12 +1,9 @@
 rootProject.name = "hammurabi"
 
 pluginManagement {
-    val foojayResolverVersion = providers.gradleProperty("foojayResolverVersion").get()
-    plugins {
-        id("org.gradle.toolchains.foojay-resolver-convention") version foojayResolverVersion
-    }
     repositories {
         mavenCentral()
+        // Ktor's Gradle plugin (group `io.ktor.plugin`, marker and implementation) is not on Maven Central; the other plugins are.
         gradlePluginPortal()
     }
 }
@@ -14,21 +11,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
-        maven {
-            url = uri("https://plugins.gradle.org/m2")
-            content {
-                includeGroup("org.gradle.toolchains.foojay-resolver-convention")
-                includeGroup("org.gradle.toolchains")
-            }
-        }
     }
     versionCatalogs {
         create("ktorLibs").from("io.ktor:ktor-version-catalog:3.6.2")
     }
 }
 
-plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention")
-}
 include(":core")
 include(":server")

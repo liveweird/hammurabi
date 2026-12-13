@@ -179,7 +179,7 @@ docker compose up postgres mailpit   # database on :5440 and local mail on :8031
 
 The local JDK and Node runtime are pinned in `mise.toml` (Temurin 21 and Node 24 LTS). Run
 `mise install` and use `mise exec -- <command>` or activate mise in your shell. If `./gradlew`
-resolves the wrong JDK (a system JRE ahead of the mise shim on `PATH`), point it explicitly:
+resolves the wrong JDK (a system JRE ahead of the mise shim on `PATH`; Gradle does not download a JDK 21, so `Cannot find a Java installation ... languageVersion=21` means this), point it explicitly:
 `JAVA_HOME=$(mise where java) ./gradlew build`. If server tests need a Docker daemon and you use
 OrbStack without `/var/run/docker.sock`, export `DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock`
 first. See [dependency maintenance](.claude/docs/dependencies.md) for compatibility pins,

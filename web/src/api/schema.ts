@@ -505,7 +505,10 @@ export interface paths {
         /**
          * Read a user's assigned Okta identity (ADMIN only)
          * @description ADMIN only, the guard before the id is read (a non-admin gets a uniform `403` whether or not the user exists). `identity` is
-         *     the assigned `{issuer, subject}` or `null` when the account has none; an unknown or deleted user is `404`.
+         *     the assigned `{issuer, subject, inactiveReasons}` or `null` when the account has none; an unknown or deleted user is `404`.
+         *     `inactiveReasons` says why the stored identity cannot sign in right now: the deployment's reason first (`SSO_DISABLED`, or
+         *     `ISSUER_MISMATCH` when the identity was stored under another issuer than the configured one), then the account's (`ADMIN`,
+         *     `EMAIL_MFA`); empty = it can. An inactive identity is kept and works again as soon as the reasons clear. The read is not audited.
          */
         get: operations["getUserSsoIdentity"];
         /**
@@ -1908,8 +1911,15 @@ export interface components {
             identity: {
                 issuer: string;
                 subject: string;
+                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). Clients tolerate values they do not know. */
+                inactiveReasons: components["schemas"]["UserSsoInactiveReason"][];
             } | null;
         };
+        /**
+         * @description `SSO_DISABLED`: the sign-in is off on this server. `ISSUER_MISMATCH`: the identity was stored for another issuer than the configured one. `ADMIN`: the account is an administrator. `EMAIL_MFA`: email MFA is on for the account.
+         * @enum {string}
+         */
+        UserSsoInactiveReason: "SSO_DISABLED" | "ISSUER_MISMATCH" | "ADMIN" | "EMAIL_MFA";
         LoginResponse: {
             /** @description Short-lived access token; send as the `Authorization: Bearer` value. */
             token: string;

@@ -54,6 +54,16 @@
    - *Expected*: the session is over: the login page is shown. The user signs in again with their password and is let in (the password
      was never touched).
 
+## Scenario: an identity on an account that became an administrator is shown as inactive, refused at sign-in, and works again after demotion
+
+1. A linked user is promoted to administrator through the API, and the seed administrator opens that user's edit page.
+   - *Expected*: the Single sign-on panel still shows the stored subject, marked **Inactive**, with the sentence that the account is an
+     administrator and the note that the identity is kept; **Remove identity** is available.
+2. The user (now an administrator) presses **Sign in with Okta** and enters their own email and the stored subject at the stub.
+   - *Expected*: the not-allowed message on the clean `/login` URL; nobody is signed in.
+3. The user is demoted through the API and the edit page is opened again.
+   - *Expected*: the same identity is marked **Active** (no new assignment) and the provider sign-in now lands on My work.
+
 ## Scenario: password sign-in still works while the provider button is offered
 
 1. The login page of the SSO stack offers **Sign in with Okta** next to the password form; a linked user signs in with their password.

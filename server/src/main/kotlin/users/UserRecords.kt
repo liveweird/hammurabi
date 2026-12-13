@@ -80,12 +80,13 @@ internal class UserRecords(private val database: R2dbcDatabase) {
     }
 
     suspend fun ssoIdentity(id: UInt): SsoIdentityStanding? = suspendTransaction(database) {
-        UserService.Users.select(UserService.Users.ssoIssuer, UserService.Users.ssoSubject)
+        UserService.Users.selectAll()
             .where { (UserService.Users.id eq id) and UserService.Users.active() }
             .toList().singleOrNull()?.let { row ->
                 val issuer = row[UserService.Users.ssoIssuer]
                 val subject = row[UserService.Users.ssoSubject]
-                SsoIdentityStanding(if (issuer == null || subject == null) null else SsoIdentity(issuer, subject))
+                val identity = if (issuer == null || subject == null) null else SsoIdentity(issuer, subject)
+                SsoIdentityStanding(identity, materialize(row).ssoIneligibility)
             }
     }
 
@@ -145,7 +146,16 @@ internal class UserRecords(private val database: R2dbcDatabase) {
         .map { Feature.valueOf(it[UserService.UserDisabledFeatures.feature]) }
         .toList().toSet()
 
-    /** Only a regular account with email MFA off (`Feature.MFA` disabled) may use SSO; the password is the break-glass of the rest. */
+    /**
+     * The ONE eligibility rule: only a regular account with email MFA off (`Feature.MFA` disabled) may use SSO; the password is the
+     * break-glass of the rest. Sign-in matching, assignment and the panel's reasons all read it, so they cannot drift.
+     */
+    private val User.ssoIneligibility: Set<SsoInactiveReason>
+        get() = buildSet {
+            if (role != UserRole.USER) add(SsoInactiveReason.ADMIN)
+            if (Feature.MFA !in disabledFeatures) add(SsoInactiveReason.EMAIL_MFA)
+        }
+
     private val User.ssoEligible: Boolean
-        get() = role == UserRole.USER && Feature.MFA in disabledFeatures
+        get() = ssoIneligibility.isEmpty()
 }

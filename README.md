@@ -235,8 +235,9 @@ a private address and an internal CA are refused; see `BACKLOG.md`). Production 
 console; confirm it against a token, it is case-sensitive). There is no approve-on-first-sign-in step: an unlinked person is refused.
 
 - **Who can be linked.** Regular (`USER`) accounts without email MFA only. An **ADMIN** or an **email-MFA** account cannot be linked
-  (the assignment answers `409`) and keeps using its password; an identity stored before an account was promoted or got MFA is ignored
-  until it is eligible again.
+  (the assignment answers `409`) and keeps using its password; an identity stored before an account was promoted or got MFA is kept and shown as
+  **Inactive**, with the reason, in the *Single sign-on* panel; it works again, without a new assignment, when the account is eligible again
+  (remove it if that should not happen).
 - **What signs the person out.** Linking, unlinking, an email change, a role change and switching email MFA on for a linked account end every session the person
   has (password sessions too). A sign-in through Okta needs the account's saved email to equal Okta's verified one, so change the email
   in both places together.

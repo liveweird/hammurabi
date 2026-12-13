@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Divider, Group, Stack, Text, TextInput } from "@mantine/core";
+import { Badge, Button, Divider, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { deleteUserSsoIdentity, setUserSsoIdentity, type UserSsoIdentityResponse } from "../api/users";
 import { useLoginOptions, useUserSsoIdentity } from "../hooks/useSsoQueries";
@@ -17,10 +17,26 @@ const SUBJECT_PATTERN = /^[!-~]{1,255}$/;
 const MAX_TYPED_LENGTH = 1024;
 type Identity = NonNullable<UserSsoIdentityResponse["identity"]>;
 
-function AssignedIdentity({ identity, note, onRemove }: { identity: Identity; note: string | null; onRemove: () => void }) {
+/**
+ * The stored identity and the SERVER's verdict on it: `inactiveReasons` is the only input, eligibility is never re-derived here
+ * (the server's rule is the one sign-in itself applies). Remove is available in every state.
+ */
+function AssignedIdentity({ identity, onRemove }: { identity: Identity; onRemove: () => void }) {
   const { t } = useTranslation();
+  const reasonSentences = new Map<string, string>([
+    ["SSO_DISABLED", t("users.ssoInactive.SSO_DISABLED")],
+    ["ISSUER_MISMATCH", t("users.ssoInactive.ISSUER_MISMATCH")],
+    ["ADMIN", t("users.ssoInactive.ADMIN")],
+    ["EMAIL_MFA", t("users.ssoInactive.EMAIL_MFA")],
+  ]);
+  const inactive = identity.inactiveReasons.length > 0;
   return (
     <Stack gap="sm">
+      <Group gap="xs">
+        <Badge color={inactive ? "gray" : "teal"} variant="light">
+          {inactive ? t("users.ssoStateInactive") : t("users.ssoStateActive")}
+        </Badge>
+      </Group>
       <div>
         <Text size="xs" c="dimmed">{t("users.ssoIssuer")}</Text>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>{identity.issuer}</Text>
@@ -29,7 +45,14 @@ function AssignedIdentity({ identity, note, onRemove }: { identity: Identity; no
         <Text size="xs" c="dimmed">{t("users.ssoSubject")}</Text>
         <Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{identity.subject}</Text>
       </div>
-      {note && <Text size="sm" c="dimmed">{note}</Text>}
+      {inactive && (
+        <Stack gap={4}>
+          {identity.inactiveReasons.map((reason) => (
+            <Text key={reason} size="sm">{reasonSentences.get(reason) ?? t("users.ssoInactive.other")}</Text>
+          ))}
+          <Text size="sm" c="dimmed">{t("users.ssoInactiveKept")}</Text>
+        </Stack>
+      )}
       <Group justify="flex-start">
         <Button type="button" color="red" variant="light" onClick={onRemove}>
           {t("users.ssoRemove")}
@@ -97,7 +120,7 @@ function AssignForm({ userId, providerLabel, blocked }: { userId: number; provid
  * The ADMIN's Okta identity panel on the user edit page (1.9.0, `users/SsoIdentity.kt`). Shown only while the deployment has the
  * sign-in on (`GET /login/options`, the login page's own query), or while the account still holds an identity so it can be removed
  * (the DELETE stays open with the sign-in off). An ADMIN or email-MFA account is never linked, so it gets the reason instead of a
- * form. Assigning and removing both sign the user out everywhere, and the copy says so.
+ * form; a stored identity shows the server's `inactiveReasons`. Assigning and removing both sign the user out everywhere, and the copy says so.
  */
 export default function UserSsoIdentityPanel({
   userId,
@@ -135,15 +158,11 @@ export default function UserSsoIdentityPanel({
   if (identityQuery.isSuccess && options.isSuccess && !identity && !providerLabel) return null;
 
   const ineligibleReason = administrator ? t("users.ssoIneligibleAdmin") : emailMfaEnabled ? t("users.ssoIneligibleMfa") : null;
-  let assignedNote: string | null = null;
-  if (ineligibleReason) assignedNote = t("users.ssoAssignedIneligible", { reason: ineligibleReason });
-  else if (options.isError) assignedNote = t("users.ssoOptionsUnavailable");
-  else if (options.isSuccess && !providerLabel) assignedNote = t("users.ssoDisabledAssigned");
 
   let body;
   if (identityQuery.isLoading) body = <LoadingBlock mih={72} />;
   else if (identityQuery.isError) body = <FormErrorAlert>{t("users.ssoLoadFailed")}</FormErrorAlert>;
-  else if (identity) body = <AssignedIdentity identity={identity} note={assignedNote} onRemove={() => setConfirmingRemoval(true)} />;
+  else if (identity) body = <AssignedIdentity identity={identity} onRemove={() => setConfirmingRemoval(true)} />;
   else if (providerLabel && ineligibleReason) body = <Text size="sm" c="dimmed">{ineligibleReason}</Text>;
   else if (providerLabel) body = <AssignForm userId={userId} providerLabel={providerLabel} blocked={unsavedChanges} />;
   else if (options.isLoading) body = <LoadingBlock mih={48} />;

@@ -222,6 +222,50 @@ test("unlinking the identity signs the user out of the session it started", asyn
   }
 });
 
+test("an identity on an account that became an administrator is shown as inactive, refused at sign-in, and works again after demotion", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    const setRoles = async (roles: string[]) => {
+      const updated = await api.put(`/api/v1/users/${user.id}`, { data: { name: user.name, email: user.email, roles } });
+      expect(updated.status(), await updated.text()).toBe(204);
+    };
+    const panel = (text: RegExp | string) => page.getByText(text, { exact: typeof text === "string" });
+
+    await setRoles(["ADMIN"]);
+    await login(page);
+    await page.goto(`/users/${user.id}/edit`);
+    // The identity is kept and shown, as Inactive with its reason; Remove stays available.
+    await expect(page.getByText(user.subject, { exact: true })).toBeVisible();
+    await expect(panel("Inactive")).toBeVisible();
+    await expect(panel(/This account is an administrator\. Administrators sign in with their password\./)).toBeVisible();
+    await expect(panel(/The identity is kept: it works again/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove identity" })).toBeVisible();
+    await signOut(page);
+
+    // The provider sign-in of an administrator is refused with the not-allowed message.
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(loginAlert(page, /not linked to your Okta identity/)).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(accountMenu(page)).toBeHidden();
+
+    // Demotion: the same identity is Active again, with no new assignment, and signs in.
+    await setRoles([]);
+    await login(page);
+    await page.goto(`/users/${user.id}/edit`);
+    await expect(panel("Active")).toBeVisible();
+    await expect(panel("Inactive")).toBeHidden();
+    await signOut(page);
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(page).toHaveURL(/\/my-work$/);
+    await expect(accountMenu(page)).toBeVisible();
+  } finally {
+    await api.dispose();
+  }
+});
+
 test("password sign-in still works while the provider button is offered", async ({ page }) => {
   const { api } = await apiAsAdmin();
   try {

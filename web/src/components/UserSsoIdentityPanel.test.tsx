@@ -6,7 +6,8 @@ import { act, fireEvent, renderWithProviders, screen, waitFor, within } from "..
 import { jsonResponse } from "../test/http";
 import UserSsoIdentityPanel from "./UserSsoIdentityPanel";
 
-const IDENTITY = { issuer: "https://example.okta.com", subject: "00u-abc" };
+const IDENTITY = { issuer: "https://example.okta.com", subject: "00u-abc", inactiveReasons: [] as string[] };
+const inactive = (...inactiveReasons: string[]) => ({ ...IDENTITY, inactiveReasons });
 
 type Server = { sso: { label: string } | null; identity: typeof IDENTITY | null; put?: () => Response | Error; del?: () => Response };
 
@@ -19,7 +20,7 @@ function stubServer(server: Server) {
     if (url === "/api/v1/users/7/sso" && method === "PUT") {
       const answer = server.put?.() ?? new Response(null, { status: 204 });
       if (answer instanceof Error) return Promise.reject(answer);
-      if (answer.ok) server.identity = { issuer: IDENTITY.issuer, subject: (JSON.parse(String(init?.body)) as { subject: string }).subject };
+      if (answer.ok) server.identity = { ...IDENTITY, subject: (JSON.parse(String(init?.body)) as { subject: string }).subject };
       return Promise.resolve(answer);
     }
     if (url === "/api/v1/users/7/sso" && method === "DELETE") {
@@ -76,13 +77,71 @@ describe("UserSsoIdentityPanel", () => {
     expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
   });
 
-  test("with single sign-on off, a saved identity stays visible and removable", async () => {
-    stubServer({ sso: null, identity: IDENTITY });
+  test("an identity with no reasons is Active and says nothing more", async () => {
+    stubServer({ sso: { label: "Okta" }, identity: IDENTITY });
     renderPanel();
     expect(await screen.findByText("00u-abc")).toBeInTheDocument();
-    expect(screen.getByText(/switched off on this deployment/)).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).not.toBeInTheDocument();
+    expect(screen.queryByText(/The identity is kept/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
+  });
+
+  test.each([
+    ["SSO_DISABLED", /Single sign-on is switched off on this server\./],
+    ["ISSUER_MISMATCH", /saved for a different provider address/],
+    ["ADMIN", /This account is an administrator\. Administrators sign in with their password\./],
+    ["EMAIL_MFA", /Email MFA is on for this account\. Such accounts sign in with their password\./],
+  ])("the reason %s is Inactive with its sentence, the kept note and a Remove button", async (reason, sentence) => {
+    stubServer({ sso: { label: "Okta" }, identity: inactive(reason) });
+    renderPanel();
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
+    expect(screen.getByText(/The identity is kept: it works again, without a new assignment/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
     expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
+  });
+
+  test("two reasons show two sentences, in the server's order", async () => {
+    stubServer({ sso: { label: "Okta" }, identity: inactive("ADMIN", "EMAIL_MFA") });
+    renderPanel();
+    const admin = await screen.findByText(/This account is an administrator/);
+    const mfa = screen.getByText(/Email MFA is on for this account/);
+    expect(admin.compareDocumentPosition(mfa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText("Inactive")).toHaveLength(1);
+  });
+
+  test("a reason this client does not know gets the generic sentence", async () => {
+    stubServer({ sso: { label: "Okta" }, identity: inactive("SOMETHING_NEW") });
+    renderPanel();
+    expect(await screen.findByText("This identity cannot be used to sign in right now.")).toBeInTheDocument();
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
+  });
+
+  test("the panel believes the server: an administrator prop with no reasons still shows Active", async () => {
+    stubServer({ sso: { label: "Okta" }, identity: IDENTITY });
+    renderPanel({ administrator: true, emailMfaEnabled: true });
+    expect(await screen.findByText("Active")).toBeInTheDocument();
+  });
+
+  test("with single sign-on off, a saved identity is Inactive, visible and removable", async () => {
+    stubServer({ sso: null, identity: inactive("SSO_DISABLED") });
+    renderPanel();
+    expect(await screen.findByText("00u-abc")).toBeInTheDocument();
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
+    expect(screen.getByText(/switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
+  });
+
+  test("with the provider list failing, the identity still shows the server's verdict", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) =>
+      Promise.resolve(url === "/api/v1/login/options" ? jsonResponse(503, { title: "x", status: 503 }) : jsonResponse(200, { identity: inactive("SSO_DISABLED") }))));
+    renderPanel();
+    expect(await screen.findByText("Inactive")).toBeInTheDocument();
+    expect(screen.getByText(/switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
   });
 
   test("offers the form with the configured label and says assigning signs the user out everywhere", async () => {
@@ -103,13 +162,6 @@ describe("UserSsoIdentityPanel", () => {
     expect(await screen.findByText(reason)).toBeInTheDocument();
     expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Assign identity" })).not.toBeInTheDocument();
-  });
-
-  test("a saved identity on an ineligible account is marked inactive and removable", async () => {
-    stubServer({ sso: { label: "Okta" }, identity: IDENTITY });
-    renderPanel({ administrator: true });
-    expect(await screen.findByText(/This saved identity is inactive\. Administrator accounts cannot/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
   });
 
   test("trims the subject, sends only {subject} and shows the saved identity", async () => {
@@ -271,6 +323,20 @@ describe("UserSsoIdentityPanel", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(writes(mock, "DELETE")).toHaveLength(0);
     expect(screen.getByText("00u-abc")).toBeInTheDocument();
+  });
+
+  test.each([
+    ["Active", []],
+    ["Inactive (administrator)", ["ADMIN"]],
+    ["Inactive (sign-in off)", ["SSO_DISABLED"]],
+  ])("removal is confirmed and sent from the %s state", async (_name, reasons) => {
+    const mock = stubServer({ sso: { label: "Okta" }, identity: inactive(...reasons) });
+    renderPanel();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove identity" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove identity" }));
+    await waitFor(() => expect(writes(mock, "DELETE")).toHaveLength(1));
   });
 
   test("confirming the removal sends one DELETE and returns to the form", async () => {

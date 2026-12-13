@@ -126,7 +126,8 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
     wholesale PUTs). Tests: `FeatureFlagsTest` + the GuardsTest/AuditTest cases.
   - `GET`/`PUT`/`DELETE /api/v1/users/{id}/sso` (1.9.0, `users/SsoIdentity.kt`; mounted by `auth/sso/SsoRoutes.kt` in both modes) → **ADMIN only**,
     `requireAdmin` the FIRST statement, **guard-before-read** and before the body (a non-admin gets a uniform `403` whether or not the id
-    exists and whatever the body, `authz.denied`; no token is the uniform `401`). `GET` reads `{identity}` (`404` for an unknown or deleted
+    exists and whatever the body, `authz.denied`; no token is the uniform `401`). `GET` reads `{identity: {issuer, subject, inactiveReasons} | null}` (`inactiveReasons`: why the stored identity cannot sign in now, the
+    deployment's `SSO_DISABLED`/`ISSUER_MISMATCH` first, then the account's `ADMIN`/`EMAIL_MFA`, from the one rule sign-in uses; `404` for an unknown or deleted
     user); `PUT {subject}` assigns (the issuer is the deployment's; the same identity again is `204` and nothing else): body `400` -> `409`
     `sso-disabled` -> `404` -> `409` `sso-ineligible` (an ADMIN or an email-MFA account) -> `409` `sso-identity-conflict` (another ACTIVE
     holder); `DELETE` answers `404` when nothing is assigned and works while the sign-in is off. A change bumps the target's

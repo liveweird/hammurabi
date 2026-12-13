@@ -5,10 +5,12 @@ import ch.nokillswit.users.Feature
 import ch.nokillswit.users.MAX_SSO_ISSUER_LENGTH
 import ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH
 import ch.nokillswit.users.SsoAssignment
+import ch.nokillswit.users.SsoInactiveReason
 import ch.nokillswit.users.SsoIdentityResponse
 import ch.nokillswit.users.SsoIdentityUpdateRequest
 import ch.nokillswit.users.UserRole
 import ch.nokillswit.users.UserService.GuardedMutation
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -203,35 +205,75 @@ class SsoIdentityTest {
             assertEquals(0, TestUsers.service.setDisabledFeatures(Int.MAX_VALUE.toUInt(), emptySet()))
         }
 
+    /** The ADMIN GET's verdict on the stored identity: why it cannot sign in now (empty = it can). */
+    private suspend fun HttpClient.inactiveReasons(id: UInt): List<SsoInactiveReason> =
+        assertNotNull(get("/api/v1/users/$id/sso").body<SsoIdentityResponse>().identity).inactiveReasons
+
+    /**
+     * The product decision (user, 2026-12-13): an identity on an account that became an admin or got email MFA is KEPT and shown as
+     * INACTIVE with its reason; it works again, without a new assignment, once the account is eligible again. The GET's reasons and the
+     * sign-in come from ONE rule (`UserRecords.ssoIneligibility`), so each stage asserts both.
+     */
     @Test
-    fun `a dormant identity is suspended while the account is an admin or has MFA on and resumes when that ends`() = testApplication {
-        usePostgresTestcontainer()
-        val (id, email) = regularUser("sso-dormant")
-        val sub = subject("dormant")
-        try {
-            assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(id, issuer, sub))
-            suspend fun signsIn(): Boolean {
-                val revision = assertNotNull(TestUsers.service.read(id)).credentialRevision
-                val resolves = TestUsers.service.findSsoUser(issuer, sub, email)?.first == id
-                // The hand-off read agrees with the callback's match.
-                assertEquals(resolves, TestUsers.service.readSsoUser(id, revision) != null)
-                return resolves
+    fun `a dormant identity is inactive with its reasons while the account is an admin or has MFA on and resumes when that ends`() =
+        testApplication {
+            configureApp(*enabled())
+            startApplication()
+            val reader = seededClient("sso-dormant-admin", role = UserRole.ADMIN)
+            val (id, email) = regularUser("sso-dormant")
+            val sub = subject("dormant")
+            try {
+                assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(id, issuer, sub))
+                suspend fun signsIn(): Boolean {
+                    val revision = assertNotNull(TestUsers.service.read(id)).credentialRevision
+                    val resolves = TestUsers.service.findSsoUser(issuer, sub, email)?.first == id
+                    // The hand-off read agrees with the callback's match.
+                    assertEquals(resolves, TestUsers.service.readSsoUser(id, revision) != null)
+                    return resolves
+                }
+                assertTrue(signsIn(), "a regular account without MFA signs in")
+                assertEquals(emptyList(), reader.inactiveReasons(id))
+
+                // Promotion: refused. The identity stays stored (a suspension, not an erasure), and demotion makes it live again.
+                assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.ADMIN))
+                assertFalse(signsIn(), "an admin never signs in with SSO")
+                assertEquals(listOf(SsoInactiveReason.ADMIN), reader.inactiveReasons(id))
+                assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept for an admin account")
+
+                // Email MFA on top of the role: both reasons, in the wire order (ADMIN before EMAIL_MFA).
+                assertEquals(1, TestUsers.service.setDisabledFeatures(id, emptySet()))
+                assertFalse(signsIn())
+                assertEquals(listOf(SsoInactiveReason.ADMIN, SsoInactiveReason.EMAIL_MFA), reader.inactiveReasons(id))
+
+                assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.USER))
+                assertFalse(signsIn(), "demoted but MFA is still on")
+                assertEquals(listOf(SsoInactiveReason.EMAIL_MFA), reader.inactiveReasons(id))
+                assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept while MFA is on")
+
+                assertEquals(1, TestUsers.service.setDisabledFeatures(id, setOf(Feature.MFA)))
+                assertTrue(signsIn(), "switching MFA off resumes the old identity, with no new assignment")
+                assertEquals(emptyList(), reader.inactiveReasons(id))
+            } finally {
+                TestUsers.softDelete(id)
             }
-            assertTrue(signsIn(), "a regular account without MFA signs in")
+        }
 
-            // Promotion: refused. The identity stays stored (a suspension, not an erasure), and demotion makes it live again.
-            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.ADMIN))
-            assertFalse(signsIn(), "an admin never signs in with SSO")
-            assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept while the account is an admin")
-            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Dormant", email, UserRole.USER))
-            assertTrue(signsIn(), "demotion resumes the old identity (an open product call, BACKLOG.md)")
-
-            // Email MFA: the same, in the other direction.
-            assertEquals(1, TestUsers.service.setDisabledFeatures(id, emptySet()))
-            assertFalse(signsIn(), "an MFA account never signs in with SSO")
-            assertEquals(sub, TestUsers.service.ssoIdentity(id)?.identity?.subject, "the identity is kept while MFA is on")
-            assertEquals(1, TestUsers.service.setDisabledFeatures(id, setOf(Feature.MFA)))
-            assertTrue(signsIn(), "switching MFA off resumes the old identity")
+    @Test
+    fun `an identity stored under another issuer is inactive for the mismatch and does not sign in`() = testApplication {
+        configureApp(*enabled())
+        startApplication()
+        val reader = seededClient("sso-mismatch-admin", role = UserRole.ADMIN)
+        val (id, email) = regularUser("sso-mismatch")
+        val sub = subject("mismatch")
+        try {
+            assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(id, "$issuer/other", sub))
+            val shown = assertNotNull(reader.get("/api/v1/users/$id/sso").body<SsoIdentityResponse>().identity)
+            assertEquals("$issuer/other", shown.issuer)
+            assertEquals(listOf(SsoInactiveReason.ISSUER_MISMATCH), shown.inactiveReasons)
+            assertNull(TestUsers.service.findSsoUser(issuer, sub, email), "the callback matches on the configured issuer")
+            // The deployment's reason comes first, then the account's.
+            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Mismatch", email, UserRole.ADMIN))
+            assertEquals(listOf(SsoInactiveReason.ISSUER_MISMATCH, SsoInactiveReason.ADMIN), reader.inactiveReasons(id))
         } finally {
             TestUsers.softDelete(id)
         }
@@ -345,6 +387,7 @@ class SsoIdentityTest {
                 val identity = assertNotNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity)
                 assertEquals(issuer, identity.issuer)
                 assertEquals(sub, identity.subject)
+                assertEquals(emptyList(), identity.inactiveReasons, "an eligible account under the configured issuer is active")
                 assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
                 assertNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity)
                 assertEquals(HttpStatusCode.NotFound, admin.delete("/api/v1/users/$userId/sso").status, "nothing left to remove")
@@ -373,7 +416,7 @@ class SsoIdentityTest {
         val disabled = admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest("replacement"))
         assertEquals(HttpStatusCode.Conflict, disabled.status)
         assertEquals("urn:hammurabi:problem:sso-disabled", disabled.body<ProblemDetail>().type)
-        assertNotNull(admin.get("/api/v1/users/$userId/sso").body<SsoIdentityResponse>().identity, "reading stays open")
+        assertEquals(listOf(SsoInactiveReason.SSO_DISABLED), admin.inactiveReasons(userId), "reading stays open and says why it is dormant")
         assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
     }
 

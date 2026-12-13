@@ -2,13 +2,28 @@
 // -- the auth store helpers (signIn/signOut/useAuthed) live beside the route guards on purpose; a mixed file opts out of fast-refresh, which is fine for this rarely-edited module
 import { useSyncExternalStore, type ReactElement } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { getSessionExpiresAt, getToken, isAdmin, ROLES_KEY, SESSION_EXPIRES_AT_KEY, TOKEN_KEY } from "./api/session";
+import {
+  getSessionExpiresAt,
+  getToken,
+  isAdmin,
+  isSessionEndReached,
+  parseSessionEnd,
+  ROLES_KEY,
+  SESSION_EXPIRES_AT_KEY,
+  TOKEN_KEY,
+} from "./api/session";
 import { myWorkPath } from "./utils/navigation";
 
 const listeners = new Set<() => void>();
 
 export function subscribe(cb: () => void): () => void {
   const onStorage = (e: StorageEvent) => {
+    // Another tab's sign-out at the limit: only the tab whose own request got the 401 knows why, so this tab words it the same way when
+    // the end that vanished had been reached. Wording only; it ends nothing, and it never replaces a reason already pending.
+    if (e.key === SESSION_EXPIRES_AT_KEY && e.newValue === null && pendingSignedOut() === null) {
+      const end = parseSessionEnd(e.oldValue);
+      if (end !== null && isSessionEndReached(end)) flagSignedOut("sessionLimitReached");
+    }
     if (e.key === TOKEN_KEY || e.key === ROLES_KEY || e.key === SESSION_EXPIRES_AT_KEY || e.key === null) cb();
   };
   window.addEventListener("storage", onStorage);

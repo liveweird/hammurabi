@@ -413,15 +413,18 @@ class SsoIdentityTest {
         val (userId, userEmail) = regularUser("sso-off-user")
         assertEquals(SsoAssignment.ASSIGNED, TestUsers.service.assignSsoIdentity(userId, issuer, subject("off")))
 
-        val disabled = admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest("replacement"))
-        assertEquals(HttpStatusCode.Conflict, disabled.status)
-        assertEquals("urn:hammurabi:problem:sso-disabled", disabled.body<ProblemDetail>().type)
-        assertEquals(listOf(SsoInactiveReason.SSO_DISABLED), admin.inactiveReasons(userId), "reading stays open and says why it is dormant")
-        // The deployment's reason first, then the account's.
-        assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(userId, "Off", userEmail, UserRole.ADMIN))
-        assertEquals(listOf(SsoInactiveReason.SSO_DISABLED, SsoInactiveReason.ADMIN), admin.inactiveReasons(userId))
-        assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
-        TestUsers.softDelete(userId) // it ended as an ADMIN: leave no extra admin in the shared container
+        try {
+            val disabled = admin.putJson("/api/v1/users/$userId/sso", SsoIdentityUpdateRequest("replacement"))
+            assertEquals(HttpStatusCode.Conflict, disabled.status)
+            assertEquals("urn:hammurabi:problem:sso-disabled", disabled.body<ProblemDetail>().type)
+            assertEquals(listOf(SsoInactiveReason.SSO_DISABLED), admin.inactiveReasons(userId), "reading stays open, says why")
+            // The deployment's reason first, then the account's.
+            assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(userId, "Off", userEmail, UserRole.ADMIN))
+            assertEquals(listOf(SsoInactiveReason.SSO_DISABLED, SsoInactiveReason.ADMIN), admin.inactiveReasons(userId))
+            assertEquals(HttpStatusCode.NoContent, admin.delete("/api/v1/users/$userId/sso").status)
+        } finally {
+            TestUsers.softDelete(userId) // it ended as an ADMIN: leave no extra admin in the shared container
+        }
     }
 
     @Test

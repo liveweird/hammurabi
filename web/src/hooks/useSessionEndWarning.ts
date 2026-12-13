@@ -10,10 +10,16 @@ export const SESSION_WARNING_LEAD_MS = 5 * 60_000;
  */
 const MAX_WAIT_MS = 60_000;
 
-/** Now within the warning window of a known end? Module level on purpose: a component body must not read the clock. */
-function withinWarning(): boolean {
+/** Where the clock stands against a stored end: nothing to say, the warning window, or past the end (the server ends the session). */
+export type SessionEndPhase = "none" | "warning" | "ended";
+
+/** Module level on purpose: a component body must not read the clock. */
+function currentPhase(): SessionEndPhase {
   const end = getSessionExpiresAt();
-  return end !== null && Date.now() >= end - SESSION_WARNING_LEAD_MS;
+  if (end === null) return "none";
+  const now = Date.now();
+  if (now >= end) return "ended";
+  return now >= end - SESSION_WARNING_LEAD_MS ? "warning" : "none";
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -23,8 +29,11 @@ function subscribe(onChange: () => void): () => void {
     timer = undefined;
     const end = getSessionExpiresAt();
     if (end === null) return;
-    const wait = end - SESSION_WARNING_LEAD_MS - Date.now();
-    if (wait <= 0) return; // due: the snapshot is already true, nothing more to wait for until the end changes
+    // The next boundary: the start of the warning window, then the end itself; past the end there is nothing left to wait for.
+    const now = Date.now();
+    const boundary = now < end - SESSION_WARNING_LEAD_MS ? end - SESSION_WARNING_LEAD_MS : end;
+    const wait = boundary - now;
+    if (wait <= 0) return;
     timer = setTimeout(fire, Math.min(wait, MAX_WAIT_MS));
   };
   // Every trigger (the timer, an auth change, the tab coming back) re-reads the snapshot, then re-arms against the end now stored.
@@ -43,9 +52,10 @@ function subscribe(onChange: () => void): () => void {
 }
 
 /**
- * True once the clock is within [SESSION_WARNING_LEAD_MS] of the stored end of an Okta-started session (never for a password
- * session). Informational only: the server alone ends a session, the client's clock never does.
+ * `"warning"` once the clock is within [SESSION_WARNING_LEAD_MS] of the stored end of an Okta-started session, `"ended"` once it has
+ * passed it (an idle tab: the server ends the session at the next request), `"none"` otherwise and always for a password session.
+ * Informational only: the server alone ends a session, the client's clock never does.
  */
-export function useSessionEndWarning(): boolean {
-  return useSyncExternalStore(subscribe, withinWarning, () => false);
+export function useSessionEndWarning(): SessionEndPhase {
+  return useSyncExternalStore(subscribe, currentPhase, () => "none");
 }

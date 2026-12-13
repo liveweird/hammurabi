@@ -81,6 +81,46 @@ describe("the session end subscription", () => {
     expect(screen.getByText("end: none")).toBeInTheDocument();
   });
 
+  describe("another tab's sign-out at the limit", () => {
+    afterEach(() => {
+      consumeSignedOut();
+    });
+    const removal = (oldValue: string | null) =>
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: END_KEY, oldValue, newValue: null }));
+      });
+    const END_KEY = "hammurabi.auth.sessionExpiresAt";
+
+    test("a vanished end that had been reached flags the limit in this tab too", () => {
+      renderWithProviders(<EndProbe />);
+      removal(String(Date.now() - 1_000));
+      expect(pendingSignedOut()).toBe("sessionLimitReached");
+    });
+
+    test("the one-minute tolerance counts, an end still ahead or an unreadable one does not", () => {
+      renderWithProviders(<EndProbe />);
+      removal(String(Date.now() + 30_000));
+      expect(pendingSignedOut()).toBe("sessionLimitReached");
+      consumeSignedOut();
+      removal(String(Date.now() + 5 * 60_000));
+      removal("not-a-number");
+      removal(null);
+      expect(pendingSignedOut()).toBeNull();
+    });
+
+    test("it never replaces a reason already pending, and a change of the end is not a removal", () => {
+      renderWithProviders(<EndProbe />);
+      flagSignedOut("passwordChanged");
+      removal(String(Date.now() - 1_000));
+      expect(pendingSignedOut()).toBe("passwordChanged");
+      consumeSignedOut();
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: END_KEY, oldValue: String(Date.now() - 1_000), newValue: "1900000000000" }));
+      });
+      expect(pendingSignedOut()).toBeNull();
+    });
+  });
+
   test("a storage event for an unrelated key does not notify", () => {
     renderWithProviders(<EndProbe />);
     act(() => {

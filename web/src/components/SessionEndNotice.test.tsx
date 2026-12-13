@@ -70,4 +70,31 @@ describe("SessionEndNotice", () => {
     storeEnd(END + MINUTE);
     expect(screen.getByRole("group")).toHaveTextContent("Your session ends at 11:31");
   });
+
+  test("past the end it says the session ended and to sign in again; a closed warning does not hide it", async () => {
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    act(() => {
+      vi.setSystemTime(END + MINUTE);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const group = screen.getByRole("group");
+    expect(group).toHaveTextContent("Your session ended at 11:30");
+    expect(group).toHaveTextContent("Sign in again to continue.");
+    expect(group).not.toHaveTextContent("Save your work now");
+  });
+
+  test("when the end is removed mid-session (a sign-out, a password session) the region goes with it", () => {
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    expect(screen.getByRole("group")).toBeInTheDocument();
+    act(() => {
+      localStorage.removeItem(END_KEY);
+      window.dispatchEvent(new StorageEvent("storage", { key: END_KEY }));
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
 });

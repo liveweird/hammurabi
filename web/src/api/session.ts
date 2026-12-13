@@ -104,10 +104,19 @@ export function getDisabledFeatures(): Feature[] {
 
 /** The stored end of an Okta-started session (epoch millis), or null for a password session or a value that is not a safe positive integer. */
 export function getSessionExpiresAt(): number | null {
-  const raw = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
+  return parseSessionEnd(localStorage.getItem(SESSION_EXPIRES_AT_KEY));
+}
+
+/** A stored session end as a safe positive integer, else null (also for another tab's `oldValue`). */
+export function parseSessionEnd(raw: string | null): number | null {
   if (raw === null || !/^\d+$/.test(raw)) return null;
   const parsed = Number(raw);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+/** The end has been reached by the client's clock, within a minute (the wording of a sign-out; only the server ends a session). */
+export function isSessionEndReached(end: number): boolean {
+  return Date.now() >= end - SESSION_END_TOLERANCE_MS;
 }
 
 /**
@@ -116,7 +125,7 @@ export function getSessionExpiresAt(): number | null {
  */
 export function sessionLimitReached(): boolean {
   const end = getSessionExpiresAt();
-  return end !== null && Date.now() >= end - SESSION_END_TOLERANCE_MS;
+  return end !== null && isSessionEndReached(end);
 }
 
 export function isAdmin(): boolean {

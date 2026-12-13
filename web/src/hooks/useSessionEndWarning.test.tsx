@@ -27,26 +27,26 @@ describe("useSessionEndWarning", () => {
 
   test("a password session (no stored end) never fires and arms no timer", () => {
     const { result } = renderHook(() => useSessionEndWarning());
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     expect(vi.getTimerCount()).toBe(0);
     advance(30 * 24 * 60 * MINUTE);
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
   });
 
   test("is due exactly five minutes before the end, not a millisecond earlier", () => {
     setEnd(NOW + 12 * MINUTE);
     const { result } = renderHook(() => useSessionEndWarning());
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     advance(12 * MINUTE - SESSION_WARNING_LEAD_MS - 1);
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     advance(1);
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("warning");
   });
 
   test("is already due when mounted inside the window", () => {
     setEnd(NOW + 2 * MINUTE);
     const { result } = renderHook(() => useSessionEndWarning());
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("warning");
   });
 
   test("re-arms when a refresh moves the end, and in another tab's change", () => {
@@ -58,22 +58,22 @@ describe("useSessionEndWarning", () => {
       setEnd(NOW + 60 * MINUTE);
       notifyAuthChange();
     });
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     advance(10 * MINUTE);
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     advance(60 * MINUTE - 12 * MINUTE - SESSION_WARNING_LEAD_MS);
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("warning");
   });
 
   test("drops back when the end is removed (signed out, or a password session replaced it)", () => {
     setEnd(NOW + 2 * MINUTE);
     const { result } = renderHook(() => useSessionEndWarning());
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("warning");
     act(() => {
       setEnd(null);
       notifyAuthChange();
     });
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -81,10 +81,10 @@ describe("useSessionEndWarning", () => {
     const timeout = vi.spyOn(globalThis, "setTimeout");
     setEnd(NOW + 30 * 24 * 60 * MINUTE);
     const { result } = renderHook(() => useSessionEndWarning());
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     advance(MINUTE);
     advance(MINUTE);
-    expect(result.current).toBe(false);
+    expect(result.current).toBe("none");
     expect(timeout).toHaveBeenCalled();
     for (const [, delay] of timeout.mock.calls) expect(delay as number).toBeLessThanOrEqual(MINUTE);
   });
@@ -97,7 +97,30 @@ describe("useSessionEndWarning", () => {
       vi.setSystemTime(NOW + 58 * MINUTE);
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("warning");
+  });
+
+  test("past the end it says ended, armed by its own timer, and goes quiet after", () => {
+    setEnd(NOW + 7 * MINUTE);
+    const { result } = renderHook(() => useSessionEndWarning());
+    advance(2 * MINUTE);
+    expect(result.current).toBe("warning");
+    expect(vi.getTimerCount()).toBe(1);
+    advance(5 * MINUTE - 1);
+    expect(result.current).toBe("warning");
+    advance(1);
+    expect(result.current).toBe("ended");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("a tab that slept past the end reads ended when it becomes visible again", () => {
+    setEnd(NOW + 60 * MINUTE);
+    const { result } = renderHook(() => useSessionEndWarning());
+    act(() => {
+      vi.setSystemTime(NOW + 90 * MINUTE);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(result.current).toBe("ended");
   });
 
   test("unmounting clears the timer and the listener", () => {

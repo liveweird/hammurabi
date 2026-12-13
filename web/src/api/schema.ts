@@ -160,7 +160,9 @@ export interface paths {
          * Begin the Okta sign-in (a browser navigation)
          * @description The optional Okta sign-in (`SSO_ENABLED=true`; otherwise a plain `404`). Navigate the browser here: it sets the signed attempt
          *     cookie (HttpOnly, `SameSite=Lax`, `Path=/`; `Secure` and the `__Host-` name in production) and redirects to the provider with an
-         *     authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`). A provider that cannot be reached, or a throttled
+         *     authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`, and `max_age` = the session limit `SSO_SESSION_MAX_HOURS`
+         *     in seconds, so the person must have authenticated at the provider within that long: a live provider session older than it asks
+         *     for the credentials again). A provider that cannot be reached, or a throttled
          *     request, redirects to `/login#sso_error=failed` instead. Rides the per-IP `sso` bucket shared with the callback and the exchange
          *     (`SSO_RATE_LIMIT_PER_MINUTE`, 120 a minute in production, 300 in development); never cached.
          */
@@ -185,7 +187,8 @@ export interface paths {
          * @description The provider's redirect URI (`SSO_REDIRECT_URI`, by default `MAIL_APP_URL` plus this path). It checks the attempt cookie and the
          *     `state` (a `code`, `state` or `error` given twice is refused: never the first one wins), redeems the code at the provider's token
          *     endpoint server-side (the only ID token ever verified is that answer), verifies it (RS256, issuer, audience, nonce, expiry, a
-         *     VERIFIED email) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
+         *     VERIFIED email, and an integral `auth_time` no older than `max_age` plus 60 seconds: a provider that omits it, or answers from an
+         *     older authentication, is refused as `failed`; only an unverified email or an unlinked account is `not_allowed`) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
          *     which an administrator assigned that subject. Only then does it mint a single-use 60-second hand-off code, bound to this browser,
          *     and redirect to `/login/sso#code=<code>` (in the fragment, never a query). Every refusal redirects to
          *     `/login#sso_error=cancelled|expired|failed|not_allowed` and clears the attempt cookie unless the request could be someone else's.

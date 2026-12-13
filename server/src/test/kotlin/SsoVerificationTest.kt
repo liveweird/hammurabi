@@ -90,6 +90,35 @@ class SsoVerificationTest {
     }
 
     @Test
+    fun `auth_time is required, integral, not from the future and at most max_age plus 60 seconds old`() = runBlocking<Unit> {
+        val rig = Rig()
+        assertEquals(MAX_AGE_SECONDS, rig.verifier.maxAgeSeconds, "the number asked of the provider is the number verified")
+        suspend fun reasonOf(token: String) = assertFailsWith<IdTokenRejectedException> { rig.verifier.verify(token, NONCE) }.reason
+        // The boundary: exactly the limit and 60 s of leeway passes, one second more is too old.
+        assertEquals("subject-1", rig.verifier.verify(rig.token(authTime = NOW.minusSeconds(MAX_AGE_SECONDS + 60)), NONCE).subject)
+        assertEquals("auth_time_too_old", reasonOf(rig.token(authTime = NOW.minusSeconds(MAX_AGE_SECONDS + 61))))
+        assertEquals("subject-1", rig.verifier.verify(rig.token(authTime = NOW.minusSeconds(1)), NONCE).subject)
+        // Absent, a JSON null and a string (even a numeric-looking one) are all "missing": only an integral number counts.
+        assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null)))
+        assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null, rawTimeClaims = mapOf("auth_time" to null))))
+        val numericString = mapOf("auth_time" to NOW.epochSecond.toString())
+        assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null, rawTimeClaims = numericString)))
+        assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null, rawTimeClaims = mapOf("auth_time" to "not-a-time"))))
+        // A future value: inside the 60 s leeway it passes, beyond it the token is simply invalid.
+        assertEquals("subject-1", rig.verifier.verify(rig.token(authTime = NOW.plusSeconds(60)), NONCE).subject)
+        assertEquals("id_token_invalid", reasonOf(rig.token(authTime = NOW.plusSeconds(61))))
+        // The limit in force is the verifier's: a one-hour limit refuses what a twelve-hour one accepts.
+        val short = Rig(maxAgeSeconds = 3_600)
+        assertEquals("subject-1", short.verifier.verify(short.token(authTime = NOW.minusSeconds(3_660)), NONCE).subject)
+        assertEquals(
+            "auth_time_too_old",
+            assertFailsWith<IdTokenRejectedException> {
+                short.verifier.verify(short.token(authTime = NOW.minusSeconds(3_661)), NONCE)
+            }.reason,
+        )
+    }
+
+    @Test
     fun `JWKS parsing ignores unusable keys and keeps the first duplicate kid`() = runBlocking<Unit> {
         val modulus = encoded((rsaKey().public as RSAPublicKey).modulus)
         val poisoned = mapOf(
@@ -279,11 +308,12 @@ class SsoVerificationTest {
         jwks: String? = null,
         jwksStatus: Int = 200,
         clock: Clock = Clock.fixed(NOW, ZoneOffset.UTC),
+        maxAgeSeconds: Long = MAX_AGE_SECONDS,
     ) {
         val keyPair = rsaKey()
         val http = FakeHttp(discoveryStatus, discovery, jwksStatus, jwks ?: jwksDocument(keyPair))
         val discovery = SsoDiscovery(config, { http }) { clock.millis() }
-        val verifier = IdTokenVerifier(config, this.discovery, { http }, clock)
+        val verifier = IdTokenVerifier(config, this.discovery, { http }, maxAgeSeconds, clock)
 
         fun token(
             keyPair: KeyPair = this.keyPair,
@@ -298,6 +328,8 @@ class SsoVerificationTest {
             azp: String? = null,
             issuedAt: Instant? = NOW.minusSeconds(1),
             expiresAt: Instant = NOW.plusSeconds(3_600),
+            /** When the person authenticated at the provider (`auth_time`); null leaves the claim out. */
+            authTime: Instant? = NOW,
             notBefore: Instant? = null,
             /** Time claims forced to a non-numeric JSON value AFTER the proper ones: null is a JSON null, a String a JSON string. */
             rawTimeClaims: Map<String, String?> = emptyMap(),
@@ -313,6 +345,7 @@ class SsoVerificationTest {
                 is String -> builder.withClaim("email_verified", emailVerified)
             }
             nonce?.let { builder.withClaim("nonce", it) }
+            authTime?.let { builder.withClaim("auth_time", it.epochSecond) }
             azp?.let { builder.withClaim("azp", it) }
             rawTimeClaims.forEach { (name, raw) -> if (raw == null) builder.withNullClaim(name) else builder.withClaim(name, raw) }
             return builder.sign(algorithm)
@@ -354,6 +387,7 @@ class SsoVerificationTest {
         const val CLIENT_ID = "hammurabi-client"
         const val KEY_ID = "key-1"
         const val NONCE = "nonce-1"
+        const val MAX_AGE_SECONDS = 43_200L
         val NOW: Instant = Instant.parse("2030-01-01T00:00:00Z")
 
         fun config(issuer: String = ISSUER, development: Boolean = false) = SsoConfig(

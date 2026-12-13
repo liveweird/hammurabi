@@ -81,6 +81,7 @@ class SsoProtocolTest {
         assertEquals("http://localhost$CALLBACK", query["redirect_uri"])
         assertEquals("openid email", query["scope"])
         assertEquals("S256", query["code_challenge_method"])
+        assertEquals("43200", query["max_age"], "the default 12-hour session limit, in seconds, is asked of the provider")
         assertTrue(listOf("state", "nonce", "code_challenge").all { query[it]?.length == 43 }, "256 random bits, base64url: $query")
         val cookie = assertNotNull(response.headers.getAll(HttpHeaders.SetCookie)?.singleOrNull())
         assertTrue(cookie.startsWith("hammurabi_sso="), "the development name: $cookie")
@@ -89,6 +90,12 @@ class SsoProtocolTest {
         for (attribute in listOf("HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=600")) {
             assertTrue(attribute in cookie, "$attribute in $cookie")
         }
+    }
+
+    @Test
+    fun `the start asks for the configured session limit as max_age`() = testApplication {
+        val rig = ssoRig("sso.sessionMaxHours" to "1")
+        assertEquals("3600", rig.start().maxAge)
     }
 
     @Test
@@ -207,6 +214,9 @@ class SsoProtocolTest {
             FakeTokenMode.WRONG_AUDIENCE to ("failed" to "id_token_invalid"),
             FakeTokenMode.WRONG_NONCE to ("failed" to "id_token_invalid"),
             FakeTokenMode.EMAIL_UNVERIFIED to ("not_allowed" to "email_unverified"),
+            // A provider that omits `auth_time` or ignores `max_age` is a failed sign-in, not the person's to fix at the provider.
+            FakeTokenMode.AUTH_TIME_MISSING to ("failed" to "auth_time_missing"),
+            FakeTokenMode.AUTH_TIME_STALE to ("failed" to "auth_time_too_old"),
             FakeTokenMode.TOKEN_REFUSED to ("failed" to "token_exchange_failed"),
             FakeTokenMode.ID_TOKEN_MISSING to ("failed" to "token_exchange_failed"),
             FakeTokenMode.TRANSPORT_FAILURE to ("failed" to "idp_unavailable"),

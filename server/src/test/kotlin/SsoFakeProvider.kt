@@ -20,6 +20,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 internal enum class FakeTokenMode {
     VALID, WRONG_ISSUER, WRONG_AUDIENCE, WRONG_NONCE, EMAIL_UNVERIFIED,
     TOKEN_REFUSED, ID_TOKEN_MISSING, TRANSPORT_FAILURE, INTERNAL_FAILURE,
+    /** A provider that omits `auth_time`, or ignores `max_age` and answers from a browser session authenticated 13 hours ago. */
+    AUTH_TIME_MISSING, AUTH_TIME_STALE,
     /** The provider call fails with NOTHING sent (no slot freed): the token budget gives the call back. */
     NOT_SENT,
 }
@@ -88,7 +90,7 @@ internal class FakeSsoProvider(
 
     private fun idToken(grant: FakeGrant): String {
         val now = Instant.now()
-        return JWT.create()
+        val builder = JWT.create()
             .withKeyId("test-key")
             .withIssuer(if (grant.mode == FakeTokenMode.WRONG_ISSUER) "$issuer/wrong" else issuer)
             .withAudience(if (grant.mode == FakeTokenMode.WRONG_AUDIENCE) "another-client" else clientId)
@@ -98,10 +100,18 @@ internal class FakeSsoProvider(
             .withClaim("nonce", if (grant.mode == FakeTokenMode.WRONG_NONCE) "another-nonce" else grant.nonce)
             .withIssuedAt(Date.from(now.minusSeconds(1)))
             .withExpiresAt(Date.from(now.plusSeconds(60)))
-            .sign(Algorithm.RSA256(publicKey, privateKey))
+        // `auth_time`: the person just authenticated, unless the mode is the provider's fault.
+        when (grant.mode) {
+            FakeTokenMode.AUTH_TIME_MISSING -> Unit
+            FakeTokenMode.AUTH_TIME_STALE -> builder.withClaim("auth_time", now.minusSeconds(STALE_AUTH_SECONDS).epochSecond)
+            else -> builder.withClaim("auth_time", now.epochSecond)
+        }
+        return builder.sign(Algorithm.RSA256(publicKey, privateKey))
     }
 
     private companion object {
+        /** Older than the 12-hour default limit (and the one-hour one tests use) plus the 60 s leeway. */
+        const val STALE_AUTH_SECONDS = 13L * 3600
         val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val publicKey = keyPair.public as RSAPublicKey
         val privateKey = keyPair.private as RSAPrivateKey

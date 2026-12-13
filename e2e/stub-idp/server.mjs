@@ -22,7 +22,7 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 20
 const KID = randomBytes(8).toString("hex");
 const JWK = { kty: "RSA", use: "sig", alg: "RS256", kid: KID, ...publicKey.export({ format: "jwk" }) };
 
-/** code -> { email, subject, nonce, codeChallenge, redirectUri, clientId, expires } */
+/** code -> { email, subject, nonce, codeChallenge, redirectUri, clientId, authAgeSeconds, expires } */
 const codes = new Map();
 
 const b64url = (input) => Buffer.from(input).toString("base64url");
@@ -78,13 +78,16 @@ function signIdToken(claims) {
 }
 
 /** The authorization-request parameters the form must carry through to /authorize/complete. */
-const CARRIED = ["client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method", "response_type", "scope"];
+const CARRIED = ["client_id", "redirect_uri", "state", "nonce", "code_challenge", "code_challenge_method", "response_type", "scope", "max_age"];
 
 function authorizeProblem(params) {
   if (params.get("client_id") !== CLIENT_ID) return "unknown client_id";
   if (params.get("response_type") !== "code") return "response_type must be code";
   if (params.get("code_challenge_method") !== "S256" || !params.get("code_challenge")) return "PKCE S256 is required";
   if (params.get("redirect_uri") !== CALLBACK) return "redirect_uri is not registered";
+  // The app always asks for a bounded authentication age; a request without one means the client stopped sending it.
+  const maxAge = params.get("max_age") ?? "";
+  if (!/^[1-9]\d{0,9}$/.test(maxAge)) return "max_age must be a positive number of seconds";
   return null;
 }
 
@@ -101,6 +104,7 @@ function authorizePage(params) {
       ${hidden}
       <p><label>Email <input type="email" name="email" value="sso-user@example.test" required></label></p>
       <p><label>Subject <input type="text" name="subject" required></label></p>
+      <p><label>Authenticated (seconds ago) <input type="number" name="auth_age" value="0" min="0" step="1"></label></p>
       <p>
         <button type="submit" name="action" value="continue">Continue</button>
         <button type="submit" name="action" value="cancel" formnovalidate>Cancel</button>
@@ -126,7 +130,7 @@ function handleDiscovery(res) {
 }
 
 /** Mints an authorization code for the identity and returns the redirect back to the client. */
-function issueCode(params, email, subject) {
+function issueCode(params, email, subject, authAgeSeconds) {
   const target = new URL(params.get("redirect_uri"));
   const state = params.get("state");
   if (state) target.searchParams.set("state", state);
@@ -138,6 +142,7 @@ function issueCode(params, email, subject) {
     codeChallenge: params.get("code_challenge"),
     redirectUri: params.get("redirect_uri"),
     clientId: params.get("client_id"),
+    authAgeSeconds,
     expires: Date.now() + CODE_TTL_MS,
   });
   target.searchParams.set("code", code);
@@ -164,7 +169,9 @@ function handleComplete(res, url) {
   if (codes.size >= MAX_CODES) return json(res, 503, { error: "temporarily_unavailable" });
   const email = (params.get("email") ?? "").trim();
   const subject = params.get("subject") ?? "";
-  return redirect(res, issueCode(params, email, subject));
+  // A test double's knob: how long ago the person "authenticated" at the provider (a live session older than `max_age`).
+  const authAge = Number(params.get("auth_age") || "0");
+  return redirect(res, issueCode(params, email, subject, Number.isSafeInteger(authAge) && authAge >= 0 ? authAge : 0));
 }
 
 /** client_secret_basic: base64("urlencode(id):urlencode(secret)"), RFC 6749 section 2.3.1. */
@@ -212,6 +219,7 @@ async function handleToken(req, res) {
     email: entry.email,
     email_verified: true,
     nonce: entry.nonce,
+    auth_time: now - entry.authAgeSeconds,
     iat: now,
     exp: now + TOKEN_TTL_SECONDS,
   };

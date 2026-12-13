@@ -74,6 +74,15 @@
 3. The user closes the notice.
    - *Expected*: it is gone.
 
+## Scenario: a provider answer whose authentication is older than the session limit is refused
+
+1. A linked user presses **Sign in with Okta**; at the stub they enter their own email and subject and set "Authenticated (seconds
+   ago)" to 50,000, older than the 12-hour limit plus its leeway. (Every journey also proves the app sent `max_age`: the stub refuses an
+   authorization request without a positive one.)
+   - *Expected*: the login page shows the failed message on the clean `/login` URL, nobody is signed in.
+2. The same user tries again with a fresh authentication (0 seconds).
+   - *Expected*: they land on My work, signed in: only the age was the problem.
+
 ## Scenario: password sign-in still works while the provider button is offered
 
 1. The login page of the SSO stack offers **Sign in with Okta** next to the password form; a linked user signs in with their password.

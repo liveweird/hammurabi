@@ -39,11 +39,12 @@ async function seedUser(admin: APIRequestContext, linked: boolean) {
 }
 
 /** Press the provider button on the login page and fill the stub's form; `action` is the button it presses. */
-async function useProvider(page: Page, email: string, subject: string, action: "Continue" | "Cancel") {
+async function useProvider(page: Page, email: string, subject: string, action: "Continue" | "Cancel", authenticatedSecondsAgo = 0) {
   await page.getByRole("button", { name: "Sign in with Okta" }).click();
   await expect(page.getByRole("heading", { name: PROVIDER_HEADING })).toBeVisible();
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Subject" }).fill(subject);
+  await page.getByRole("spinbutton", { name: "Authenticated (seconds ago)" }).fill(String(authenticatedSecondsAgo));
   await page.getByRole("button", { name: action }).click();
 }
 
@@ -293,6 +294,28 @@ test("an Okta session warns five minutes before its limit", async ({ page }) => 
 
     await notice.getByRole("button", { name: "Close" }).click();
     await expect(notice).toBeHidden();
+  } finally {
+    await api.dispose();
+  }
+});
+
+test("a provider answer whose authentication is older than the session limit is refused", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    await page.goto("/login");
+    // The stub authenticated the person 50,000 seconds ago: older than the 12-hour limit (43,200 s) and its 60 s leeway, as a
+    // provider that ignored `max_age` and answered from a stale browser session would.
+    await useProvider(page, user.email, user.subject, "Continue", 50_000);
+
+    await expect(loginAlert(page, /Single sign-on failed/)).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(accountMenu(page)).toBeHidden();
+
+    // The same account with a fresh authentication still signs in: only the age was the problem.
+    await useProvider(page, user.email, user.subject, "Continue", 0);
+    await expect(page).toHaveURL(/\/my-work$/);
+    await expect(accountMenu(page)).toBeVisible();
   } finally {
     await api.dispose();
   }

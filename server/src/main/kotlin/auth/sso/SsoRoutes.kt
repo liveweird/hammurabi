@@ -70,7 +70,8 @@ fun Application.configureSso() {
         config,
         { http },
         discovery,
-        IdTokenVerifier(config, discovery, { http }),
+        // The session limit in seconds is also the `max_age` asked of the provider; the session itself stays anchored at the exchange.
+        IdTokenVerifier(config, discovery, { http }, jwt.ssoSessionMaxMillis / 1000),
         SsoStateCookie(jwt.secret, Clock.systemUTC()),
         SsoStores(),
         SsoAccounts(users),

@@ -73,6 +73,8 @@ internal class SsoFlow(
             parameters.append("nonce", attempt.nonce)
             parameters.append("code_challenge", pkceChallenge(attempt.verifier))
             parameters.append("code_challenge_method", "S256")
+            // The authentication behind the sign-in is asked to be no older than the session limit, and the ID token is held to it.
+            parameters.append("max_age", verifier.maxAgeSeconds.toString())
         }.buildString()
     }
 
@@ -150,7 +152,8 @@ internal class SsoFlow(
             is SsoFlowException -> cause
             is IdTokenRejectedException -> SsoFlowException(
                 cause.reason,
-                if (cause.reason == "id_token_invalid") SSO_ERROR_FAILED else SSO_ERROR_NOT_ALLOWED,
+                // Only an unverified email is the person's to fix at the provider; every other rejection is a failed sign-in.
+                if (cause.reason == "email_unverified") SSO_ERROR_NOT_ALLOWED else SSO_ERROR_FAILED,
             )
             is SsoHttpException -> SsoFlowException("idp_unavailable", SSO_ERROR_FAILED, host = cause.host)
             is SsoUpstreamException -> SsoFlowException("idp_unavailable", SSO_ERROR_FAILED)

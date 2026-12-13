@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { act, renderWithProviders, screen } from "../test/render";
 import { usePinnedBrowserTimeZone } from "../test/timeZone";
+import { formatTime } from "../utils/formatDate";
 import SessionEndNotice from "./SessionEndNotice";
+
+// The real formatter, spied on: the notice must run it only for the alert it renders.
+vi.mock("../utils/formatDate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../utils/formatDate")>();
+  return { ...actual, formatTime: vi.fn(actual.formatTime) };
+});
 
 const END_KEY = "hammurabi.auth.sessionExpiresAt";
 const MINUTE = 60_000;
@@ -48,6 +55,21 @@ describe("SessionEndNotice", () => {
     expect(group).toHaveTextContent("text that is not saved by then is lost");
     expect(group).toHaveAttribute("data-print", "hide");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("the time is formatted only when the alert renders", () => {
+    vi.mocked(formatTime).mockClear();
+    vi.setSystemTime(END - 3 * 60 * MINUTE);
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(formatTime).not.toHaveBeenCalled();
+    act(() => {
+      vi.setSystemTime(END - 4 * MINUTE);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.getByRole("group")).toHaveTextContent("Your session ends at 11:30");
+    expect(formatTime).toHaveBeenCalled();
   });
 
   test("the live region exists before its text does", () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { act, renderWithProviders, screen } from "./test/render";
 import { authedFetch } from "./api/http";
-import { clearSession, persistSession } from "./api/session";
+import { clearSession, getSessionSnapshot, persistRefreshedSession, persistSession } from "./api/session";
 import { jsonResponse } from "./test/http";
 import {
   RedirectIfAuthed,
@@ -165,7 +165,9 @@ describe("the session end subscription", () => {
 
     test("a token replacement is no sign-out: a refresh that drops the end flags nothing, now or at a later unrelated sign-out", () => {
       mountSignedIn(Date.now() - 1_000);
-      inOtherTab(() => persistSession({ ...SESSION, token: "access-after", sessionExpiresAt: null }));
+      inOtherTab(() => {
+        expect(persistRefreshedSession({ ...SESSION, token: "access-after", sessionExpiresAt: null }, getSessionSnapshot())).not.toBeNull();
+      });
       expect(pendingSignedOut()).toBeNull();
       inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBeNull();

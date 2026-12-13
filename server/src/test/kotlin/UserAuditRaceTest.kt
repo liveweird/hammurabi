@@ -92,21 +92,45 @@ class UserAuditRaceTest {
     }
 
     @Test
+    fun `a name and email change whose stale pre-read equals the request is still audited from the locked row`() = testApplication {
+        usePostgresTestcontainer()
+        withCallerAndTarget("race-identity") { adminEmail, target, targetEmail ->
+            val name = TestUsers.service.read(target)!!.name
+            val concurrentEmail = uniqueEmail("race-identity-moved")
+            withAuditCapture { capture ->
+                val client = authedClient(adminEmail, "pw-123456789")
+                val status = racing(target, "UPDATE users SET name = 'Concurrent name', email = '$concurrentEmail' WHERE id = $target") {
+                    client.putJson("/api/v1/users/$target", UserUpdateRequest(name, targetEmail, emptyList())).status
+                }
+                assertEquals(HttpStatusCode.NoContent, status)
+                val event = capture.awaitEvent { it.message == "user.updated" && it.hasKeyValue("targetUserId", target.toLong()) }
+                assertNotNull(event, "the change back to the original name and email is audited although the pre-read already said so")
+                assertTrue(event.hasKeyValue("nameFrom", "Concurrent name"))
+                assertTrue(event.hasKeyValue("nameTo", name))
+                assertTrue(event.hasKeyValue("emailFrom", concurrentEmail))
+                assertTrue(event.hasKeyValue("emailTo", targetEmail))
+            }
+        }
+    }
+
+    @Test
     fun `the service hands back what it replaced, and nothing for an unknown account`() = testApplication {
         usePostgresTestcontainer()
         val target = TestUsers.seed(email = uniqueEmail("race-previous"), password = "pw-123456789", role = UserRole.USER)
-        val email = TestUsers.service.read(target)!!.email
-        assertEquals(setOf(Feature.MFA), TestUsers.service.replaceDisabledFeatures(target, setOf(Feature.MFA)))
-        assertEquals(setOf(Feature.MFA), TestUsers.service.replaceDisabledFeatures(target, emptySet()))
-        assertEquals(emptySet(), TestUsers.service.replaceDisabledFeatures(target, emptySet()))
-        assertNull(TestUsers.service.replaceDisabledFeatures(Int.MAX_VALUE.toUInt(), emptySet()))
-        val promoted = TestUsers.service.updateGuardedWithPrevious(target, "Prev", email, UserRole.ADMIN)
-        assertEquals(UserRole.USER, promoted.previousRole)
         try {
-            assertEquals(UserRole.ADMIN, TestUsers.service.updateGuardedWithPrevious(target, "Prev", email, UserRole.USER).previousRole)
+            val email = TestUsers.service.read(target)!!.email
+            assertEquals(setOf(Feature.MFA), TestUsers.service.replaceDisabledFeatures(target, setOf(Feature.MFA)))
+            assertEquals(setOf(Feature.MFA), TestUsers.service.replaceDisabledFeatures(target, emptySet()))
+            assertEquals(emptySet(), TestUsers.service.replaceDisabledFeatures(target, emptySet()))
+            assertNull(TestUsers.service.replaceDisabledFeatures(Int.MAX_VALUE.toUInt(), emptySet()))
+            val promoted = TestUsers.service.updateGuardedWithPrevious(target, "Prev", email, UserRole.ADMIN)
+            assertEquals(UserRole.USER, promoted.previousRole)
+            val demoted = TestUsers.service.updateGuardedWithPrevious(target, "Next", email, UserRole.USER)
+            assertEquals(UserRole.ADMIN, demoted.previousRole)
+            assertEquals("Prev" to email, demoted.previous)
+            assertNull(TestUsers.service.updateGuardedWithPrevious(Int.MAX_VALUE.toUInt(), "Nobody", email, UserRole.USER).previousRole)
         } finally {
             TestUsers.softDelete(target)
         }
-        assertNull(TestUsers.service.updateGuardedWithPrevious(Int.MAX_VALUE.toUInt(), "Nobody", email, UserRole.USER).previousRole)
     }
 }

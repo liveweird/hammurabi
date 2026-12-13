@@ -55,8 +55,8 @@
   "ssoStateActive": "Aktywna",
   "ssoStateInactive": "Nieaktywna",
   "ssoInactive": {
-    "SSO_DISABLED": "Logowanie jednokrotne jest wyłączone w tej instalacji. Otwarte już sesje działają do końca swojego limitu czasu.",
-    "ISSUER_MISMATCH": "Ta tożsamość została zapisana dla innego adresu dostawcy niż ten, którego serwer używa teraz. Otwarte już sesje działają do końca swojego limitu czasu.",
+    "SSO_DISABLED": "Logowanie jednokrotne jest wyłączone w tej instalacji. Otwarte już sesje działają, dopóki się nie zakończą.",
+    "ISSUER_MISMATCH": "Ta tożsamość została zapisana dla innego adresu dostawcy niż ten, którego serwer używa teraz. Otwarte już sesje działają, dopóki się nie zakończą.",
     "ADMIN": "To konto jest administracyjne. Administratorzy logują się hasłem.",
     "EMAIL_MFA": "Dla tego konta włączone jest MFA przez e-mail. Takie konta logują się hasłem.",
     "other": "Z tej tożsamości nie można teraz skorzystać przy logowaniu."

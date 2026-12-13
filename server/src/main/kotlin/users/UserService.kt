@@ -213,7 +213,8 @@ class UserService(private val database: R2dbcDatabase) {
      * unknown or soft-deleted (the route 404s). Idempotent — a same-set re-PUT is a no-op
      * replace, not a transition. The row is locked `FOR NO KEY UPDATE` first, so enabling MFA on an account with an Okta identity
      * bumps its credential revision (ending its sessions and pending SSO handoffs) against the same state an assignment judged.
-     * The route that audits the change calls [replaceDisabledFeatures] instead, for the set it replaced.
+     * Kept for tests and callers that need no previous value: it delegates to [replaceDisabledFeatures], which the route that audits
+     * the change calls (there is no production caller of this one).
      */
     suspend fun setDisabledFeatures(id: UInt, features: Set<Feature>): Int =
         if (replaceDisabledFeatures(id, features) == null) 0 else 1
@@ -246,8 +247,11 @@ class UserService(private val database: R2dbcDatabase) {
     /** Outcome of a last-admin-guarded mutation (see [updateGuarded]/[deleteGuarded]). */
     enum class GuardedMutation { DONE, NOT_FOUND, LAST_ADMIN }
 
-    /** [updateGuardedWithPrevious]'s result: the outcome, and the role the row held under the lock (only for [GuardedMutation.DONE]). */
-    data class GuardedUpdate(val outcome: GuardedMutation, val previousRole: UserRole? = null)
+    /**
+     * [updateGuardedWithPrevious]'s result: the outcome and, only for [GuardedMutation.DONE], the role and the (name, canonical email)
+     * the row held under the lock.
+     */
+    data class GuardedUpdate(val outcome: GuardedMutation, val previousRole: UserRole? = null, val previous: Pair<String, String>? = null)
 
     /**
      * Updates the identity fields + role inside ONE transaction with the last-admin check —
@@ -262,9 +266,9 @@ class UserService(private val database: R2dbcDatabase) {
         updateGuardedWithPrevious(id, name, email, role).outcome
 
     /**
-     * [updateGuarded] also returning the role the row held under the lock. The audit of a role change is judged against this, never
-     * against a read taken in another transaction: a concurrent write between that read and this lock would otherwise leave a real
-     * change unaudited (or a phantom one audited).
+     * [updateGuarded] also returning the role, name and email the row held under the lock. The audit of a role, name or email change
+     * is judged against these, never against a read taken in another transaction: a concurrent write between that read and this lock
+     * would otherwise leave a real change unaudited (or audit a wrong "from").
      */
     suspend fun updateGuardedWithPrevious(id: UInt, name: String, email: String, role: UserRole): GuardedUpdate =
         suspendTransaction(database) {
@@ -279,6 +283,7 @@ class UserService(private val database: R2dbcDatabase) {
                 return@suspendTransaction GuardedUpdate(GuardedMutation.LAST_ADMIN)
             }
             val canonical = canonicalEmail(email)
+            val previousIdentity = row[Users.name] to row[Users.email]
             val endSessions = row[Users.ssoIssuer] != null && (row[Users.email] != canonical || existingRole != role)
             val rows = Users.update({ (Users.id eq id) and Users.active() }) {
                 it[Users.name] = name
@@ -287,7 +292,7 @@ class UserService(private val database: R2dbcDatabase) {
                 it[Users.role] = role.name
                 if (endSessions) it[credentialRevision] = credentialRevision + 1
             }
-            if (rows == 0) GuardedUpdate(GuardedMutation.NOT_FOUND) else GuardedUpdate(GuardedMutation.DONE, existingRole)
+            if (rows == 0) GuardedUpdate(GuardedMutation.NOT_FOUND) else GuardedUpdate(GuardedMutation.DONE, existingRole, previousIdentity)
         }
 
     /**

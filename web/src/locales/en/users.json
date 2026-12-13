@@ -55,8 +55,8 @@
   "ssoStateActive": "Active",
   "ssoStateInactive": "Inactive",
   "ssoInactive": {
-    "SSO_DISABLED": "Single sign-on is switched off on this deployment. Sessions already open run until their time limit.",
-    "ISSUER_MISMATCH": "This identity was saved for a different provider address than the one this server uses now. Sessions already open run until their time limit.",
+    "SSO_DISABLED": "Single sign-on is switched off on this deployment. Sessions already open keep running until they end.",
+    "ISSUER_MISMATCH": "This identity was saved for a different provider address than the one this server uses now. Sessions already open keep running until they end.",
     "ADMIN": "This account is an administrator. Administrators sign in with their password.",
     "EMAIL_MFA": "Email MFA is on for this account. Such accounts sign in with their password.",
     "other": "This identity cannot be used to sign in right now."

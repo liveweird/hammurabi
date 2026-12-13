@@ -160,9 +160,12 @@ class TagCategoryTest {
         val owner = admin.createCategory(tags = listOf(tag), name = categoryName("Owner"))
         val steal = admin.postJson("/api/v1/tag-categories", TagCategoryRequest(categoryName(), null, listOf(tag.uppercase())))
         assertEquals(HttpStatusCode.Conflict, steal.status)
+        assertEquals(ProblemTypes.TAG_OWNED, steal.body<ProblemDetail>().type)
         assertTrue(steal.body<ProblemDetail>().detail!!.contains(owner.name))
         val other = admin.createCategory()
-        assertEquals(HttpStatusCode.Conflict, admin.saveCategory(other.id, other.tags + tag, other.name).status)
+        val taken = admin.saveCategory(other.id, other.tags + tag, other.name)
+        assertEquals(HttpStatusCode.Conflict, taken.status)
+        assertEquals(ProblemTypes.TAG_OWNED, taken.body<ProblemDetail>().type)
         // The seeded tags are claimed too.
         assertEquals(HttpStatusCode.Conflict, admin.saveCategory(other.id, other.tags + "security", other.name).status)
         assertEquals(other, listed(admin).single { it.id == other.id }, "a refused save changes nothing")

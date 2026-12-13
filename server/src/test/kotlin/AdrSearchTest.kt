@@ -6,6 +6,7 @@ import ch.nokillswit.adrs.AdrResponse
 import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.adrs.SEARCH_BUSY_RETRY_AFTER_SECONDS
 import ch.nokillswit.adrs.SEARCH_TIMEOUT_RETRY_AFTER_SECONDS
+import ch.nokillswit.adrs.searchesPerUser
 import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.plugins.ProblemDetail
 import ch.qos.logback.classic.Logger
@@ -19,11 +20,13 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.net.URLEncoder
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -324,6 +327,53 @@ class AdrSearchTest {
             assertEquals(1, second.search(term).total)
             assertEquals(HttpStatusCode.OK, second.get("/api/v1/adrs").status)
         }
+    }
+
+    @Test
+    fun `one user holds at most half the search permits - over its share is the typed 429, another user still searches (C-SEC-9b)`() =
+        testApplication {
+            configureApp("search.maxConcurrent" to "4", "search.timeoutSeconds" to (BUSY_SEARCH_DEADLINE_MILLIS / 1_000).toString())
+            startApplication()
+            val greedy = adrActor("srch-share-a")
+            val other = adrActor("srch-share-b")
+            val term = word("shareterm")
+            greedy.client.raise(decision = "mentions $term")
+            withAuditCapture { capture ->
+                val refused: HttpResponse = PostgresTestSupport.connect().use { holder ->
+                    holder.autoCommit = false
+                    holder.createStatement().use { it.execute("LOCK TABLE adrs IN ACCESS EXCLUSIVE MODE") }
+                    try {
+                        coroutineScope {
+                            val own = List(searchesPerUser(4)) { async { greedy.client.get("/api/v1/adrs?text=${encoded(term)}") } }
+                            awaitLockWait("adrs.search", sessions = own.size)
+                            val refused = greedy.client.get("/api/v1/adrs?text=${encoded(term)}")
+                            // Two of the four permits are free, so the other user is not refused: it waits on the lock like the rest.
+                            val others = async { other.client.get("/api/v1/adrs?text=${encoded(term)}") }
+                            awaitLockWait("adrs.search", sessions = own.size + 1)
+                            assertFalse(others.isCompleted, "the other user's search runs, it is not refused")
+                            holder.rollback()
+                            assertEquals(HttpStatusCode.OK, others.await().status)
+                            assertTrue(own.awaitAll().all { it.status == HttpStatusCode.OK }, "the searches holding the permits complete")
+                            refused
+                        }
+                    } finally {
+                        holder.rollback()
+                    }
+                }
+                assertEquals(HttpStatusCode.TooManyRequests, refused.status)
+                assertEquals(ProblemTypes.SEARCH_BUSY, refused.body<ProblemDetail>().type)
+                assertNotNull(
+                    capture.awaitEvent {
+                        it.message == "search.busy" && it.hasKeyValue("byUserId", greedy.id.toLong()) && it.hasKeyValue("limit", "user")
+                    },
+                )
+                assertEquals(1, greedy.client.search(term).total, "the share is back")
+            }
+        }
+
+    @Test
+    fun `a user's share is half the process cap and never below one`() {
+        assertEquals(listOf(1, 1, 1, 2, 2, 8), listOf(1, 2, 3, 4, 5, 16).map(::searchesPerUser))
     }
 
     /** A plain Exposed `insert` answers `RETURNING *`: with the stored `search` vector that would ride back on every create. */

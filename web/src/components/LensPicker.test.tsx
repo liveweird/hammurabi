@@ -212,7 +212,7 @@ describe("LensPicker", () => {
     expect(await screen.findByText("Give the lens a name")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Dup");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("You already have a lens with this name, or you have reached the limit of 50 lenses.")).toBeInTheDocument();
+    expect(await screen.findByText("You already have a lens with this name.")).toBeInTheDocument();
     // The dialog stays open to correct the name.
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -270,7 +270,7 @@ describe("LensPicker", () => {
   test.each([
     [403, "Only the creator can change a shared lens."],
     [404, "This lens no longer exists."],
-    [409, "You already have a lens with this name, or you have reached the limit of 50 lenses."],
+    [409, "You already have a lens with this name."],
     [500, "Saving the lens failed (500)"],
   ])("a failed overwrite (%i) is said in fixed words", async (status, message) => {
     serve((method) => (method === "PUT" ? problem(status) : null));

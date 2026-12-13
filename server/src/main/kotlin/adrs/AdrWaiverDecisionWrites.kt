@@ -125,9 +125,9 @@ private suspend fun AdrWaiverService.requireApprovable(adrId: UInt, adr: WaiverA
         throw ConflictException("This asset already has an approved waiver in force on this ADR", ProblemTypes.WAIVER_DUPLICATE)
     }
     if (inForce.size >= MAX_WAIVERS_IN_FORCE) {
-        throw ConflictException("An ADR holds at most $MAX_WAIVERS_IN_FORCE waivers in force")
+        throw ConflictException("An ADR holds at most $MAX_WAIVERS_IN_FORCE waivers in force", ProblemTypes.WAIVER_IN_FORCE_LIMIT)
     }
     if (!fitsWaiverSetBudget(estimatedWaiverSetBytes(adrId, today, row[waivers.id].value, appUrlLength))) {
-        throw ConflictException("The ADR's waivers would exceed what Toadie accepts")
+        throw ConflictException("The ADR's waivers would exceed what Toadie accepts", ProblemTypes.WAIVER_SET_TOO_LARGE)
     }
 }

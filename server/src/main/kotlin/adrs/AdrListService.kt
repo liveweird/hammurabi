@@ -1,6 +1,7 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.PerUserSlots
 import ch.nokillswit.infra.db.SearchBudget
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.budgetedTransaction
@@ -29,6 +30,9 @@ private val LIST_COLUMNS = with(AdrService.Adrs) {
     listOf(id, number, name, status, expiresOn, revision, createdAt, updatedAt, statusChangedAt)
 }
 
+/** How many of [maxConcurrent] search permits one user may hold at once: half of them, and always at least one. */
+fun searchesPerUser(maxConcurrent: Int): Int = (maxConcurrent / 2).coerceAtLeast(1)
+
 /** The page ceiling of a search: a row carries two headlines, and `ts_headline` is the expensive call (the shared maximum is 100). */
 const val MAX_SEARCH_PAGE_SIZE = 20
 
@@ -40,7 +44,9 @@ const val MAX_SEARCH_PAGE_SIZE = 20
  * way a statement timeout may be set, is the time LEFT): a statement past it, or a deadline spent between two statements, is the typed
  * `429` `search-timeout`, audited `search.timeout` with ids only, and the throwable is never logged (a database failure's message can
  * echo the term). At most [maxConcurrent] searches run in this process at once: the next one is refused AT ONCE with the typed `429`
- * `search-busy` (a `tryAcquire`, never a wait, before any pool connection is asked for), audited `search.busy`. The term itself reaches no
+ * `search-busy` (a `tryAcquire`, never a wait, before any pool connection is asked for), audited `search.busy`. One user holds at most
+ * [searchesPerUser] of those permits (half of [maxConcurrent], at least one), so one account cannot occupy them all: over its share is the
+ * same `search-busy` `429`. The term itself reaches no
  * log, no audit line and no problem detail.
  */
 class AdrListService(
@@ -53,6 +59,7 @@ class AdrListService(
     private val clock: () -> Long = System::nanoTime,
 ) {
     private val permits = Semaphore(maxConcurrent)
+    private val userShare = PerUserSlots(searchesPerUser(maxConcurrent))
     private val adrs = AdrService.Adrs
 
     suspend fun list(filter: AdrListFilter, paging: PageRequest, callerUserId: UInt): AdrListResult =
@@ -78,8 +85,13 @@ class AdrListService(
             transactionIsolation = IsolationLevel.REPEATABLE_READ,
             readOnly = true,
         ) { block(null, null) }
+        if (!userShare.tryAcquire(callerUserId)) {
+            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to "user")
+            throw searchBusy()
+        }
         if (!permits.tryAcquire()) {
-            audit("search.busy", "byUserId" to callerUserId.toLong())
+            userShare.release(callerUserId)
+            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to "process")
             throw searchBusy()
         }
         try {
@@ -90,6 +102,7 @@ class AdrListService(
             }
         } finally {
             permits.release()
+            userShare.release(callerUserId)
         }
     }
 

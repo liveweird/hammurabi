@@ -61,6 +61,14 @@ class TeamTest {
     }
 
     @Test
+    fun `an over-long name filter is a 400 at the stored limit of 100 characters (C-DRY-3)`() = testApplication {
+        usePostgresTestcontainer()
+        val client = seededClient("teamfilter")
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/teams?name=${"t".repeat(100)}").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/teams?name=${"t".repeat(101)}").status)
+    }
+
+    @Test
     fun `admin CRUD round-trips - create, read, list, rename, delete`() = testApplication {
         usePostgresTestcontainer()
         val admin = seededClient("teamcrud", UserRole.ADMIN)

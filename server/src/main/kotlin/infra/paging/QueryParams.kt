@@ -24,6 +24,17 @@ fun Parameters.singleValue(name: String): String? {
 /** The param's value, or null when absent or blank. */
 fun Parameters.optionalString(name: String): String? = singleValue(name)?.takeIf { it.isNotBlank() }
 
+/**
+ * [optionalString] for a free-text filter needle: more than [maxLength] code points (what the spec's `maxLength` counts) is a 400, so a
+ * megabyte needle never reaches the database's `LIKE` (a filter on a column cannot match a value longer than the column holds anyway).
+ */
+fun Parameters.optionalBoundedString(name: String, maxLength: Int): String? =
+    optionalString(name)?.also {
+        if (it.codePointCount(0, it.length) > maxLength) {
+            throw BadRequestException("Parameter '$name' must be at most $maxLength characters")
+        }
+    }
+
 /** An unsigned-id param (the `?teamId=` shape): null when absent, 400 when not a non-negative integer. */
 fun Parameters.optionalUInt(name: String): UInt? =
     optionalString(name)?.let { it.toUIntOrNull() ?: throw BadRequestException("Invalid $name: $it") }

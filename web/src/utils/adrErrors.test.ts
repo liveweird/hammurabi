@@ -18,7 +18,6 @@ describe("ADR write errors", () => {
   test("an unaccepted successor and the accept's own refusals have their words", () => {
     expect(adrWriteError(problem(409, "urn:hammurabi:problem:successor-not-accepted"), t, "transition")).toMatch(/has to accept it first/);
     expect(adrWriteError(problem(404), t, "accept")).toMatch(/not pending any more/);
-    expect(adrWriteError(problem(409), t, "accept")).toMatch(/not in force yet/);
     expect(adrWriteError(problem(403), t, "accept")).toBe("Your role on this ADR does not allow this.");
   });
 
@@ -35,15 +34,42 @@ describe("ADR write errors", () => {
     expect(adrWriteError(problem(409, "urn:hammurabi:problem:illegal-transition"), t, "transition")).toMatch(/cannot move there/);
   });
 
+  test("the successor link's three typed refusals each have their own sentence, and none is a stale page", () => {
+    const type = (name: string) => `urn:hammurabi:problem:${name}`;
+    expect(adrWriteError(problem(409, type("successor-cycle")), t, "supersedes")).toMatch(/would close a loop/);
+    expect(adrWriteError(problem(409, type("successor-rival")), t, "supersedes")).toMatch(/already has another successor on its way/);
+    expect(adrWriteError(problem(409, type("successor-chain-too-deep")), t, "supersedes")).toMatch(/more than 100 replaced decisions/);
+    for (const name of ["successor-cycle", "successor-rival", "successor-chain-too-deep", "predecessor-not-in-force"]) {
+      expect(adrConflict(problem(409, type(name))), name).toBeNull();
+    }
+    // Typed 409s answer by their type whatever status the page expected: a 400 with the same type is not one of them.
+    expect(adrWriteError(problem(400, type("successor-cycle")), t, "supersedes")).toMatch(/pick another ADR/);
+  });
+
+  test("an activation whose predecessor changed is a stale-page conflict of its own - never the name clash it used to read as", () => {
+    const changed = problem(409, "urn:hammurabi:problem:predecessor-changed");
+    expect(adrConflict(changed)).toBe("predecessorChanged");
+    expect(adrWriteError(changed, t, "transition")).toMatch(/The ADR this one replaces changed while you were making the move/);
+    expect(adrWriteError(changed, t, "transition")).not.toMatch(/name already exists/);
+  });
+
+  test("an accept on a predecessor that is not in force yet is the typed refusal", () => {
+    expect(adrWriteError(problem(409, "urn:hammurabi:problem:predecessor-not-in-force"), t, "accept")).toMatch(/not in force yet/);
+  });
+
   test("a discussion write has its own words: the closed window, the vanished entry and what to check", () => {
     expect(adrWriteError(problem(409, "urn:hammurabi:problem:discussion-closed"), t, "discussion")).toMatch(/status no longer takes this/);
     expect(adrWriteError(problem(404), t, "discussion")).toBe("This entry or its ADR no longer exists.");
     expect(adrWriteError(problem(400), t, "discussion")).toMatch(/at most 10,000 characters/);
   });
 
-  test("a plain 409 is a name clash - or, for the successor link, a loop or a rival; 403 and 404 have their own words", () => {
+  test("a plain 409 is a name clash on create and save only; 403 and 404 have their own words", () => {
     expect(adrWriteError(problem(409), t, "create")).toBe("An ADR with this name already exists.");
-    expect(adrWriteError(problem(409), t, "supersedes")).toMatch(/close a loop of successors/);
+    expect(adrWriteError(problem(409), t, "save")).toBe("An ADR with this name already exists.");
+    // Every other write's conflicts are typed, so an untyped one can only mean the page is stale - never a name clash.
+    for (const kind of ["transition", "supersedes", "accept", "waiver", "participants", "tags"] as const) {
+      expect(adrWriteError(problem(409), t, kind), kind).toMatch(/Someone else changed this ADR/);
+    }
     expect(adrWriteError(problem(403), t, "save")).toBe("Your role on this ADR does not allow this.");
     expect(adrWriteError(problem(404), t, "save")).toBe("This ADR no longer exists.");
   });
@@ -122,8 +148,11 @@ describe("the enforcement write and the conformance reads", () => {
     expect(limit).toMatch(/already have 20 waiver requests pending/);
     expect(limit).not.toMatch(/1,000|Revoke/);
     expect(adrWriteError(problem(409, type("waiver-settled")), t, "waiver")).toMatch(/Someone already decided, withdrew or ended this waiver/);
-    // The plain 409s (1000 in force, the size of the set) have no type.
-    expect(adrWriteError(problem(409), t, "waiver")).toMatch(/at most 1,000 in force/);
+    // The two caps of an approval are typed too, each in its own words, and neither is a stale page.
+    expect(adrWriteError(problem(409, type("waiver-in-force-limit")), t, "waiver")).toMatch(/already has 1,000 waivers in force/);
+    expect(adrWriteError(problem(409, type("waiver-set-too-large")), t, "waiver")).toMatch(/outgrow what Toadie accepts/);
+    expect(adrConflict(problem(409, type("waiver-in-force-limit")))).toBeNull();
+    expect(adrConflict(problem(409, type("waiver-set-too-large")))).toBeNull();
     expect(adrWriteError(problem(400), t, "waiver")).toMatch(/The server refused this/);
     expect(adrWriteError(problem(404), t, "waiver")).toBe("This ADR or waiver no longer exists.");
     expect(adrWriteError(problem(403), t, "waiver")).toBe("Your role on this ADR does not allow this.");

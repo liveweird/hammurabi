@@ -2,6 +2,7 @@ package ch.nokillswit.adrs
 
 import ch.nokillswit.authz.CallerPrincipal
 import ch.nokillswit.authz.ConflictException
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.revision.requireRevision
 import kotlinx.coroutines.flow.single
@@ -80,7 +81,9 @@ suspend fun AdrService.transition(
         // The predecessor whose row was locked with ours is the one the peek named: a link that moved in between would otherwise
         // supersede an ADR this transaction never locked.
         if (to == AdrStatus.ACTIVE && before.supersedesId != peeked) {
-            throw ConflictException("The ADR this one replaces changed while the move was made; read the ADR again and retry")
+            throw ConflictException(
+                "The ADR this one replaces changed while the move was made; read the ADR again and retry", ProblemTypes.PREDECESSOR_CHANGED,
+            )
         }
         val predecessor = if (to == AdrStatus.ACTIVE) successors.refOf(before.supersedesId) else null
         // The acceptance is read from the row locked above (never a peek), right after the revision, before the 400s.

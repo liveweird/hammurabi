@@ -144,6 +144,22 @@ class UserRoutesTest {
     }
 
     @Test
+    fun `an over-long name or email filter is a 400 at the stored limit, never a needle for the database (C-DRY-3)`() = testApplication {
+        usePostgresTestcontainer()
+        val (client, _) = adminClient()
+        // The limits are the stored ones (50 and 254 code points), the spec's `maxLength`: at the limit is fine, one more is a 400.
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/users?name=${"n".repeat(50)}").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/users?name=${"n".repeat(51)}").status)
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/users?email=${"e".repeat(254)}").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/users?email=${"e".repeat(255)}").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/users?name=${"n".repeat(100_000)}").status, "a megabyte-class needle")
+        // Code points, not UTF-16 units: 50 emoji are 100 units and still within the limit.
+        fun emoji(count: Int) = java.net.URLEncoder.encode("😀".repeat(count), Charsets.UTF_8)
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/users?name=${emoji(50)}").status)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/v1/users?name=${emoji(51)}").status)
+    }
+
+    @Test
     fun `GET by id is guarded before the read`() = testApplication {
         usePostgresTestcontainer()
         val (client, _) = adminClient()

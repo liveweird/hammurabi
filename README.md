@@ -313,7 +313,8 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `ADRS_EXPIRY_INTERVAL_SECONDS` | `3600` | How often the sweep runs, 1..86400 (validated on every boot). |
 | `ADRS_WAIVERS_REMINDER_DAYS` | `7` | A waiver in force whose last exempt day is this many days away or fewer tells its requester once per waiver and day (an extension re-arms it); `0` = off, 0..365, validated on every boot. Runs in the notification sweep and only with the Toadie integration on (`.claude/docs/adr-model.md` "Notifications"). |
 | `ADRS_EXPORT_MAX_ADRS` | `500` | The most ADRs one bulk export (`GET /api/v1/adrs/export`) holds; over it the export answers `400` before the first byte (`.claude/docs/adr-model.md` "Export"). |
-| `ADRS_EXPORT_MAX_CONCURRENT` | `2` | The most exports one process streams at once; past it the export answers a typed `429`. |
+| `ADRS_EXPORT_MAX_CONCURRENT` | `2` | The most exports one process streams at once (one user holds at most one of them); past it the export answers a typed `429`. |
+| `ADRS_EXPORT_DEADLINE_SECONDS` | `300` | How long one bulk export may stream (1..3600); past it the stream is cut (the download fails, the slot is freed) and `export.timeout` is audited. |
 | `NOTIFICATIONS_RETENTION_DAYS` | `90` | How long a notice is kept before the sweep deletes it, 1..3650. |
 | `NOTIFICATIONS_SWEEP_INTERVAL_SECONDS` | `60` | How often the notification sweep wakes (reminders, the digest, the purge), 10..3600. |
 | `NOTIFICATIONS_SWEEP_ENABLED` | `true` | `false` starts no notification sweep (the test harness); the keys are validated either way. |

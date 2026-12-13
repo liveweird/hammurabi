@@ -2,7 +2,7 @@ import type { ParseKeys, TFunction } from "i18next";
 import { ApiError } from "../api/http";
 import { loadErrorMessage, saveErrorMessage } from "./saveError";
 
-/** The typed 409 problems the ADR writes answer (`ProblemTypes.kt`); every other 409 is `about:blank` (a name clash). */
+/** The typed 409 problems the ADR writes answer (`ProblemTypes.kt`); the one 409 left `about:blank` is a name clash (create, save). */
 const REVISION_CONFLICT = "urn:hammurabi:problem:revision-conflict";
 const ILLEGAL_TRANSITION = "urn:hammurabi:problem:illegal-transition";
 const ADR_FROZEN = "urn:hammurabi:problem:adr-frozen";
@@ -12,6 +12,13 @@ const WAIVER_CLOSED = "urn:hammurabi:problem:waiver-closed";
 const WAIVER_DUPLICATE = "urn:hammurabi:problem:waiver-duplicate";
 const WAIVER_REQUEST_LIMIT = "urn:hammurabi:problem:waiver-request-limit";
 const WAIVER_SETTLED = "urn:hammurabi:problem:waiver-settled";
+const WAIVER_IN_FORCE_LIMIT = "urn:hammurabi:problem:waiver-in-force-limit";
+const WAIVER_SET_TOO_LARGE = "urn:hammurabi:problem:waiver-set-too-large";
+const PREDECESSOR_CHANGED = "urn:hammurabi:problem:predecessor-changed";
+const PREDECESSOR_NOT_IN_FORCE = "urn:hammurabi:problem:predecessor-not-in-force";
+const SUCCESSOR_CYCLE = "urn:hammurabi:problem:successor-cycle";
+const SUCCESSOR_RIVAL = "urn:hammurabi:problem:successor-rival";
+const SUCCESSOR_CHAIN_TOO_DEEP = "urn:hammurabi:problem:successor-chain-too-deep";
 /** The typed 429 of everything the conformance service's shared limit causes; our own `adr-write` bucket's 429 is a plain one. */
 const TOADIE_BUSY = "urn:hammurabi:problem:toadie-busy";
 /** The typed 503 of every call that got no answer from the conformance service (or a deployment without it). */
@@ -21,7 +28,9 @@ const TOADIE_UNAVAILABLE = "urn:hammurabi:problem:toadie-unavailable";
  * What went stale or is still missing under a write: the document moved on, the content froze, the lifecycle map refused the move, the
  * status closed the discussion, the decision a successor replaces has not accepted it yet, or a waiver write met the window (the ADR is not
  * in force, has no scope or the integration is off), a request already pending or in force for the asset, the most pending requests one
- * person may hold on the ADR, or a waiver that moved on.
+ * person may hold on the ADR, a waiver that moved on, or the ADR an activation replaces having changed under the move. (The refusals that
+ * are not a stale page - the successor link's loop, rival and depth, the waiver caps, a predecessor not in force - are
+ * `REFUSAL_KEY_BY_TYPE`: a red sentence, no reload.)
  */
 export type AdrConflict =
   | "revision"
@@ -32,7 +41,8 @@ export type AdrConflict =
   | "waiverClosed"
   | "waiverDuplicate"
   | "waiverRequestLimit"
-  | "waiverSettled";
+  | "waiverSettled"
+  | "predecessorChanged";
 
 const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
   [REVISION_CONFLICT]: "revision",
@@ -44,6 +54,20 @@ const CONFLICT_BY_TYPE: Record<string, AdrConflict> = {
   [WAIVER_DUPLICATE]: "waiverDuplicate",
   [WAIVER_REQUEST_LIMIT]: "waiverRequestLimit",
   [WAIVER_SETTLED]: "waiverSettled",
+  [PREDECESSOR_CHANGED]: "predecessorChanged",
+};
+
+/**
+ * The typed 409s that refuse what was asked and say why, with nothing to reload: the page is current, the choice is not possible. Each has
+ * its own fixed sentence, told apart by the problem type, never the detail text.
+ */
+const REFUSAL_KEY_BY_TYPE: Record<string, ParseKeys> = {
+  [SUCCESSOR_CYCLE]: "adrs.error.successorCycle",
+  [SUCCESSOR_RIVAL]: "adrs.error.successorRival",
+  [SUCCESSOR_CHAIN_TOO_DEEP]: "adrs.error.successorChainTooDeep",
+  [PREDECESSOR_NOT_IN_FORCE]: "adrs.error.acceptConflict",
+  [WAIVER_IN_FORCE_LIMIT]: "conformance.waivers.error.inForceLimit",
+  [WAIVER_SET_TOO_LARGE]: "conformance.waivers.error.setTooLarge",
 };
 
 /** The typed conflict of a failed write, or null (not a 409, or an untyped one such as a name clash). */
@@ -111,22 +135,18 @@ const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
   waiverDuplicate: "conformance.waivers.error.duplicate",
   waiverRequestLimit: "conformance.waivers.error.requestLimit",
   waiverSettled: "conformance.waivers.error.settled",
+  predecessorChanged: "adrs.error.predecessorChanged",
 };
 
-/** The untyped 409 of the writes that have their own meaning for it; every other write's is a name clash. */
-const UNTYPED_CONFLICT: Partial<Record<AdrWriteKind, ParseKeys>> = {
-  supersedes: "adrs.error.supersedesConflict",
-  accept: "adrs.error.acceptConflict",
-  // Every conflict of the enforcement PUT is typed; an untyped one can only mean the page is stale.
-  enforcement: "adrs.error.revisionConflict",
-  // The plain 409s of an approval: 1,000 waivers in force, or a set too large for Toadie (revoking one makes room).
-  waiver: "conformance.waivers.error.capacity",
-};
+/** The writes whose one untyped 409 is a name clash (a unique violation); every conflict of the other writes is typed. */
+const NAME_CLASH_KINDS: ReadonlySet<AdrWriteKind> = new Set<AdrWriteKind>(["create", "save"]);
 
 /** The fixed words of a failed ADR write — never the server's text. */
 export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): string {
   const conflict = adrConflict(err);
   if (conflict) return t(CONFLICT_KEY[conflict]);
+  const refusal = err instanceof ApiError && err.status === 409 ? REFUSAL_KEY_BY_TYPE[err.type ?? ""] : undefined;
+  if (refusal) return t(refusal);
   return saveErrorMessage(err, t, {
     // The per-user `adr-write` bucket (120/min) is a plain 429: say what to do, not just the status. Toadie's busyness (the `scope-check`
     // bucket, its own 429, our cap on calls to it) is the typed `toadie-busy` 429 of ANY write that asks it (a move to review, the
@@ -134,9 +154,9 @@ export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): s
     tooManyRequests: isToadieBusy(err) ? "adrs.error.conformanceBusy" : "common.error.tooManyRequests",
     forbidden: kind === "participants" ? "adrs.error.participantsForbidden" : "adrs.error.forbidden",
     notFound: NOT_FOUND[kind],
-    // The untyped 409s: a name clash (create, save), a successor link that closes a cycle / meets a rival successor, or an accept on an
-    // ADR that is not in force yet.
-    conflict: UNTYPED_CONFLICT[kind] ?? "adrs.error.nameTaken",
+    // The one untyped 409: a name clash (create, save). Every other write's conflict is typed above; an untyped one there can only
+    // mean the page is stale.
+    conflict: NAME_CLASH_KINDS.has(kind) ? "adrs.error.nameTaken" : "adrs.error.revisionConflict",
     // The typed 503 of a write that needs Toadie's verdict (`urn:hammurabi:problem:toadie-unavailable`): the move to review of an ADR with a scope.
     unavailable: "adrs.error.conformanceUnavailable",
     invalid: kind === "detach" || kind === "accept" ? undefined : INVALID[kind],

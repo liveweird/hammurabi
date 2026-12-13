@@ -8,7 +8,8 @@ package ch.nokillswit.infra
  * in the same commit. Every other problem is `about:blank`. Adder's fifteen types are chat problems (room-busy, search-timeout, ...):
  * the ADR increments add their own here as they arrive (0.2.0: the illegal lifecycle move and the content freeze; 0.3.0: a closed
  * discussion; 0.5.0: the search's timeout and busy; 1.4.0: the conformance service's unavailability and busyness; 1.7.0: the waiver
- * conflicts; 1.9.0: the three Okta identity conflicts).
+ * conflicts; 1.9.0: the three Okta identity conflicts; 1.9.6: the nine conflicts that were plain 409s - the successor link's
+ * cycle, rival and depth, the predecessor not in force or changed, the waiver caps, the lens limit and the tag's owner).
  */
 object ProblemTypes {
     /** A stale `X-Expected-Revision` (409). */
@@ -84,10 +85,38 @@ object ProblemTypes {
     /** Another active account already holds this Okta identity (409; `users/SsoIdentity.kt`). */
     const val SSO_IDENTITY_CONFLICT = "urn:hammurabi:problem:sso-identity-conflict"
 
+    /** A successor link that would close a cycle (409; `adrs/AdrSuccessorService.kt`): the chain it names loops back to this ADR. */
+    const val SUCCESSOR_CYCLE = "urn:hammurabi:problem:successor-cycle"
+
+    /** The chosen predecessor already has another successor in play (409; `adrs/AdrSuccessorService.kt`). */
+    const val SUCCESSOR_RIVAL = "urn:hammurabi:problem:successor-rival"
+
+    /** The chain of predecessors above the chosen one is longer than the walk takes (409; `adrs/SuccessorGraph.kt`, 100). */
+    const val SUCCESSOR_CHAIN_TOO_DEEP = "urn:hammurabi:problem:successor-chain-too-deep"
+
+    /** A successor cannot be accepted while its predecessor is not `ACTIVE` yet (409; `adrs/AdrLinkWrites.kt`). */
+    const val PREDECESSOR_NOT_IN_FORCE = "urn:hammurabi:problem:predecessor-not-in-force"
+
+    /** The ADR an activation replaces changed while the move was made (409; `adrs/AdrTransitions.kt`): read the ADR again and retry. */
+    const val PREDECESSOR_CHANGED = "urn:hammurabi:problem:predecessor-changed"
+
+    /** An ADR already holds the most waivers in force (409; `adrs/AdrWaiverDecisionWrites.kt`): revoke one, or wait for one to end. */
+    const val WAIVER_IN_FORCE_LIMIT = "urn:hammurabi:problem:waiver-in-force-limit"
+
+    /** The ADR's waivers would outgrow what the conformance service accepts (409; `adrs/AdrWaiverDecisionWrites.kt`). */
+    const val WAIVER_SET_TOO_LARGE = "urn:hammurabi:problem:waiver-set-too-large"
+
+    /** The caller already keeps the most saved filters a person may (409; `lenses/LensService.kt`). */
+    const val LENS_LIMIT = "urn:hammurabi:problem:lens-limit"
+
+    /** A tag a category claims already belongs to another live category (409; `tags/TagCategoryService.kt`). */
+    const val TAG_OWNED = "urn:hammurabi:problem:tag-owned"
+
     /** Every registered URI; the spec's list and the main sources are diffed against it. */
     val ALL: Set<String> = setOf(
         REVISION_CONFLICT, ILLEGAL_TRANSITION, ADR_FROZEN, DISCUSSION_CLOSED, SEARCH_TIMEOUT, SEARCH_BUSY, EXPORT_BUSY,
         SUCCESSOR_NOT_ACCEPTED, LAST_ADMINISTRATOR, TOADIE_UNAVAILABLE, TOADIE_BUSY, WAIVER_CLOSED, WAIVER_DUPLICATE, WAIVER_REQUEST_LIMIT,
-        WAIVER_SETTLED, SSO_DISABLED, SSO_INELIGIBLE, SSO_IDENTITY_CONFLICT,
+        WAIVER_SETTLED, SSO_DISABLED, SSO_INELIGIBLE, SSO_IDENTITY_CONFLICT, SUCCESSOR_CYCLE, SUCCESSOR_RIVAL, SUCCESSOR_CHAIN_TOO_DEEP,
+        PREDECESSOR_NOT_IN_FORCE, PREDECESSOR_CHANGED, WAIVER_IN_FORCE_LIMIT, WAIVER_SET_TOO_LARGE, LENS_LIMIT, TAG_OWNED,
     )
 }

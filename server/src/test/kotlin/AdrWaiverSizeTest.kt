@@ -3,6 +3,7 @@ package ch.nokillswit
 import ch.nokillswit.adrs.WAIVER_SET_BYTE_LIMIT
 import ch.nokillswit.adrs.WAIVER_SET_SAFETY_MARGIN
 import ch.nokillswit.adrs.WaiverState
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.mail.MailAppUrlKey
 import ch.nokillswit.plugins.ProblemDetail
 import io.ktor.client.call.body
@@ -14,9 +15,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * An approval that would take the set past what Toadie accepts (4 MiB, a `413` beyond) is a plain `409` while it still fits: the
- * sweep's builder refuses an oversize set for good, after which even a revocation could never be sent and nobody would be told
- * (`adrs/AdrWaiverSize.kt`, `authorization.md`: the order of an approval's checks).
+ * An approval that would take the set past what Toadie accepts (4 MiB, a `413` beyond) is the typed `409` `waiver-set-too-large` while it
+ * still fits: the sweep's builder refuses an oversize set for good, after which even a revocation could never be sent and nobody would be
+ * told (`adrs/AdrWaiverSize.kt`, `authorization.md`: the order of an approval's checks).
  */
 class AdrWaiverSizeTest {
     private val wide = "€".repeat(2000) // 6000 bytes of UTF-8
@@ -52,7 +53,7 @@ class AdrWaiverSizeTest {
             }
             val response = assertNotNull(refused, "the budget was never reached")
             val problem = response.body<ProblemDetail>()
-            assertEquals("about:blank", problem.type, "a plain 409, no typed problem")
+            assertEquals(ProblemTypes.WAIVER_SET_TOO_LARGE, problem.type)
             assertTrue("exceed what Toadie accepts" in problem.detail.orEmpty(), problem.detail)
             assertEquals("REQUESTED", rawWaiverState(refusedId))
             val revision = rawWaiverRevision(adr.id)

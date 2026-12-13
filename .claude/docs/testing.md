@@ -14,7 +14,7 @@ else fails any build that runs the `test` task; default 1; CI and `scripts/gates
 Each fork is its own JVM with its OWN container and fixture singletons, so every "shared suite" rule in this doc holds
 per fork, never across forks: a test must never assume another class ran before it on the same JVM, or that a class
 ran at all in this one. Class order is not a contract (with `-Pforks>=2` the classes are weight-balanced from
-`server/test-weights.tsv`; refresh it with `node scripts/timings/local-times.mjs test-weights` after a full run — the committed file is the donor's, pruned, until re-measured).
+`server/test-weights.tsv`; refresh it with `node scripts/timings/local-times.mjs test-weights` after a full run).
 `PostgresTestSupport` migrates the container itself on start, so a fixture or raw-JDBC helper never needs its own
 "has Flyway run yet?" guard. Test classes are selected by file name (`**/*Test.class`, `TestClassNamingTest`).
 **A hung fork is thread-dumped and killed, not waited for** (`-PtestStallMinutes`, 1..60, default 5; dumps in

@@ -46,7 +46,7 @@ node scripts/timings/local-times.mjs record web-gates -- sh -c 'cd web && npm ru
 node scripts/timings/local-times.mjs report                       # latest / median 5 / previous 5 / flags
 node scripts/timings/local-times.mjs slow-tests                   # top classes + cases from server/build/test-results/test
 node scripts/timings/local-times.mjs slow-tests --forks 2         # + the fork-balance block (needs a weights file, see "Fork balancing" below)
-node scripts/timings/local-times.mjs test-weights                 # per-class weights of a full run -> server/test-weights.tsv (the committed file is the donor's, pruned)
+node scripts/timings/local-times.mjs test-weights                 # per-class weights of a full run -> server/test-weights.tsv
 ```
 
 **The one entry point — `scripts/gates.sh [server|web|e2e|all]`** (default `all`) runs the gates the way CI does,
@@ -102,8 +102,7 @@ orients you):
 Every row cites its measurement in the JSON; the nightly `e2e` rows rest on one run and the local `e2e-playwright` on the CI step, so re-baseline them after a few more. The rule for changing one is below ("Review cadence").
 
 **Fork balancing (ported).** The `-Pforks` default is 1; `scripts/gates.sh` runs 2 (`HAMMURABI_FORKS`, 1..3) and CI runs `-Pforks=2` (`TEST_FORKS`). The class order is weight-balanced from
-`server/test-weights.tsv` (`test-fixtures.md` "Balanced fork order"); the committed weights are the donor's, pruned to Hammurabi's classes, so **re-measure them** after the first full
-local run (`node scripts/timings/local-times.mjs test-weights`) and again whenever the CI summary's fork-balance block warns.
+`server/test-weights.tsv` (`test-fixtures.md` "Balanced fork order"); the committed weights were re-measured on this repository at 1.9.4 (210 classes, `-Pforks=2`), so **re-measure them** (`node scripts/timings/local-times.mjs test-weights`) whenever the CI summary's fork-balance block warns or the gate's drift list grows.
 
 ## Investigation log
 

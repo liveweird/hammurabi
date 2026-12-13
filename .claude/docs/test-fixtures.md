@@ -70,8 +70,7 @@ set equals the plain tree's. The order comes from `balancedCandidateOrder`: clas
 (ties by name), dealt greedily to the least loaded fork that still has a free slot (each fork's slot count is capped
 at its round-robin share, so the interleaving reproduces the plan), then position `p` takes fork `p % forks`'s next
 class. The weights are `server/test-weights.tsv` (`<FQN><TAB><seconds>`, suite time minus the fixture-cost markers,
-written by `local-times.mjs test-weights` from a full run; the committed file is the donor's, pruned to Hammurabi's classes — re-measure it once the suite has run on
-this repository). Degradation: a missing or unparseable file warns once and keeps the alphabetical order; a class not in the file weighs the average; a deleted class's row is
+written by `local-times.mjs test-weights` from a full run; re-measured at 1.9.4 over all 210 classes of a `-Pforks=2` run: `ForkWarmup3..8Test` never run there, so they weigh the average, and they are pinned first anyway). Degradation: a missing or unparseable file warns once and keeps the alphabetical order; a class not in the file weighs the average; a deleted class's row is
 ignored. `--tests` filters work unchanged. The file is not a task input (only the class trees are). A red local rerun is reordered by Gradle's `RunPreviousFailedFirst` (failed
 classes go first), so the balance is off for that rerun. `slow-tests --forks N --weights server/test-weights.tsv` prints the fork-balance block (span vs sum / N, drift of measured
 against recorded weights; the CI `server` job and `scripts/gates.sh` run it).

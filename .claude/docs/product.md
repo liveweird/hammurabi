@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.4** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie, the `NOT_APPLICABLE` conformance status and an absolute limit on Okta sessions; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.9.5** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie, the `NOT_APPLICABLE` conformance status, an absolute limit on Okta sessions with a warning before it and re-authentication at it, and dormant identities shown as inactive; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -142,6 +142,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.9.5 — Okta sessions warn before they end (2026-12-14)
+
+The user's three Okta decisions of 2026-12-13. (1) A dormant identity (Okta sign-in off, another issuer, an ADMIN or email-MFA account) is kept and shown **Inactive** with its reasons (`inactiveReasons` on the ADMIN identity read) and works again when the reason goes away. (2) `LoginResponse.sessionExpiresAt` (informational, Okta sessions only) drives an orange notice five minutes before the end, a past-tense notice after it, and the "time limit reached" wording on the sign-in page in every tab; the server alone ends a session. (3) Every authorization request carries `max_age` = `SSO_SESSION_MAX_HOURS` in seconds and the ID token must carry an `auth_time` no older (60 s leeway; `auth_time_missing` / `auth_time_too_old`). Also: `user.roles_changed`, `user.features_changed` and `user.updated` are judged against the row read under the lock (a concurrent ADMIN write could land a change unaudited), the stored issuer is compared at the exchange, and the checkup's tier-2 batches 1 to 3 (race tests, the server tidy, AA contrast for filled buttons and status text). No migration.
 
 ### v1.9.4 — Okta sessions end after 12 hours (2026-12-13)
 

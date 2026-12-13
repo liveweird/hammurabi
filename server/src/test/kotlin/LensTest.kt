@@ -363,6 +363,29 @@ class LensTest {
     }
 
     @Test
+    fun `an ADMIN never reads a private lens - not by id, not in any list - and still reads and lists a PUBLIC one`() = testApplication {
+        usePostgresTestcontainer()
+        val owner = adrActor("lens-admin-o")
+        val admin = adrActor("lens-admin-a", UserRole.ADMIN)
+        val private = owner.client.save(request(visibility = LensVisibility.PRIVATE))
+        val public = owner.client.save(request(visibility = LensVisibility.PUBLIC))
+
+        // By id: the same 404 as an unknown lens (the existence of a private one is not disclosed), the owner reads it.
+        assertEquals(HttpStatusCode.NotFound, admin.client.get("$path/${private.id}").status)
+        assertEquals(HttpStatusCode.NotFound, admin.client.get("$path/999999").status)
+        assertEquals(HttpStatusCode.OK, owner.client.get("$path/${private.id}").status)
+        // In the list: whatever the filters, the owner's lenses an ADMIN sees are the PUBLIC one alone.
+        for (query in listOf("", "mine=false", "visibility=PRIVATE", "visibility=PUBLIC", "mine=false&visibility=PRIVATE")) {
+            val theirs = admin.client.lenses(query).items.filter { it.createdById == owner.id }
+            assertTrue(private.id !in theirs.map { it.id }, "a private lens is not listed for an ADMIN ($query)")
+            assertTrue(theirs.all { it.visibility == LensVisibility.PUBLIC }, query)
+        }
+        assertEquals(listOf(public.id), admin.client.lenses("mine=false").items.filter { it.createdById == owner.id }.map { it.id })
+        val seen = admin.client.get("$path/${public.id}").body<LensResponse>()
+        assertTrue(!seen.canEdit && seen.canDelete, "a PUBLIC lens: read and delete, never edit")
+    }
+
+    @Test
     fun `the audit trail names ids and the visibility, never the name or the filters`() = testApplication {
         usePostgresTestcontainer()
         val owner = adrActor("lens-audit")

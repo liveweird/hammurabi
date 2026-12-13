@@ -111,6 +111,35 @@ class AdrExportStreamTest {
     }
 
     @Test
+    fun `a refused bulk export gives its slot back - with the cap at one, no refusal leaves the next export busy`() = testApplication {
+        configureApp("adrs.export.maxConcurrent" to "1", "adrs.export.maxAdrs" to "2")
+        startApplication()
+        val cast = adrCast()
+        val tag = marker()
+        val kept = List(3) { cast.driver.raise("$tag n$it") }
+        val url = "/api/v1/adrs/export?q=${encoded(tag)}"
+        // Each refusal is judged by the plan AFTER the slot is taken: a leaked slot would make the request after it a 429 export-busy.
+        val refusals = listOf(
+            url to "over the cap",
+            "$url&status=NOT_A_STATUS" to "an unknown status",
+            "$url&q=${encoded(tag)}" to "a repeated scalar key",
+        )
+        withAuditCapture { capture ->
+            for ((refused, why) in refusals) {
+                val response = cast.stranger.client.get(refused)
+                assertEquals(HttpStatusCode.BadRequest, response.status, why)
+                assertEquals(0, capture.events.count { it.message == "export.busy" }, "$why: the slot was free")
+            }
+            cast.driver.client.moveAdrNow(kept.last().id, AdrStatus.CANCELLED)
+            val exact = cast.stranger.client.get("$url&status=PROBLEM_RAISED")
+            assertEquals(HttpStatusCode.OK, exact.status, "the slot is free after three refusals")
+            assertTrue(hasCentralDirectory(exact.body<ByteArray>()))
+            assertEquals(HttpStatusCode.OK, cast.approver.client.get("$url&status=PROBLEM_RAISED").status, "and again")
+            assertEquals(0, capture.events.count { it.message == "export.busy" })
+        }
+    }
+
+    @Test
     fun `a bulk export past the process cap is refused at once with the typed 429 export-busy, and the slot returns when one ends`() =
         testApplication {
             configureApp("adrs.export.maxConcurrent" to "1")

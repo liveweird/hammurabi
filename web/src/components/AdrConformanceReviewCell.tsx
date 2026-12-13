@@ -5,6 +5,7 @@ import { clampText, hostLabel, resultFresh, reviewDue, safeToadieTime, verdictVi
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
 import classes from "../theme.module.css";
 import ConformanceLink from "./ConformanceLink";
+import { INK } from "../utils/inks";
 
 type ConformanceRecord = components["schemas"]["ConformanceRecord"];
 
@@ -86,12 +87,12 @@ export default function AdrConformanceReviewCell({
         </>
       )}
       {due !== null && (
-        <Text size="xs" c={due.overdue ? "orange.8" : "dimmed"}>
+        <Text size="xs" c={due.overdue ? INK.warning : "dimmed"}>
           {due.text}
         </Text>
       )}
       {fresh !== null && (
-        <Text size="xs" c={fresh.stale ? "orange.8" : "dimmed"}>
+        <Text size="xs" c={fresh.stale ? INK.warning : "dimmed"}>
           {fresh.text}
         </Text>
       )}

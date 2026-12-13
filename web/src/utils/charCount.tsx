@@ -1,5 +1,6 @@
 import { Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
+import { INK } from "./inks";
 
 /** nearLimit counters stay hidden until the text reaches this share of the limit. */
 const NEAR_LIMIT_RATIO = 0.8;
@@ -19,7 +20,7 @@ function shouldShowCharCount(current: number, max: number, mode: CharCountMode):
 function CharCount({ current, max }: { current: number; max: number }) {
   const { t } = useTranslation();
   return (
-    <Text size="xs" c={current > max ? "red" : "dimmed"} ta="right" component="span" display="block">
+    <Text size="xs" c={current > max ? INK.error : "dimmed"} ta="right" component="span" display="block">
       {t("common.charCount", { current, max })}
     </Text>
   );

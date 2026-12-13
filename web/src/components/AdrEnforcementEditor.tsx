@@ -21,6 +21,7 @@ import AdrEnforcementFields from "./AdrEnforcementFields";
 import AdrOverridesEditor from "./AdrOverridesEditor";
 import AdrScopePreview from "./AdrScopePreview";
 import AdrWriteError from "./AdrWriteError";
+import { INK } from "../utils/inks";
 
 /**
  * The "Applies to" form: the scope query (with Toadie's live preview under it), the enforcement mode and its fields, the comply-by day and,
@@ -98,7 +99,7 @@ export default function AdrEnforcementEditor({ adr, onClose }: { adr: AdrRespons
           onChange={(e) => change("scopeQuery", e.currentTarget.value)}
         />
         {values.scopeQuery.length >= MAX_SCOPE_QUERY_LENGTH * 0.8 && (
-          <Text size="xs" c={values.scopeQuery.length > MAX_SCOPE_QUERY_LENGTH ? "red" : "dimmed"} ta="right">
+          <Text size="xs" c={values.scopeQuery.length > MAX_SCOPE_QUERY_LENGTH ? INK.error : "dimmed"} ta="right">
             {t("common.charCount", { current: values.scopeQuery.length, max: MAX_SCOPE_QUERY_LENGTH })}
           </Text>
         )}

@@ -1,10 +1,13 @@
 // Axe accessibility smoke: WCAG 2.0/2.1 A+AA scans over the login screen, the authenticated list
-// and form pages, the detail pages of one API-seeded fixture team and ADR, and the overlays (a registry editor
-// modal) — where focus traps, aria-modal and labels actually live, and the app shell at a phone width
-// (the burger); the page sets run in the light scheme and again in the dark one. Owns: the fixture team and ADR
-// (unique `e2e-axe-*` names), created and deleted via the API.
+// and form pages, the detail pages of one API-seeded fixture team and ADR (light and dark), and the overlays and states a page
+// sweep never reaches (the registry modals, the notification drawer, the open filter panel, the lens editor, the status transition
+// modal, the participants editor, the Discussion, Lifecycle and Applies to tabs, the waivers and the request dialog) — where focus traps,
+// aria-modal and labels actually live, and the app shell at a phone width (the burger); the page sets run in the light scheme and again
+// in the dark one. Owns: the fixture team, ADR (with two discussion entries) and Contributor user, and, for the Applies to states, a
+// Driver, an Approver and an asset owner with one activated ADR and a waiver request (unique `e2e-axe-*` names), created and deleted via the API.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { apiAsAdmin, axeViolations, expect, expectScheme, login, type Scheme, test, uniqueText } from "./helpers";
+import { activateFor, appliesToTab, type Cast, type Person, raiseAdrFor, refreshUntil, scopeQuery } from "./conformance-helpers";
+import { apiAs, apiAsAdmin, axeViolations, createUserViaApi, deleteViaApi, expect, expectScheme, login, openFilters, type Scheme, test, uniqueText } from "./helpers";
 
 // No waivers: the theme's text/dimmed/ink tokens are AA-tested in web/src/theme.test.ts, so
 // the color-contrast rule runs for real here (Lettuce's posture, not Toadie's waiver). Fix a
@@ -12,6 +15,17 @@ import { apiAsAdmin, axeViolations, expect, expectScheme, login, type Scheme, te
 async function scan(page: Page, include?: string): Promise<void> {
   // Keep the assert readable on failure: one line per violation with the offending nodes.
   expect(await axeViolations(page, include)).toEqual([]);
+}
+
+// Overlays are scanned scoped to the dialog: the page behind them is inert, and the dialog is
+// where a missing label, a broken focus trap or a contrast slip would hide from the page sweep.
+// `toBeVisible` passes mid-transition; axe measures contrast against the fade-in's partial
+// opacity, so the scan waits for the dialog to settle at full opacity.
+async function settledDialog(page: Page): Promise<Locator> {
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS("opacity", "1");
+  return dialog;
 }
 
 test("login screen has no WCAG A/AA violations", async ({ page }) => {
@@ -95,6 +109,7 @@ test.describe("detail pages and overlays", () => {
   let teamName: string;
   let adrId: number;
   let adrName: string;
+  let recipient: Person;
 
   test.beforeAll(async () => {
     ({ api, userId: adminId } = await apiAsAdmin());
@@ -103,15 +118,31 @@ test.describe("detail pages and overlays", () => {
     expect(created.status(), await created.text()).toBe(201);
     teamId = (await created.json() as { id: number }).id;
     // An ADR with every section written and an expiry date, so the detail page scans with real content in all four side sections.
+    // A Contributor on it: the ADR page reads with a second person in the DACI section, and that person's bell holds a notice for the drawer scan.
+    recipient = await createUserViaApi(api, "e2e-axe-recipient");
     adrName = uniqueText("e2e-axe-adr");
     const adr = await api.post("/api/v1/adrs", {
-      data: { name: adrName, problem: "Which **queue** do we run?", context: "Context.", decision: "Decision.", alternatives: "Alternatives.", consequences: "Consequences.", expiresOn: "2099-12-31" },
+      data: {
+        name: adrName,
+        problem: "Which **queue** do we run?",
+        context: "Context.",
+        decision: "Decision.",
+        alternatives: "Alternatives.",
+        consequences: "Consequences.",
+        expiresOn: "2099-12-31",
+        participants: [{ userId: recipient.id, role: "CONTRIBUTOR" }],
+      },
     });
     expect(adr.status(), await adr.text()).toBe(201);
     adrId = (await adr.json() as { id: number }).id;
+    // Discussion entries, so the Discussion tab scans with a comment and an open question in it rather than its empty state.
+    for (const [kind, body] of [["COMMENT", "Has anyone benchmarked this?"], ["QUESTION", "Why not a managed queue?"]]) {
+      const posted = await api.post(`/api/v1/adrs/${adrId}/discussion`, { data: { kind, body } });
+      expect(posted.status(), await posted.text()).toBe(201);
+    }
   });
   test.afterAll(async () => {
-    for (const path of [`/api/v1/adrs/${adrId}`, `/api/v1/teams/${teamId}`]) {
+    for (const path of [`/api/v1/adrs/${adrId}`, `/api/v1/teams/${teamId}`, `/api/v1/users/${recipient.id}`]) {
       const response = await api.delete(path);
       expect([204, 404], `${path} -> ${response.status()}`).toContain(response.status());
     }
@@ -124,14 +155,24 @@ test.describe("detail pages and overlays", () => {
     { name: "the edit-user page", path: () => `/users/${adminId}/edit`, settled: (p) => p.getByRole("heading", { name: "Edit user" }) },
     { name: "the user-features page", path: () => `/users/${adminId}/features`, settled: (p) => p.getByRole("heading", { name: "Feature flags" }) },
   ];
-  for (const { name, path, settled } of DETAIL_PAGES) {
-    test(`${name} has no WCAG A/AA violations`, async ({ page }) => {
-      await login(page);
-      await page.goto(path());
-      await expect(settled(page)).toBeVisible();
-      await scan(page);
-    });
+  // The light pass keeps the original titles; the dark pass repeats the pages under a suffix, so a finding names its scheme.
+  function registerDetailPageScans(scheme: Scheme): void {
+    const suffix = scheme === "dark" ? " in the dark scheme" : "";
+    for (const { name, path, settled } of DETAIL_PAGES) {
+      test(`${name} has no WCAG A/AA violations${suffix}`, async ({ page }) => {
+        await login(page);
+        await page.goto(path());
+        await expect(settled(page)).toBeVisible();
+        await expectScheme(page, scheme);
+        await scan(page);
+      });
+    }
   }
+  registerDetailPageScans("light");
+  test.describe("dark scheme", () => {
+    test.use({ colorScheme: "dark" });
+    registerDetailPageScans("dark");
+  });
 
   test("the reset-password page has no WCAG A/AA violations", async ({ page }) => {
     await page.goto("/reset-password");
@@ -150,23 +191,157 @@ test.describe("detail pages and overlays", () => {
     await scan(page);
   });
 
-  // Overlays are scanned scoped to the dialog: the page behind them is inert, and the dialog is
-  // where a missing label, a broken focus trap or a contrast slip would hide from the page sweep.
-  // `toBeVisible` passes mid-transition; axe measures contrast against the fade-in's partial
-  // opacity, so the scan waits for the dialog to settle at full opacity.
-  async function settledDialog(page: Page): Promise<Locator> {
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveCSS("opacity", "1");
-    return dialog;
-  }
-
   test("a team editor modal has no WCAG A/AA violations", async ({ page }) => {
     await login(page);
     await page.goto("/teams");
     await page.getByRole("button", { name: "New team" }).click();
     const modal = await settledDialog(page);
     await expect(modal.getByRole("heading", { name: "New team" })).toBeVisible();
+    await scan(page, '[role="dialog"]');
+  });
+
+  test("the ADR list with its filter panel open has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto("/adrs");
+    await expect(page.getByRole("heading", { name: "ADRs" }).first()).toBeVisible();
+    await openFilters(page);
+    await expect(page.getByRole("textbox", { name: "Name or key" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Status" })).toBeVisible();
+    await scan(page);
+  });
+
+  test("the lens editor dialog has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    // With the fixture ADR's row on the list: the lens menu is rebuilt when the list lands, which would close a menu opened before.
+    await page.goto(`/adrs?q=${adrName}`);
+    await expect(page.getByRole("row").filter({ hasText: adrName })).toBeVisible();
+    await page.getByRole("button", { name: "Lens actions" }).click();
+    await page.getByRole("menuitem", { name: "Save current filters as lens…" }).click();
+    const modal = await settledDialog(page);
+    await expect(modal.getByRole("textbox", { name: "Name" })).toBeVisible();
+    await scan(page, '[role="dialog"]');
+  });
+
+  test("a tag category modal has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto("/tags");
+    await expect(page.getByRole("heading", { level: 2, name: "Tags" })).toBeVisible();
+    await page.getByRole("button", { name: "New category" }).click();
+    const modal = await settledDialog(page);
+    await expect(modal.getByRole("heading", { name: "New tag category" })).toBeVisible();
+    await scan(page, '[role="dialog"]');
+  });
+
+  test("a status transition confirmation modal has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto(`/adrs/${adrId}`);
+    await expect(page.getByRole("heading", { name: adrName })).toBeVisible();
+    await page.getByRole("region", { name: "Status" }).getByRole("button", { name: "Cancel ADR" }).click();
+    const modal = await settledDialog(page);
+    await expect(modal.getByRole("heading", { name: "Cancel this ADR?" })).toBeVisible();
+    await scan(page, '[role="dialog"]');
+  });
+
+  test("the participants editor has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto(`/adrs/${adrId}`);
+    await expect(page.getByRole("heading", { name: adrName })).toBeVisible();
+    await page.getByRole("region", { name: "DACI" }).getByRole("button", { name: "Edit participants", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Informed" })).toBeVisible();
+    await scan(page);
+  });
+
+  test("the Discussion tab with entries has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto(`/adrs/${adrId}`);
+    await expect(page.getByRole("heading", { name: adrName })).toBeVisible();
+    await page.getByRole("tab", { name: /^Discussion/ }).click();
+    await expect(page.getByText("Has anyone benchmarked this?")).toBeVisible();
+    await expect(page.getByText("Why not a managed queue?")).toBeVisible();
+    await scan(page);
+  });
+
+  test("the Lifecycle tab has no WCAG A/AA violations", async ({ page }) => {
+    await login(page);
+    await page.goto(`/adrs/${adrId}`);
+    await expect(page.getByRole("heading", { name: adrName })).toBeVisible();
+    await page.getByRole("tab", { name: "Lifecycle" }).click();
+    await expect(page.getByRole("img", { name: /This ADR is: Problem raised\./ })).toBeVisible();
+    await scan(page);
+  });
+
+  test("the notification drawer with a notice has no WCAG A/AA violations", async ({ page }) => {
+    // The Contributor seat the fixture ADR gave this person is the notice.
+    await login(page, recipient.email, recipient.password);
+    await page.getByRole("button", { name: /^Notifications \(\d+ unseen\)$/ }).click();
+    const drawer = await settledDialog(page);
+    await expect(drawer.getByRole("link", { name: /gave you a role on/ })).toBeVisible();
+    await scan(page, '[role="dialog"]');
+  });
+});
+
+// The Applies to states need the stack's fake Toadie (the `e2e` compose profile, e2e/README.md "The fake Toadie"): the tab exists on every ADR
+// page only while the integration is on, and a delivered rule gives it records. One activated ADR with a scope, a Driver, an Approver and an
+// asset owner who has asked for a waiver; the admin reads them.
+test.describe("the Applies to tab and its waivers", () => {
+  test.describe.configure({ timeout: 120_000 });
+  let admin: APIRequestContext;
+  let cast: Cast;
+  let adr: { id: number; key: string; name: string };
+
+  test.beforeAll(async () => {
+    ({ api: admin } = await apiAsAdmin());
+    const driver = await createUserViaApi(admin, "e2e-axe-driver");
+    const approver = await createUserViaApi(admin, "e2e-axe-approver");
+    const requester = await createUserViaApi(admin, "e2e-axe-requester");
+    cast = { driver, approver, cleanup: [`/api/v1/users/${requester.id}`, `/api/v1/users/${approver.id}`, `/api/v1/users/${driver.id}`] };
+    adr = await raiseAdrFor(cast, scopeQuery("e2e-axe"));
+    await activateFor(cast, adr.id);
+    // The asset owner's request, so the waivers section scans with a card in it (the server does not need Toadie to hold the asset yet).
+    const { api } = await apiAs(requester.email, requester.password);
+    try {
+      const sent = await api.post(`/api/v1/adrs/${adr.id}/waivers`, {
+        data: { entity: { blueprint: "service", identifier: "payments-api" }, reason: "e2e: payments-api migrates by the end of the quarter.", requestedUntil: "2099-06-30" },
+      });
+      expect(sent.status(), await sent.text()).toBe(201);
+    } finally {
+      await api.dispose();
+    }
+  });
+  test.afterAll(async () => {
+    await admin.dispose();
+    await deleteViaApi(cast.cleanup);
+  });
+
+  /** The admin opens the ADR's Applies to tab and asks again until the fake Toadie holds the rule (the summary's 140 assets are on the page). */
+  async function openDelivered(page: Page): Promise<Locator> {
+    await login(page);
+    await page.goto(`/adrs/${adr.id}`);
+    await expect(page.getByRole("heading", { name: adr.name })).toBeVisible();
+    await page.getByRole("tab", { name: "Applies to" }).click();
+    const tab = appliesToTab(page);
+    await refreshUntil(tab, () => expect(tab.getByText(/Assets in scope:\s*140/)).toBeVisible({ timeout: 2_000 }));
+    return tab;
+  }
+
+  test("the Applies to tab of an ADR whose rule was delivered has no WCAG A/AA violations", async ({ page }) => {
+    const tab = await openDelivered(page);
+    await expect(tab.getByRole("table", { name: "Assets in scope with their review" })).toBeVisible();
+    // The fake derives an automated record whose result went out of date: the line in the warning ink.
+    await expect(tab.getByText(/Result out of date since/)).toBeVisible();
+    await scan(page);
+  });
+
+  test("the waivers section with a request, and the request dialog, have no WCAG A/AA violations", async ({ page }) => {
+    const tab = await openDelivered(page);
+    // The request seeded above is a card in the section.
+    await expect(tab.getByRole("region", { name: "Waivers", exact: true }).getByRole("article", { name: "payments-api (service)" })).toContainText("Requested");
+    await scan(page);
+
+    // The request dialog, over the records of the tab.
+    await tab.getByRole("button", { name: /^Request waiver ledger-batch/ }).click();
+    const modal = await settledDialog(page);
+    await expect(modal.getByRole("heading", { name: "Request a waiver" })).toBeVisible();
     await scan(page, '[role="dialog"]');
   });
 });

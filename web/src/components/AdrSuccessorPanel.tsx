@@ -12,6 +12,7 @@ import { showSuccessToast } from "../utils/toast";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrWriteError from "./AdrWriteError";
 import SearchPicker, { type PickedOption } from "./SearchPicker";
+import { INK } from "../utils/inks";
 
 /** The ADRs a successor may replace: in force, or still on their way (a terminal one has nothing left to replace). */
 const LINKABLE: readonly AdrStatus[] = ["PROBLEM_RAISED", "SOLUTION_DRAFT", "IN_REVIEW", "ACTIVE"];
@@ -38,14 +39,14 @@ function AcceptanceLine({ adr }: { adr: AdrResponse }) {
   if (adr.supersedes && isTerminal(adr.supersedes.status)) return null;
   if (adr.supersedesAccepted) {
     return (
-      <Text size="xs" c="teal" role="status">
+      <Text size="xs" c={INK.success} role="status">
         {t("adrs.successor.accepted", { key })}
       </Text>
     );
   }
   if (adr.supersedes?.status === "ACTIVE") {
     return (
-      <Text size="xs" c="grape" role="status">
+      <Text size="xs" c={INK.waiting} role="status">
         {t("adrs.successor.waiting", { key })}
       </Text>
     );
@@ -93,7 +94,7 @@ export default function AdrSuccessorPanel({ adr }: { adr: AdrResponse }) {
         {adr.supersedes && isPreActive(adr.status) && <AcceptanceLine adr={adr} />}
         {/* A predecessor that ended (withdrawn, expired, cancelled) leaves nothing to replace: activation is refused until the link goes. */}
         {adr.supersedes && isTerminal(adr.supersedes.status) && isPreActive(adr.status) && (
-          <Text size="xs" c="orange" role="status">
+          <Text size="xs" c={INK.warning} role="status">
             {t("adrs.successor.predecessorOver", { key: adr.supersedes.key, status: t(`adrs.status.${adr.supersedes.status}`) })}
           </Text>
         )}

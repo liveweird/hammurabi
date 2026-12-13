@@ -1,8 +1,8 @@
 # ADR lifecycle (raise, draft, review, activate; cancel; withdraw; the Lifecycle tab)
 
 - **Spec**: [tests/adr-lifecycle.spec.ts](../tests/adr-lifecycle.spec.ts)
-- **Actors**: the seed administrator, only through the API to create and delete the cast; two throwaway regular users — a Driver and an
-  Approver — who do everything else in the browser
+- **Actors**: the seed administrator, through the API to create and delete the cast and, in the browser, for the one deletion journey; two
+  throwaway regular users — a Driver and an Approver — who do everything else in the browser
 - **Owns** (exclusive server-side state): its two throwaway users (unique `E2E Driver-*` / `E2E Approver-*` names) and the ADRs (unique
   `e2e-adr-*` names) they raise — all deleted through the API after each test, the ADRs first
 
@@ -50,6 +50,18 @@
 2. The Approver signs in, opens it and clicks **Withdraw**, then confirms in the dialog.
    - *Expected*: the status reads **Withdrawn** and the ADR is shown as closed and read-only.
 
+## Scenario: an administrator deletes an ADR after a confirmation, and its page is gone
+
+1. The Driver raises an ADR through the API; the Driver signs in, opens it and signs out again.
+   - *Expected*: the page has no **Delete** button for the Driver.
+2. The seed administrator signs in, opens the ADR and clicks **Delete**.
+   - *Expected*: the dialog "Delete ADR?" names the key and the ADR.
+3. They back out with **Cancel**, then click **Delete** again and confirm in the dialog.
+   - *Expected*: after backing out the ADR is still there; after confirming the page answers `DELETE` 204, the toast "ADR deleted" shows and the
+     address is the ADR list.
+4. They search the list for the ADR's name and open its old address.
+   - *Expected*: no row carries the name, and the address reads "This ADR does not exist (or was deleted)."
+
 ## Scenario: the Lifecycle tab shows the workflow with where the ADR is and the moves the Approver can make now
 
 1. A complete ADR with the Approver named is raised and sent to review through the API as the Driver.
@@ -61,5 +73,6 @@
 ## Not covered here (and why)
 
 - **The expiry sweep (`ACTIVE` → `EXPIRED`) and the successor move** — clock-driven or 0.4.0; covered by the server's
-  `AdrExpirySweepTest`.
-- **Stale-revision conflicts** — need two writers racing; covered by the SPA unit tests (`AdrWriteError`, `AdrEditForm`) and the server.
+  `AdrExpirySweepTest`. A browser journey of the sweep needs a clock or a database seam: the API refuses an expiry date in the past, so a
+  blackbox test cannot make an ADR overdue, and nothing here waits a day. `adr-daci.spec.ts` covers the Approver changing the date of a decision in force.
+- **Stale-revision conflicts** — the two-editor journey is `adr-daci.spec.ts` ("a second editor who saves a stale document ...").

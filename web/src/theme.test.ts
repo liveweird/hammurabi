@@ -1,9 +1,9 @@
-import { DEFAULT_THEME } from "@mantine/core";
+import { DEFAULT_THEME, isLightColor } from "@mantine/core";
 import { describe, expect, it } from "vitest";
 import indexCss from "./index.css?raw";
 import { contrast } from "./test/contrast";
 import { theme } from "./theme";
-import { cssVariablesResolver, DARK_TOKENS, LIGHT_TOKENS, LIGHT_VARIANT_INKS } from "./themeVariables";
+import { cssVariablesResolver, DARK_FILLED, DARK_TOKENS, LIGHT_FILLED, LIGHT_TOKENS, LIGHT_VARIANT_INKS } from "./themeVariables";
 
 // Mantine's own `darken(color, alpha)`: each channel scaled by (1 - alpha), rounded — the dark
 // scheme's light-variant surface is `darken(<hue>-9, 0.5)`.
@@ -33,7 +33,7 @@ describe("theme colour tokens (WCAG AA)", () => {
   it("light text tokens clear 4.5:1 on white, the canvas, and the surface tint", () => {
     // The surface tint is the FilterPanelBody ground — dimmed labels sit on it.
     const surfaces = [WHITE, LIGHT_TOKENS.canvas, LIGHT_TOKENS.surfaceTint];
-    for (const ink of [LIGHT_TOKENS.text, LIGHT_TOKENS.dimmed, LIGHT_TOKENS.error, LIGHT_TOKENS.inkWarning, LIGHT_TOKENS.inkError]) {
+    for (const ink of [LIGHT_TOKENS.text, LIGHT_TOKENS.dimmed, LIGHT_TOKENS.error, LIGHT_TOKENS.inkWarning, LIGHT_TOKENS.inkError, LIGHT_TOKENS.inkSuccess, LIGHT_TOKENS.inkWaiting]) {
       for (const surface of surfaces) {
         expect(contrast(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(AA);
       }
@@ -60,7 +60,7 @@ describe("theme colour tokens (WCAG AA)", () => {
   it("dark text tokens clear 4.5:1 on the dark surfaces", () => {
     // dark-7 = body, dark-6 = table heads, the canvas, and the surface tint (FilterPanelBody).
     const surfaces = [DEFAULT_THEME.colors.dark[7], DEFAULT_THEME.colors.dark[6], DARK_TOKENS.canvas, DARK_TOKENS.surfaceTint];
-    for (const ink of [DARK_TOKENS.text, DARK_TOKENS.dimmed, DARK_TOKENS.error, DARK_TOKENS.inkWarning, DARK_TOKENS.inkError]) {
+    for (const ink of [DARK_TOKENS.text, DARK_TOKENS.dimmed, DARK_TOKENS.error, DARK_TOKENS.inkWarning, DARK_TOKENS.inkError, DARK_TOKENS.inkSuccess, DARK_TOKENS.inkWaiting]) {
       for (const surface of surfaces) {
         expect(contrast(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(AA);
       }
@@ -90,6 +90,57 @@ describe("theme colour tokens (WCAG AA)", () => {
     expect(match, "index.css first-paint canvas rule").not.toBeNull();
     expect(match![1]).toBe(LIGHT_TOKENS.canvas);
     expect(match![2]).toBe(DARK_TOKENS.canvas);
+  });
+});
+
+describe("filled variants (a Button's default) clear 4.5:1 for their label", () => {
+  const stockHues = Object.keys(DEFAULT_THEME.colors).filter((hue) => hue !== "dark");
+  // The fill a hue paints (the override of themeVariables.ts, else Mantine's own shade) and the label `autoContrast` puts on it, which
+  // is picked from the STOCK fill: white unless that is a light colour.
+  function filledPair(hue: string, scheme: "light" | "dark", part: "fill" | "hover") {
+    const scale = hue === "hammurabi" ? theme.colors!.hammurabi! : DEFAULT_THEME.colors[hue];
+    // primaryShade is pinned to 7 (light) and 8 (dark) at the top of this file.
+    const shade = scheme === "light" ? 7 : 8;
+    const stock = scale[part === "fill" ? shade : shade + 1];
+    const overrides: Record<string, readonly [string, string]> = scheme === "light" ? LIGHT_FILLED : DARK_FILLED;
+    const override = overrides[hue]?.[part === "fill" ? 0 : 1];
+    const label = isLightColor(scale[shade], DEFAULT_THEME.luminanceThreshold) ? "#000000" : WHITE;
+    return { fill: override ?? stock, label, overridden: override !== undefined };
+  }
+
+  it("every hue, both schemes, at rest and on hover", () => {
+    for (const hue of [...stockHues, "hammurabi"]) {
+      for (const scheme of ["light", "dark"] as const) {
+        for (const part of ["fill", "hover"] as const) {
+          const { fill, label } = filledPair(hue, scheme, part);
+          expect(contrast(label, fill), `${hue} ${scheme} ${part}: ${label} on ${fill}`).toBeGreaterThanOrEqual(AA);
+        }
+      }
+    }
+  });
+
+  it("the destructive (red) confirm button was 3.84:1 in the light scheme and now clears AA, hover darker", () => {
+    expect(contrast(WHITE, DEFAULT_THEME.colors.red[7])).toBeLessThan(AA);
+    const rest = filledPair("red", "light", "fill");
+    const hover = filledPair("red", "light", "hover");
+    expect(rest.overridden).toBe(true);
+    expect(contrast(WHITE, hover.fill)).toBeGreaterThan(contrast(WHITE, rest.fill));
+  });
+
+  it("an override only darkens its hue under a white label (a light stock fill keeps its black one)", () => {
+    for (const [scheme, overrides] of [["light", LIGHT_FILLED], ["dark", DARK_FILLED]] as const) {
+      for (const hue of Object.keys(overrides)) {
+        expect(filledPair(hue, scheme, "fill").label, `${hue} ${scheme}`).toBe(WHITE);
+      }
+    }
+  });
+
+  it("the resolver publishes the overrides, light and dark apart", () => {
+    const vars = cssVariablesResolver(DEFAULT_THEME);
+    expect(vars.light["--mantine-color-red-filled"]).toBe(LIGHT_FILLED.red[0]);
+    expect(vars.light["--mantine-color-red-filled-hover"]).toBe(LIGHT_FILLED.red[1]);
+    expect(vars.dark["--mantine-color-red-filled"]).toBeUndefined();
+    expect(vars.dark["--mantine-color-teal-filled"]).toBe(DARK_FILLED.teal[0]);
   });
 });
 

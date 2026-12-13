@@ -157,7 +157,7 @@ describe("AdrConformanceReviewCell", () => {
     renderWithProviders(<AdrConformanceReviewCell latest={LATEST} dueOn={null} freshUntil={Date.UTC(2027, 0, 4, 8, 30)} status="STALE" />);
     const line = screen.getByText("Result out of date since 2027-01-04 08:30");
     expect(line).toBeInTheDocument();
-    expect(line.getAttribute("style")).toContain("orange-8");
+    expect(line.getAttribute("style")).toContain("--hammurabi-ink-warning");
     expect(screen.queryByText(/Fresh until/)).not.toBeInTheDocument();
   });
 

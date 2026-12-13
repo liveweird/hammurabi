@@ -11,7 +11,9 @@ import type { CSSVariablesResolver } from "@mantine/core";
  * inks are overridden below.
  *
  * Callers: never hand a shade-suffixed colour (`"orange.8"`) to a `variant="light"` Badge or
- * Alert — the tint comes from the hue, the ink comes from this map.
+ * Alert — the tint comes from the hue, the ink comes from this map. The same goes for TEXT in a hue (`c="orange.8"`):
+ * use the ink tokens below through `utils/inks.ts` (`c={INK.warning}`), and never `c="red"` either: that resolves to the hue's FILLED
+ * colour, which is a button fill, not a text colour.
  */
 export const LIGHT_TOKENS = {
   text: "#1f2328",
@@ -25,6 +27,9 @@ export const LIGHT_TOKENS = {
   error: "#c92a2a",
   inkWarning: "#b23a0a",
   inkError: "#c92a2a",
+  // Text in the success and waiting hues (teal, grape): the light-variant inks, which clear AA on white, the canvas and the tint.
+  inkSuccess: "#087255",
+  inkWaiting: "#862e9c",
   // The brand hue where it must be PERCEIVED against the canvas (nav marker, hover underline,
   // focus) — the light primary (7-shade) here, the 3-shade in the dark scheme (see theme.ts).
   accentInk: "#3a4cb0",
@@ -41,6 +46,8 @@ export const DARK_TOKENS = {
   error: "#ff8787",
   inkWarning: "#ffc078",
   inkError: "#ff8787",
+  inkSuccess: "#63e6be",
+  inkWaiting: "#e599f7",
   accentInk: "#93a4e2",
 } as const;
 
@@ -64,6 +71,36 @@ export const LIGHT_VARIANT_INKS = {
   lime: "#3f6a05",
 } as const;
 
+/**
+ * Solid fills (`variant="filled"`, a Button's default) per hue where Mantine's stock fill fails AA for its label. The label is chosen from
+ * the stock fill (`autoContrast`: white unless the fill is light), so every override here is a darker shade of the same hue under a white
+ * label; the pair is `[fill, hover]`, hover darker. Light scheme stock = the hue's 7-shade (primaryShade.light), dark scheme = the 8-shade;
+ * a hue not listed passes as it is (`theme.test.ts` checks every stock hue). The destructive confirm button (red) is the one in use.
+ */
+export const LIGHT_FILLED = {
+  red: ["#e03131", "#c92a2a"],
+  orange: ["#c0360a", "#b23a0a"],
+  teal: ["#087f5b", "#087255"],
+  cyan: ["#0b7285", "#095c6c"],
+  blue: ["#1971c2", "#1864ab"],
+} as const;
+
+export const DARK_FILLED = {
+  orange: ["#c0360a", "#b23a0a"],
+  teal: ["#087f5b", "#087255"],
+  cyan: ["#0b7285", "#095c6c"],
+  green: ["#236b34", "#1c5a2b"],
+} as const;
+
+function filledVariables(fills: Record<string, readonly [string, string]>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(fills).flatMap(([hue, [fill, hover]]) => [
+      [`--mantine-color-${hue}-filled`, fill],
+      [`--mantine-color-${hue}-filled-hover`, hover],
+    ]),
+  );
+}
+
 function schemeVariables(tokens: typeof LIGHT_TOKENS | typeof DARK_TOKENS): Record<string, string> {
   return {
     "--mantine-color-text": tokens.text,
@@ -75,6 +112,8 @@ function schemeVariables(tokens: typeof LIGHT_TOKENS | typeof DARK_TOKENS): Reco
     "--mantine-color-error": tokens.error,
     "--hammurabi-ink-warning": tokens.inkWarning,
     "--hammurabi-ink-error": tokens.inkError,
+    "--hammurabi-ink-success": tokens.inkSuccess,
+    "--hammurabi-ink-waiting": tokens.inkWaiting,
     "--hammurabi-accent-ink": tokens.accentInk,
   };
 }
@@ -86,6 +125,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     ...Object.fromEntries(
       Object.entries(LIGHT_VARIANT_INKS).map(([hue, ink]) => [`--mantine-color-${hue}-light-color`, ink]),
     ),
+    ...filledVariables(LIGHT_FILLED),
   },
-  dark: schemeVariables(DARK_TOKENS),
+  dark: { ...schemeVariables(DARK_TOKENS), ...filledVariables(DARK_FILLED) },
 });

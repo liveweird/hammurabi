@@ -1,25 +1,23 @@
 import type { TFunction } from "i18next";
 import type { AdrEventResponse } from "../api/adrs";
-import { isAdrRole, isAdrStatus } from "./adrStatus";
+import { isAdrStatus, moveOf } from "./adrStatus";
+import { DASH, roleWord, statusWord } from "./adrWords";
 import { ADR_TEXT_FIELDS } from "./adrForm";
 
 // The history renders the server's structured events in the viewer's language (`adr-model.md` "History"): the event type picks the title,
 // its string params fill the sentence and the changed-field lines. No rendered text is stored, so a Polish reader gets Polish for old events too.
 
-const DASH = "—";
-
-/** A status name from an event param in the viewer's language (an unknown value shows as recorded). */
-function statusName(value: string | undefined, t: TFunction): string {
-  return isAdrStatus(value) ? t(`adrs.status.${value}`) : (value ?? DASH);
-}
-
-function roleName(value: string | undefined, t: TFunction): string {
-  return isAdrRole(value) ? t(`adrs.role.${value}`) : (value ?? DASH);
-}
-
 /** The asset a waiver event names, identity first: the identifier, then its blueprint in brackets (a missing one is a dash). */
 function waiverAsset(p: AdrEventResponse["params"]): string {
   return p.identifier === undefined ? DASH : `${p.identifier} (${p.blueprint ?? DASH})`;
+}
+
+/** A move's sentence: the two moves 0.7.0 added read as their own, every other move (and an unknown pair) is the generic from/to. */
+function transitionedSentence(p: AdrEventResponse["params"], t: TFunction): string {
+  const move = isAdrStatus(p.from) && isAdrStatus(p.to) ? moveOf(p.from, p.to) : null;
+  if (move === "SEND_BACK") return t("adrs.history.event.SENT_BACK");
+  if (move === "WITHDRAW_ACTIVE") return t("adrs.history.event.DECISION_WITHDRAWN");
+  return t("adrs.history.event.TRANSITIONED", { from: statusWord(p.from, t), to: statusWord(p.to, t) });
 }
 
 /** The one sentence an event leads with. */
@@ -31,16 +29,13 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
     case "UPDATED":
       return t("adrs.history.event.UPDATED");
     case "TRANSITIONED":
-      // The two moves 0.7.0 added read as their own sentence; every other move (and an unknown pair) is the generic from/to.
-      if (p.from === "IN_REVIEW" && p.to === "SOLUTION_DRAFT") return t("adrs.history.event.SENT_BACK");
-      if (p.from === "ACTIVE" && p.to === "WITHDRAWN") return t("adrs.history.event.DECISION_WITHDRAWN");
-      return t("adrs.history.event.TRANSITIONED", { from: statusName(p.from, t), to: statusName(p.to, t) });
+      return transitionedSentence(p, t);
     case "PARTICIPANT_ADDED":
-      return t("adrs.history.event.PARTICIPANT_ADDED", { name: p.name ?? DASH, role: roleName(p.role, t) });
+      return t("adrs.history.event.PARTICIPANT_ADDED", { name: p.name ?? DASH, role: roleWord(p.role, t) });
     case "PARTICIPANT_REMOVED":
-      return t("adrs.history.event.PARTICIPANT_REMOVED", { name: p.name ?? DASH, role: roleName(p.role, t) });
+      return t("adrs.history.event.PARTICIPANT_REMOVED", { name: p.name ?? DASH, role: roleWord(p.role, t) });
     case "PARTICIPANT_CHANGED":
-      return t("adrs.history.event.PARTICIPANT_CHANGED", { name: p.name ?? DASH, from: roleName(p.from, t), to: roleName(p.to, t) });
+      return t("adrs.history.event.PARTICIPANT_CHANGED", { name: p.name ?? DASH, from: roleWord(p.from, t), to: roleWord(p.to, t) });
     case "EXPIRED":
       return t("adrs.history.event.EXPIRED", { expiresOn: p.expiresOn ?? DASH });
     case "SUPERSEDED":
@@ -58,7 +53,7 @@ export function describeAdrEvent(event: AdrEventResponse, t: TFunction): string 
       return t(p.successorId === undefined ? "adrs.history.event.SUCCESSOR_ACCEPTED" : "adrs.history.event.SUCCESSOR_ACCEPTED_FOR", { key: p.key ?? DASH });
     case "PREDECESSOR_ENDED":
       // Written on the successor when the ADR it was set to replace was cancelled, withdrawn or expired (`status` is the new one).
-      return t("adrs.history.event.PREDECESSOR_ENDED", { key: p.key ?? DASH, status: statusName(p.status, t) });
+      return t("adrs.history.event.PREDECESSOR_ENDED", { key: p.key ?? DASH, status: statusWord(p.status, t) });
     case "ENFORCEMENT_CHANGED":
     case "SCOPE_AMENDED":
       // "Applies to" (1.4.0): the sentence names the fact, the lines under it (`enforcementLines`) what changed and, for an amendment, why.

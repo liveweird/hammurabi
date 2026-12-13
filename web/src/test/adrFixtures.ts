@@ -1,5 +1,5 @@
 import type { DiscussionEntry, DiscussionPage } from "../api/adrDiscussion";
-import type { AdrEventResponse, AdrLogItem, AdrOverview, AdrPage, AdrResponse } from "../api/adrs";
+import type { AdrEventResponse, AdrLogItem, AdrMyWork, AdrOverview, AdrPage, AdrResponse } from "../api/adrs";
 
 /** An ADR as `GET /adrs/{id}` serves it (a Driver's view of a fresh problem), with `overrides` laid over it. */
 export function adrFixture(overrides: Partial<AdrResponse> = {}): AdrResponse {
@@ -45,6 +45,27 @@ export function adrFixture(overrides: Partial<AdrResponse> = {}): AdrResponse {
     canEditEnforcement: true,
     conformanceEnabled: false,
     canRequestWaiver: false,
+    ...overrides,
+  };
+}
+
+/** One row of the ADR list as `GET /adrs` serves it (an ADR in review with its Driver and Approver and a tag), `overrides` laid over it. */
+export function adrRowFixture(overrides: Partial<AdrPage["items"][number]> = {}): AdrPage["items"][number] {
+  return {
+    id: 1,
+    number: 1,
+    key: "ADR-0001",
+    name: "Use PostgreSQL",
+    status: "IN_REVIEW",
+    expiresOn: null,
+    revision: 3,
+    createdAt: Date.UTC(2026, 10, 1),
+    updatedAt: Date.UTC(2026, 10, 3, 12),
+    statusChangedAt: Date.UTC(2026, 10, 2),
+    driver: { userId: 5, name: "Dana Driver", role: "DRIVER" },
+    approver: { userId: 6, name: "Alex Approver", role: "APPROVER" },
+    tags: [{ name: "data", retired: false }],
+    openIssueCount: 0,
     ...overrides,
   };
 }
@@ -126,6 +147,37 @@ export function overviewFixture(overrides: Partial<AdrOverview> = {}): AdrOvervi
       more: 0,
       mineTotal: 1,
     },
+    ...overrides,
+  };
+}
+
+/** The My work board as `GET /adrs/my-work` serves it: one ADR in each of the four sections (an attention row, a watched one, an activity row, a plain role). */
+export function myWorkFixture(overrides: Partial<AdrMyWork> = {}): AdrMyWork {
+  const generatedAt = Date.UTC(2026, 10, 22, 12);
+  const adr = (id: number, role: AdrMyWork["adrs"]["items"][number]["role"], status: AdrMyWork["adrs"]["items"][number]["status"], name: string) => ({
+    id,
+    key: `ADR-${String(id).padStart(4, "0")}`,
+    name,
+    role,
+    status,
+    lastActivityAt: generatedAt - 2 * 3_600_000,
+    expiresOn: null,
+  });
+  return {
+    generatedAt,
+    actions: { hasMore: false, items: [{ adr: adr(1, "APPROVER", "IN_REVIEW", "Set the audit retention policy"), reason: "REVIEW", since: generatedAt - 8 * 86_400_000, approverName: "Alex" }] },
+    watching: { hasMore: false, items: [{ adr: adr(6, "INFORMED", "ACTIVE", "Move previews to shared runners"), reason: "EXPIRING", since: generatedAt, approverName: "Ania" }] },
+    activity: {
+      hasMore: false,
+      items: [
+        {
+          adr: adr(7, "CONTRIBUTOR", "SOLUTION_DRAFT", "Define cache invalidation rules"),
+          event: { id: 17, actorId: 9, actorName: "Tomasz", actorDeleted: false, type: "QUESTION_ASKED", params: { entryId: "4", kind: "QUESTION" }, createdAt: generatedAt - 26 * 3_600_000 },
+        },
+      ],
+    },
+    adrs: { hasMore: false, items: [adr(1, "APPROVER", "IN_REVIEW", "Set the audit retention policy"), adr(7, "CONTRIBUTOR", "SOLUTION_DRAFT", "Define cache invalidation rules")] },
+    waiverRequests: { hasMore: false, items: [] },
     ...overrides,
   };
 }

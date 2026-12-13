@@ -3,11 +3,12 @@ package ch.nokillswit.notifications
 import ch.nokillswit.adrs.AdrService
 import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.time.MILLIS_PER_DAY
+import ch.nokillswit.plugins.scrubbedSummary
 import io.ktor.util.AttributeKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.IntegerColumnType
@@ -99,15 +100,12 @@ internal class ExpiryReminders(
         }.orderBy(adrs.id).limit(CANDIDATE_PAGE).map { it[adrs.id].value }.toList()
     }
 
-    private suspend fun remindQuietly(id: UInt, first: String, last: String): Boolean = try {
-        remind(id, first, last)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        // Not the message: a driver message can carry bound values (observability.md "The 500 line").
-        log.warn("Could not remind about the expiry of ADR {}: {}", id, failure.javaClass.name)
-        false
-    }
+    private suspend fun remindQuietly(id: UInt, first: String, last: String): Boolean =
+        catchingFailures({ remind(id, first, last) }) { failure ->
+            // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+            log.warn("Could not remind about the expiry of ADR {}: {}", id, failure.scrubbedSummary())
+            false
+        }
 
     private suspend fun remind(id: UInt, first: String, last: String): Boolean {
         val done = suspendTransaction(database) {

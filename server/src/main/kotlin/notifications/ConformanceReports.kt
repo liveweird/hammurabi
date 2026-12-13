@@ -7,12 +7,13 @@ import ch.nokillswit.adrs.ConformanceFailure
 import ch.nokillswit.adrs.ConformanceGateway
 import ch.nokillswit.adrs.adrKey
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
+import ch.nokillswit.plugins.scrubbedSummary
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.util.AttributeKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.IntegerColumnType
@@ -243,13 +244,9 @@ internal class ConformanceReports(
     }
 
     /** One ADR's failure is logged and does not stop the rest (its marker is unchanged, so the next tick tries it again). */
-    private suspend fun <T> quietly(due: Due, block: suspend () -> T): T? = try {
-        block()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        // Not the message: a driver message can carry bound values (observability.md "The 500 line").
-        log.warn("Could not report the conformance of ADR {}: {}", due.id, failure.javaClass.name)
+    private suspend fun <T> quietly(due: Due, block: suspend () -> T): T? = catchingFailures<T?>({ block() }) { failure ->
+        // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+        log.warn("Could not report the conformance of ADR {}: {}", due.id, failure.scrubbedSummary())
         null
     }
 

@@ -8,9 +8,7 @@ import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.db.scalarChange
 import ch.nokillswit.infra.revision.requireRevision
 import io.ktor.server.plugins.BadRequestException
-import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
-import org.jetbrains.exposed.v1.r2dbc.update
 
 /** The statuses whose scope Toadie has to accept before it stands: a scope edited here is checked on the PUT itself. */
 private val CHECKED_STATUSES = setOf(AdrStatus.IN_REVIEW, AdrStatus.ACTIVE)
@@ -89,13 +87,10 @@ suspend fun AdrService.replaceEnforcement(
         val changes = enforcementChanges(before, request)
         if (changes.isEmpty()) return@suspendTransaction null
         val stamp = nowMillis()
-        val revision = before.revision + 1
-        AdrService.Adrs.update({ AdrService.Adrs.id eq id }) {
+        val revision = bumpRevision(id, before.revision, stamp) {
             it[scopeQuery] = request.scopeQuery
             it[enforcement] = request.enforcement?.toStored()
             it[overrides] = request.overrides.toStored()
-            it[AdrService.Adrs.revision] = revision
-            it[updatedAt] = stamp
         }
         val amended = before.status == AdrStatus.ACTIVE
         val amendment = request.reason?.takeIf { amended }?.let(::adrScopeAmendedEvent)

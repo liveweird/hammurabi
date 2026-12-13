@@ -1,9 +1,10 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
-import kotlinx.coroutines.CancellationException
+import ch.nokillswit.plugins.scrubbedSummary
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.and
@@ -68,12 +69,12 @@ class AdrWaiverExpiry(
         }
     }
 
-    /** One ADR's lapsed waivers, a batch per transaction until none is left; a failure is logged (class only) and ends this ADR's turn. */
+    /** One ADR's lapsed waivers, a batch per transaction until none is left; a failure is logged (scrubbed) and ends this ADR's turn. */
     private suspend fun expireAllQuietly(adrId: UInt, today: LocalDate): Int {
         var total = 0
-        try {
+        catchingFailures({
             while (true) {
-                val expired = expire(adrId, today) ?: return total
+                val expired = expire(adrId, today) ?: break
                 total += expired.count
                 audit(
                     "adr.waivers_expired",
@@ -82,15 +83,13 @@ class AdrWaiverExpiry(
                     "count" to expired.count,
                     "waiverRevision" to expired.revision,
                 )
-                if (expired.count < EXPIRY_BATCH) return total
+                if (expired.count < EXPIRY_BATCH) break
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            // Not the message: a driver message can carry bound values (observability.md "The 500 line").
-            log.warn("Could not expire the waivers of ADR {}: {}", adrId, failure.javaClass.name)
-            return total
+        }) { failure ->
+            // Class names and the SQLSTATE, not the message: a driver message can carry bound values (observability.md "The 500 line").
+            log.warn("Could not expire the waivers of ADR {}: {}", adrId, failure.scrubbedSummary())
         }
+        return total
     }
 
     /**

@@ -3,7 +3,6 @@ package ch.nokillswit.telemetry
 import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.PoolSnapshot
 import ch.nokillswit.plugins.scrubbedSummary
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -211,14 +210,12 @@ class TelemetrySampler internal constructor(
     private suspend fun <T> R2dbcTransaction.isolated(name: String, block: suspend () -> T): T? {
         val connection = connection()
         val savepoint = connection.setSavepoint(SAVEPOINT_NAME)
-        return try {
+        return catchingFailures<T?>({
             block().also {
                 connection.releaseSavepoint(savepoint)
                 failures.ok(name)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        }) { e ->
             failures.failed(name, e)
             connection.rollback(savepoint)
             null

@@ -4,7 +4,8 @@
 // in the set Toadie holds. The server's rules (the move map, the window, the day's bounds, the push and its caps) are the Kotlin suite (`AdrWaiverTest`,
 // `AdrWaiverDecisionTest`, `ToadieWaiverPushTest`); this asserts what a person SEES and clicks, and what the fake says came of it.
 // Owns: its throwaway users (unique `e2e-*` names) and the ADRs they raise, deleted through the API in afterEach (the ADRs first). The fake Toadie's
-// rule and waiver set of each ADR key are that ADR's alone.
+// rule and waiver set of each ADR key are that ADR's alone. The four tests share nothing (each builds its own cast in beforeEach and its own ADR
+// under its own scope label), so the file runs in parallel mode: its journeys spread over the workers instead of holding one for the sum of them.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { activateFor, appliesToTab, openDeliveredAppliesTo, type Person, raiseAdrFor, refreshUntil, scopeQuery } from "./conformance-helpers";
 import { apiAs, apiAsAdmin, createUserViaApi, deleteViaApi, expect, login, signOut, test, utcDayFromNow } from "./helpers";
@@ -36,6 +37,9 @@ async function requestViaApi(requester: Person, adrId: number, identifier: strin
 }
 
 test.describe("the waivers and overrides of the Applies to tab", () => {
+  // Independent tests (see the header): the module-level `let`s below are reassigned by beforeEach in every worker, never read across tests.
+  test.describe.configure({ mode: "parallel" });
+
   let admin: APIRequestContext;
   let driver: Person;
   let approver: Person;
@@ -61,7 +65,7 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
   const activateViaApi = (id: number) => activateFor(cast(), id);
 
   test("an asset owner requests a waiver from the records, the Approver approves it until a date, and the asset reads Exempt once the waiver reaches Toadie", async ({ page }) => {
-    // The rule is delivered on a tick of up to 15 s, the waiver set on a later one, and each wait is a bounded poll.
+    // The rule is delivered on a tick of the delivery loop (2 s on this stack, up to 15 s elsewhere), the waiver set on a later one, and each wait is a bounded poll.
     test.setTimeout(240_000);
     const adr = await raiseAdrFor(cast(), scopeQuery("e2e-waiver"));
     await activateFor(cast(), adr.id);
@@ -157,7 +161,7 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
   });
 
   test("the Approver revokes a waiver and the asset is no longer exempt, and a rejected request is not in the set Toadie holds", async ({ page }) => {
-    // Two pushes of the waiver set (the approval, the revocation) after the rule's, each on a tick of up to 15 s.
+    // Two pushes of the waiver set (the approval, the revocation) after the rule's, each on a tick of the delivery loop (2 s on this stack).
     test.setTimeout(240_000);
     const adr = await raiseAdrFor(cast(), scopeQuery("e2e-revoke"));
     await activateFor(cast(), adr.id);
@@ -212,7 +216,7 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
   });
 
   test("the Approver extends a waiver in force and the asset stays exempt until the new day", async ({ page }) => {
-    // The rule, the approval's set and the extension's set each reach the fake on a tick of up to 15 s, and each wait is a bounded poll.
+    // The rule, the approval's set and the extension's set each reach the fake on a tick of the delivery loop (2 s on this stack), and each wait is a bounded poll.
     test.setTimeout(240_000);
     const adr = await raiseAdrFor(cast(), scopeQuery("e2e-extend"));
     await activateFor(cast(), adr.id);
@@ -268,7 +272,7 @@ test.describe("the waivers and overrides of the Applies to tab", () => {
   });
 
   test("the Approver gives one asset a manual review under an automated rule, and the panel explains stale for both kinds", async ({ page }) => {
-    // The rule is delivered on a tick of up to 15 s, the amendment owes Toadie the rule again (another tick), and each wait is a bounded poll.
+    // The rule is delivered on a tick of the delivery loop (2 s on this stack), the amendment owes Toadie the rule again (another tick), and each wait is a bounded poll.
     test.setTimeout(240_000);
     const adr = await raiseAdr(scopeQuery("e2e-override"));
     await activateViaApi(adr.id);

@@ -78,7 +78,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
   });
 
   test("the Approver reads the scope next to Activate, the rule reaches Toadie, and withdrawing the decision closes it", async ({ page }) => {
-    // Two page loads, two sweeps of the delivery loop (15 s ticks, the fake holds a push 4 s) and two polls for them.
+    // Two page loads, two sweeps of the delivery loop (2 s ticks on this stack, the fake holds a push 4 s) and two polls for them.
     test.setTimeout(180_000);
     const adr = await raiseAdr(scopeQuery("e2e-gate", "__SLOW_PUSH__"));
 
@@ -105,7 +105,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
     await expect(status.getByText("Active", { exact: true })).toBeVisible();
     await expect(tab.getByText(/Being sent to the conformance service/)).toBeVisible();
 
-    // Delivered (a tick of the sweep, up to 15 s, and the fake's 4 s): Refresh until the counts are there. Bounded, no fixed sleeps.
+    // Delivered (a tick of the sweep, 2 s here, and the fake's 4 s): Refresh until the counts are there. Bounded, no fixed sleeps.
     const counts = tab.getByText(/Assets in scope:\s*140/);
     await expect(async () => {
       await tab.getByRole("button", { name: "Refresh" }).click({ timeout: 3_000 });
@@ -180,7 +180,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
   });
 
   test("the records of a manual rule say who reviewed what and what is overdue, with the evidence link and the links into Toadie", async ({ page }) => {
-    // The activation owes the rule to Toadie; the outbox delivers it on a tick of up to 15 s, then the panel and its records can answer.
+    // The activation owes the rule to Toadie; the outbox delivers it on a tick of the delivery loop (2 s on this stack), then the panel and its records can answer.
     test.setTimeout(150_000);
     const adr = await raiseAdr(scopeQuery("e2e-manual"), "MANUAL");
     await activateViaApi(adr.id);
@@ -235,7 +235,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
   });
 
   test("the records of an automated rule say which results are fresh, which are out of date and which check errored", async ({ page }) => {
-    // The activation owes the rule to Toadie; the outbox delivers it on a tick of up to 15 s, then the panel and its records can answer.
+    // The activation owes the rule to Toadie; the outbox delivers it on a tick of the delivery loop (2 s on this stack), then the panel and its records can answer.
     test.setTimeout(150_000);
     const adr = await raiseAdr(scopeQuery("e2e-automated"));
     await activateViaApi(adr.id);
@@ -283,7 +283,7 @@ test.describe("the Applies to tab and the conformance integration", () => {
   });
 
   test("the Driver of an activated ADR is told in the bell and by email what is non-compliant and overdue, and the notice opens Applies to", async ({ page }) => {
-    // The rule is delivered on a tick of up to 15 s, the report follows on the next notification sweep (10 s here; a busy Toadie slot only ends that pass until the next tick), and the digest on the one after.
+    // The rule is delivered on a tick of the delivery loop (2 s on this stack), the report follows on the next notification sweep (10 s here; a busy Toadie slot only ends that pass until the next tick), and the digest on the one after.
     test.setTimeout(200_000);
     const adr = await raiseAdr(scopeQuery("e2e-report"), "MANUAL");
     await activateViaApi(adr.id);

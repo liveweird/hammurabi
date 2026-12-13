@@ -29,7 +29,6 @@ import org.jetbrains.exposed.v1.r2dbc.insertReturning
 import org.jetbrains.exposed.v1.r2dbc.select
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
-import org.jetbrains.exposed.v1.r2dbc.update
 import java.time.Clock
 import java.time.LocalDate
 
@@ -161,6 +160,25 @@ class AdrService(
         return row.toRecord() to AdrStanding(caller, participants.roleOf(id, caller.userId))
     }
 
+    /**
+     * The preamble of a plain guarded write, in the documented order (`adr-model.md` "Order inside a write"): the row lock and the
+     * caller's standing (404), then [guard] (the role verdicts, 403, and any refusal of who the caller is that must come before a 409), a
+     * terminal ADR (409 `adr-frozen`) and the stale [expectedRevision] (409). What a write judges after that (a field, a link, a
+     * status) is its own and stays in the write.
+     */
+    internal suspend fun guardedWrite(
+        id: UInt,
+        caller: CallerPrincipal,
+        expectedRevision: Long,
+        guard: (AdrStanding) -> Unit,
+    ): Pair<AdrRecord, AdrStanding> {
+        val locked = lockedActive(id, caller)
+        guard(locked.second)
+        locked.first.status.requireWritable()
+        requireRevision(expectedRevision, locked.first.revision)
+        return locked
+    }
+
     /** The caller's standing on the ADR, or null when there is no such active ADR (the route's 404, before any guard). */
     suspend fun standing(id: UInt, caller: CallerPrincipal): AdrStanding? = suspendTransaction(database) {
         activeRow(id)?.let { AdrStanding(caller, participants.roleOf(id, caller.userId)) }
@@ -258,10 +276,7 @@ class AdrService(
         validateAdrUpdate(request)
         return suspendTransaction(database) {
             events.reserveNotices(caller.userId, id) // the budget row first, then the ADR row (security.md "Notices")
-            val (before, standing) = lockedActive(id, caller)
-            requireMayEdit(standing)
-            before.status.requireWritable()
-            requireRevision(expectedRevision, before.revision)
+            val (before, standing) = guardedWrite(id, caller, expectedRevision, ::requireMayEdit)
             val content = contentChanges(before, request)
             val expiry = scalarChange("expiresOn", before.expiresOn, request.expiresOn)
             if (content.isNotEmpty()) {
@@ -285,8 +300,7 @@ class AdrService(
             val changes = content + listOfNotNull(expiry)
             if (changes.isEmpty()) return@suspendTransaction null
             val stamp = nowMillis()
-            val revision = before.revision + 1
-            Adrs.update({ Adrs.id eq id }) {
+            val revision = bumpRevision(id, before.revision, stamp) {
                 it[name] = request.name
                 it[problem] = request.problem
                 it[context] = request.context
@@ -294,25 +308,10 @@ class AdrService(
                 it[alternatives] = request.alternatives
                 it[consequences] = request.consequences
                 it[expiresOn] = request.expiresOn
-                it[Adrs.revision] = revision
-                it[updatedAt] = stamp
             }
             events.record(id, caller.userId, adrUpdatedEvent(changes), stamp)
             AdrChange(id, before.number, revision, changes.map { it.field })
         }
-    }
-
-    /** One UPDATE of the row: the revision after [current], `updated_at` [stamp] and, for a move, the new status; returns the revision. */
-    internal suspend fun bumpRevision(id: UInt, current: Long, stamp: Long, moveTo: AdrStatus? = null): Long {
-        Adrs.update({ Adrs.id eq id }) {
-            it[revision] = current + 1
-            it[updatedAt] = stamp
-            if (moveTo != null) {
-                it[status] = moveTo.name
-                it[statusChangedAt] = stamp
-            }
-        }
-        return current + 1
     }
 
     /**
@@ -331,11 +330,10 @@ class AdrService(
         validateParticipantSet(request.participants)
         return suspendTransaction(database) {
             events.reserveNotices(caller.userId, id)
-            val (before, standing) = lockedActive(id, caller)
-            requireMayManage(standing)
-            requireNotSelfApproval(standing, request.participants)
-            before.status.requireWritable()
-            requireRevision(expectedRevision, before.revision)
+            val (before, standing) = guardedWrite(id, caller, expectedRevision) {
+                requireMayManage(it)
+                requireNotSelfApproval(it, request.participants)
+            }
             requireMayChangeApproverSeat(
                 standing, before.status, everInReview(id, before.status), participants.forAdr(id), request.participants,
             )
@@ -355,10 +353,7 @@ class AdrService(
         val request = normalizedAdrTags(raw)
         validateAdrTags(request)
         return suspendTransaction(database) {
-            val (before, standing) = lockedActive(id, caller)
-            requireMayOrganise(standing)
-            before.status.requireWritable()
-            requireRevision(expectedRevision, before.revision)
+            val (before, standing) = guardedWrite(id, caller, expectedRevision, ::requireMayOrganise)
             val stamp = nowMillis()
             val diff = tags.replace(id, caller.userId, request.tags, stamp)
             if (diff.isEmpty) return@suspendTransaction null
@@ -375,13 +370,9 @@ class AdrService(
         val row = Adrs.select(Adrs.revision, Adrs.ruleActivatedAt).where { (Adrs.id eq id) and Adrs.active() }
             .forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate).toList().singleOrNull() ?: return@suspendTransaction 0
         val stamp = nowMillis()
-        val moved = Adrs.update({ (Adrs.id eq id) and Adrs.active() }) {
-            it[markedAsDeleted] = true
-            it[revision] = row[Adrs.revision] + 1
-            it[updatedAt] = stamp
-        }
+        bumpRevision(id, row[Adrs.revision], stamp) { it[markedAsDeleted] = true } // the row is locked and live: it always matches
         if (row[Adrs.ruleActivatedAt] != null) AdrRuleOutbox.enqueue(id, stamp)
         AdrWaiverOutbox.close(id, stamp) // a waiver set Toadie holds is closed too (`[]`), only when this ADR ever had one
-        moved
+        1
     }
 }

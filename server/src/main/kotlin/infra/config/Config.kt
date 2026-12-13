@@ -30,5 +30,12 @@ fun requireConfigLong(config: ApplicationConfig, key: String, min: Long, max: Lo
     return value
 }
 
+/**
+ * The [requireConfigInt] sibling for an on/off switch: exactly `true` or `false` (no trimming, no `yes`/`1`, no case folding), anything
+ * else refuses startup in EVERY mode, naming the key and never echoing the value.
+ */
+fun requireConfigBoolean(config: ApplicationConfig, key: String): Boolean =
+    config.property(key).getString().toBooleanStrictOrNull() ?: error("Config \"$key\" must be true or false (the value is not echoed)")
+
 private fun bounds(min: Long, max: Long, unbounded: Long): String =
     if (max == unbounded) ">= $min" else "between $min and $max"

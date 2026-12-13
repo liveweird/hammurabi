@@ -3,6 +3,7 @@ package ch.nokillswit.notifications
 import ch.nokillswit.adrs.AdrServiceKey
 import ch.nokillswit.infra.backgroundScope
 import ch.nokillswit.infra.catchingFailures
+import ch.nokillswit.infra.config.requireConfigBoolean
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.db.R2dbcDatabaseKey
@@ -123,9 +124,7 @@ fun Application.configureNotificationSweep() {
         "Config \"notifications.email.delaySeconds\" and \"notifications.email.minIntervalSeconds\" (the larger one) plus " +
             "\"notifications.sweepIntervalSeconds\" must be under 86400 seconds: nothing older than a day is mailed"
     }
-    val raw = config.property("notifications.sweepEnabled").getString()
-    val enabled = raw.toBooleanStrictOrNull() ?: error("Config \"notifications.sweepEnabled\" must be true or false (was \"$raw\")")
-    if (!enabled) return
+    if (!requireConfigBoolean(config, "notifications.sweepEnabled")) return
     monitor.subscribe(ApplicationStarted) { app ->
         val service = app.attributes[NotificationServiceKey]
         val database = app.attributes[R2dbcDatabaseKey]

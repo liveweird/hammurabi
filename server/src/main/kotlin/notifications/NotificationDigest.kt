@@ -1,6 +1,7 @@
 package ch.nokillswit.notifications
 
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.mail.Mailer
@@ -9,7 +10,6 @@ import ch.nokillswit.plugins.scrubbedSummary
 import ch.nokillswit.adrs.AdrService
 import ch.nokillswit.adrs.adrKey
 import ch.nokillswit.users.UserService
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
@@ -160,11 +160,7 @@ internal class NotificationDigest(
             log.warn("notification email digest paused: {} recipients are inside the mail interval", mailedAt.size)
             return DigestRun(0, 0, 0)
         }
-        val claimed = try {
-            claim(now)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        val claimed = catchingFailures({ claim(now) }) { e ->
             // A statement past its budget (SQLSTATE 57014) or a failing database: the transaction rolled back, so nothing is claimed.
             log.warn("notification email digest could not claim: {}", e.scrubbedSummary())
             return DigestRun(0, 0, 0)
@@ -211,22 +207,20 @@ internal class NotificationDigest(
         now: Long,
         attempted: () -> Unit,
     ): Delivery {
-        try {
+        return catchingFailures({
             val mail = resolve(recipientId, notices)
             attempted()
             mailedAt[recipientId] = now // a skipped person too: nothing to mail now, no slot in the next claim for one interval
-            if (mail == null) return Delivery.SKIPPED
+            if (mail == null) return@catchingFailures Delivery.SKIPPED
             mailer.send(mail.email, mail.subject, mail.body)
             audit("notification.email_sent", "userId" to recipientId.toLong(), "count" to mail.count)
-            return Delivery.SENT
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+            Delivery.SENT
+        }) { e ->
             attempted() // a failed re-check or send is audited and not retried: the recipient leaves the queue
             // The class name only: a mail provider's exception may embed the message it was sending.
             audit("notification.email_failed", "userId" to recipientId.toLong(), "errorType" to e.javaClass.simpleName)
             log.warn("notification email failed ({})", e.javaClass.simpleName)
-            return Delivery.FAILED
+            Delivery.FAILED
         }
     }
 

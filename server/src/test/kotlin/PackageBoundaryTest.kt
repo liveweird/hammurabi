@@ -137,6 +137,29 @@ class PackageBoundaryTest {
         assertEquals(emptyList(), cycles.distinct())
     }
 
+    /**
+     * The feature-to-feature edges that exist (C-GATE-6), by importing feature. A NEW edge among the [domainFeatures] fails the test
+     * below (a new feature package must be added to [domainFeatures] to be covered): it is a design decision (does the dependency belong
+     * in `infra/`, behind an interface the importing side owns, as `ConformanceGateway` is?), so adding one is a reviewed change to this
+     * list, with its reason in the commit. An edge that no longer exists must be dropped.
+     */
+    private val allowedDomainEdges: Map<String, Set<String>> = mapOf(
+        "adrs" to setOf("users", "tags"),
+        "auth" to setOf("users"),
+        "lenses" to setOf("adrs", "users"),
+        "notifications" to setOf("adrs", "users"),
+        "teams" to setOf("users"),
+    )
+
+    @Test
+    fun `no domain feature takes a new dependency on another`() {
+        val actual = domainDependencies()
+        val added = actual.flatMap { (feature, targets) -> (targets - allowedDomainEdges[feature].orEmpty()).map { "$feature -> $it" } }
+        assertEquals(emptyList(), added, "a new feature-to-feature import: justify it and add it to allowedDomainEdges")
+        val gone = allowedDomainEdges.flatMap { (feature, targets) -> (targets - actual.getValue(feature)).map { "$feature -> $it" } }
+        assertEquals(emptyList(), gone, "these allowed edges no longer exist: drop them from allowedDomainEdges")
+    }
+
     @Test
     fun `toadie reaches infra and the cross-cutting seams, never a domain feature, and no domain feature reaches toadie`() {
         // toadie/ (1.4.0, the conformance client) is a sibling of infra/outbound: it may import infra/, audit, plugins and authz, but

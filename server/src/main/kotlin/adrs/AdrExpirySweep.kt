@@ -2,15 +2,17 @@ package ch.nokillswit.adrs
 
 import ch.nokillswit.audit.audit
 import ch.nokillswit.infra.backgroundScope
+import ch.nokillswit.infra.catchingFailures
+import ch.nokillswit.infra.config.requireConfigBoolean
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.db.R2dbcDatabaseKey
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
+import ch.nokillswit.plugins.scrubbedSummary
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStarted
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.util.AttributeKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
@@ -26,7 +28,6 @@ import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
 import org.jetbrains.exposed.v1.r2dbc.select
 import org.jetbrains.exposed.v1.r2dbc.selectAll
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
-import org.jetbrains.exposed.v1.r2dbc.update
 import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.LocalDate
@@ -70,13 +71,9 @@ class AdrExpirySweep(
     }
 
     /** One ADR in its own transaction: true when it moved, false when it did not (or failed: logged, never fatal to the pass). */
-    private suspend fun expireQuietly(id: UInt, today: String): Boolean = try {
-        expire(id, today)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        // Not the message: a driver message can carry bound values (observability.md "The 500 line").
-        log.warn("Could not expire ADR {}: {}", id, failure.javaClass.name)
+    private suspend fun expireQuietly(id: UInt, today: String): Boolean = catchingFailures({ expire(id, today) }) { failure ->
+        // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
+        log.warn("Could not expire ADR {}: {}", id, failure.scrubbedSummary())
         false
     }
 
@@ -101,12 +98,7 @@ class AdrExpirySweep(
             val expiresOn = row[adrs.expiresOn]
             if (row[adrs.status] != AdrStatus.ACTIVE.name || expiresOn == null || expiresOn >= today) return@suspendTransaction null
             val stamp = nowMillis()
-            adrs.update({ adrs.id eq id }) {
-                it[status] = AdrStatus.EXPIRED.name
-                it[statusChangedAt] = stamp
-                it[revision] = row[adrs.revision] + 1
-                it[updatedAt] = stamp
-            }
+            bumpRevision(id, row[adrs.revision], stamp, moveTo = AdrStatus.EXPIRED)
             events.record(id, null, adrExpiredEvent(expiresOn), stamp)
             AdrRuleOutbox.announce(id, row[adrs.ruleActivatedAt], nowActiveWithScope = false, stamp = stamp)
             AdrWaiverOutbox.close(id, stamp) // the ADR leaves ACTIVE: its waiver set is closed
@@ -122,9 +114,7 @@ class AdrExpirySweep(
 data class AdrExpiryConfig(val enabled: Boolean, val intervalSeconds: Long)
 
 fun readAdrExpiryConfig(config: ApplicationConfig): AdrExpiryConfig {
-    val enabledKey = "adrs.expiry.enabled"
-    val rawEnabled = config.property(enabledKey).getString()
-    val enabled = rawEnabled.toBooleanStrictOrNull() ?: error("Config \"$enabledKey\" must be true or false (was \"$rawEnabled\")")
+    val enabled = requireConfigBoolean(config, "adrs.expiry.enabled")
     return AdrExpiryConfig(enabled, requireConfigLong(config, "adrs.expiry.intervalSeconds", min = 1, max = 86_400))
 }
 
@@ -136,12 +126,9 @@ val AdrExpirySweepKey = AttributeKey<AdrExpirySweep>("AdrExpirySweep")
  * waiver pass never skips the ADR sweep that follows it (it runs BEFORE the ADR sweep, see the loop) and vice versa.
  */
 private suspend fun sweepWaivers(waiverExpiry: AdrWaiverExpiry, today: LocalDate) {
-    try {
-        waiverExpiry.sweep(today)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        log.warn("The waiver expiry pass failed: {}", failure.javaClass.name)
+    catchingFailures({ waiverExpiry.sweep(today) }) { failure ->
+        log.warn("The waiver expiry pass failed: {}", failure.scrubbedSummary())
+        0
     }
 }
 
@@ -153,12 +140,9 @@ private suspend fun sweepWaivers(waiverExpiry: AdrWaiverExpiry, today: LocalDate
  */
 internal suspend fun runExpiryPass(sweep: AdrExpirySweep, waiverExpiry: AdrWaiverExpiry, today: LocalDate) {
     sweepWaivers(waiverExpiry, today)
-    try {
-        sweep.sweep(today)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        log.warn("The ADR expiry sweep failed: {}", failure.javaClass.name)
+    catchingFailures({ sweep.sweep(today) }) { failure ->
+        log.warn("The ADR expiry sweep failed: {}", failure.scrubbedSummary())
+        0
     }
 }
 

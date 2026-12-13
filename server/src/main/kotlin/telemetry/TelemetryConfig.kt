@@ -1,5 +1,6 @@
 package ch.nokillswit.telemetry
 
+import ch.nokillswit.infra.config.requireConfigBoolean
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.plugins.telemetrySampleIntervalSeconds
 import io.ktor.server.config.ApplicationConfig
@@ -49,11 +50,8 @@ private const val MIN_STATEMENT_TIMEOUT_SECONDS = 15
 private const val MAX_STATEMENT_TIMEOUT_SECONDS = 60
 
 fun readTelemetryConfig(config: ApplicationConfig): TelemetryConfig {
-    val enabledKey = "telemetry.enabled"
-    val rawEnabled = config.property(enabledKey).getString()
-    val enabled = rawEnabled.toBooleanStrictOrNull() ?: error("Config \"$enabledKey\" must be true or false (was \"$rawEnabled\")")
     return TelemetryConfig(
-        enabled = enabled,
+        enabled = requireConfigBoolean(config, "telemetry.enabled"),
         sampleIntervalSeconds = telemetrySampleIntervalSeconds(config),
         storageIntervalSeconds = requireConfigInt(
             config, "telemetry.storageIntervalSeconds", min = MIN_STORAGE_INTERVAL_SECONDS, max = MAX_STORAGE_INTERVAL_SECONDS,

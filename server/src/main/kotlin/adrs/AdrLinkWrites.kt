@@ -4,7 +4,6 @@ import ch.nokillswit.authz.CallerPrincipal
 import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.NotFoundException
 import ch.nokillswit.infra.db.nowMillis
-import ch.nokillswit.infra.revision.requireRevision
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
 import org.jetbrains.exposed.v1.r2dbc.update
@@ -49,10 +48,7 @@ suspend fun AdrService.setSupersedes(
     suspendTransaction(database) {
         events.reserveNotices(caller.userId, id) // the budget row before the link advisory lock
         successors.lockLinkWrites(this)
-        val (before, standing) = lockedActive(id, caller)
-        requireMayOrganise(standing)
-        before.status.requireWritable()
-        requireRevision(expectedRevision, before.revision)
+        val (before, _) = guardedWrite(id, caller, expectedRevision, ::requireMayOrganise)
         before.status.requireLinkable()
         val stamp = nowMillis()
         val change = successors.replace(before, request.supersedesId, caller.userId, stamp) ?: return@suspendTransaction null

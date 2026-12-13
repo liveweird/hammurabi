@@ -94,6 +94,19 @@ class OpenApiSpecTest {
     }
 
     @Test
+    fun `every operation with a path id declares a 400`() {
+        // A path id is parsed (`{id}` is an unsigned number, a malformed one is a 400 before any lookup), so every operation under a
+        // templated path can answer it, not only the ones that also read a body or a query (C-API-4).
+        val violations = OpenApiSpec.parsed.paths.flatMap { (path, item) ->
+            if ('{' !in path) return@flatMap emptyList()
+            item.readOperationsMap().mapNotNull { (method, op) ->
+                if ("400" !in op.responses.keys) "$method $path takes a path id but declares no 400" else null
+            }
+        }
+        assertEquals(emptyList(), violations)
+    }
+
+    @Test
     fun `every operation that takes a body declares the cross-cutting 413`() {
         // `413` is the global body ceiling (`RequestBodyLimit`): every body operation can answer it, so every one declares
         // it; the coverage gate exempts it (CROSS_CUTTING_STATUSES), so no per-operation test is owed.

@@ -35,7 +35,26 @@ record=(node "$root/scripts/timings/local-times.mjs" record)
 # HAMMURABI_FORKS=1 is the single test JVM). Past 1 the fork-balance report follows the gate.
 server_forks="${HAMMURABI_FORKS:-2}"
 
+# The Gradle lockfiles and the verification metadata, the list CI checks (ci.yml "Check lockfiles ..." and "Confirm lockfiles ...").
+gradle_state=(gradle/verification-metadata.xml gradle.lockfile settings-gradle.lockfile buildscript-gradle.lockfile
+  core/gradle.lockfile core/buildscript-gradle.lockfile server/gradle.lockfile server/buildscript-gradle.lockfile)
+
+# One checksum over the content of every file of [gradle_state].
+gradle_state_sum() {
+  local sum
+  if command -v sha256sum > /dev/null 2>&1; then sum=(sha256sum); else sum=(shasum -a 256); fi
+  cat "${gradle_state[@]}" | "${sum[@]}"
+}
+
 server_build() {
+  # CI's presence check, then a drift check that compares with the state BEFORE the build instead of with git (CI's `git diff
+  # --exit-code` runs on a clean checkout): an intended, uncommitted lockfile update passes, a build that rewrote them fails.
+  local state
+  for state in "${gradle_state[@]}"; do
+    test -s "$state" || { echo "missing or empty: $state" >&2; return 1; }
+  done
+  local before
+  before="$(gradle_state_sum)"
   if [ -z "${JAVA_HOME:-}" ] && command -v mise > /dev/null 2>&1; then
     JAVA_HOME="$(mise where java)"
     export JAVA_HOME
@@ -47,6 +66,10 @@ server_build() {
   # `|| return`: run_gate calls this in an `||` context, where bash ignores `set -e` inside the function, so without it a
   # failed build fell through to the `if` below and the function returned 0 — the gate printed PASS for a red build.
   "${record[@]}" server-build -- "$root/gradlew" cleanTest check :server:installDist -Pforks="$server_forks" || return
+  if [ "$(gradle_state_sum)" != "$before" ]; then
+    echo "the build changed the Gradle lockfiles or gradle/verification-metadata.xml: review the diff and commit it, or revert it" >&2
+    return 1
+  fi
   if [ "$server_forks" -gt 1 ]; then
     node "$root/scripts/timings/local-times.mjs" slow-tests server/build/test-results/test \
       --forks "$server_forks" --weights server/test-weights.tsv --top-classes 5 --top-tests 1

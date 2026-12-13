@@ -5,11 +5,12 @@ import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.adrs.MAX_WAIVERS_IN_FORCE
 import ch.nokillswit.adrs.WaiverState
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
 import ch.nokillswit.infra.time.MILLIS_PER_DAY
+import ch.nokillswit.plugins.scrubbedSummary
 import io.ktor.util.AttributeKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.toList
 import org.jetbrains.exposed.v1.core.ArrayColumnType
 import org.jetbrains.exposed.v1.core.IColumnType
@@ -157,12 +158,12 @@ internal class WaiverReminders(
         ) { it.get(0, Int::class.javaObjectType)!! }?.toList().orEmpty().filterNotNull()
     }
 
-    /** One ADR's due waivers, a batch a transaction until one is not full; a failure is logged (class only) and ends this ADR's turn. */
+    /** One ADR's due waivers, a batch a transaction until one is not full; a failure is logged (scrubbed) and ends this ADR's turn. */
     private suspend fun remindQuietly(adrId: Int, window: Window): Int {
         var total = 0
-        try {
+        catchingFailures({
             while (true) {
-                val done = remind(adrId, window) ?: return total
+                val done = remind(adrId, window) ?: break
                 total += done.waivers
                 audit(
                     "adr.waiver_expiry_reminded",
@@ -171,15 +172,13 @@ internal class WaiverReminders(
                     "count" to done.waivers,
                     "recipients" to done.recipients,
                 )
-                if (done.waivers < REMINDER_BATCH) return total
+                if (done.waivers < REMINDER_BATCH) break
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            // Not the message: a driver message can carry bound values (observability.md "The 500 line").
-            log.warn("Could not remind about the waivers of ADR {}: {}", adrId, failure.javaClass.name)
-            return total
+        }) { failure ->
+            // scrubbedSummary(): class names and SQLSTATE for a database failure, never its message (bound values; observability.md).
+            log.warn("Could not remind about the waivers of ADR {}: {}", adrId, failure.scrubbedSummary())
         }
+        return total
     }
 
     /** One batch for one ADR in one transaction; null when nothing was due under the lock (the ADR moved, a replica was first). */

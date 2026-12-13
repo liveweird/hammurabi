@@ -115,7 +115,7 @@ except the composition-root files `PackageBoundaryTest` lists; `telemetry/` is i
 - `infra/BackgroundScope.kt` — `Application.backgroundScope(name)`: the ONE way to own a background loop (cancel + bounded join on `ApplicationStopping`, before the pool is disposed; a source guard keeps hand-built scopes out).
 - `infra/time/` — `Millis.kt`, `MILLIS_PER_DAY`, the one fixed-24h-day constant.
 - `infra/outbound/` — Flow's SSRF guard, ported: the one allowed host, `GuardedDns`, blocked ranges, `TOADIE_ALLOWED_CIDRS`, audit `outbound.blocked` (`security.md` "Outbound HTTP calls").
-- `infra/config/` — `requireConfigInt`/`requireConfigLong`, boot-validated numeric config (Lettuce's).
+- `infra/config/` — `requireConfigInt`/`requireConfigLong`/`requireConfigBoolean`, boot-validated config (Lettuce's).
 - `infra/ProblemTypes.kt` — the ONE registry of the typed `urn:hammurabi:problem:*` URIs (`ProblemTypesTest` diffs it against the spec and the SPA).
 - `infra/ExpiringIndex.kt` — the TTL-bounded in-memory index behind the throttles. `infra/ClientAddress.kt` — the ONE per-IP key (IPv4 whole, IPv6 by /64, junk counts under the TCP peer). `infra/Failures.kt` — `catchingFailures` (keeps the failure without swallowing cancellation).
 - `audit/` — the security audit trail: `audit(event, fields…)` → AUDIT-marked structured logs.

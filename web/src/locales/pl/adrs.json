@@ -271,11 +271,11 @@
     "supersedesInvalid": "Sprawdź powiązanie: wybierz inny ADR, który jest aktywny albo jeszcze powstaje.",
     "successorCycle": "To powiązanie zamknęłoby pętlę następców: wybrany ADR już zastępuje ten ADR, bezpośrednio lub przez inne ADR-y.",
     "successorRival": "Ten ADR ma już innego następcę w drodze. Wybierz inny ADR albo najpierw odłącz lub anuluj tego następcę.",
-    "successorChainTooDeep": "Ten ADR kończy łańcuch ponad 100 zastąpionych decyzji, którego nie można już wydłużać. Wybierz inny ADR.",
+    "successorChainTooDeep": "Ten ADR kończy łańcuch ponad 100 zastąpionych decyzji: jest on za długi, by dołączyć do niego kolejny. Wybierz inny ADR.",
     "detachGone": "Ten ADR nie ma już oczekującego następcy. Odśwież, aby zobaczyć aktualny stan.",
     "successorNotAccepted": "Tego ADR-a nie można jeszcze aktywować: osoba zatwierdzająca zastępowaną decyzję musi go najpierw zaakceptować. Poproś ją o otwarcie tamtego ADR-a i akceptację.",
     "acceptGone": "Ten następca już nie oczekuje. Odśwież, aby zobaczyć aktualny stan tego ADR-a.",
-    "acceptConflict": "Ten ADR jeszcze nie obowiązuje, więc nie można zaakceptować jego następcy. Odśwież, aby zobaczyć aktualny stan.",
+    "acceptConflict": "Ten ADR jeszcze nie obowiązuje, więc nie można zaakceptować jego następcy. Zaakceptuj go, gdy ten ADR stanie się aktywny.",
     "conformanceUnavailable": "Toadie jest teraz niedostępny, niczego nie zmieniono.",
     "conformanceBusy": "Toadie jest zajęty, spróbuj ponownie za minutę."
   },

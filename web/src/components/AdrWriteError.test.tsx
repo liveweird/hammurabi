@@ -63,6 +63,12 @@ describe("AdrWriteError", () => {
     expect(screen.getByRole("button", { name: "Reload the ADR" })).toBeInTheDocument();
   });
 
+  test("an untyped 409 of a write with no name clash is the stale-page notice with the reload its words promise", () => {
+    renderWithProviders(<AdrWriteError error={new ApiError(409, { type: "about:blank", status: 409 })} kind="participants" onReloaded={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed this ADR");
+    expect(screen.getByRole("button", { name: "Reload the ADR" })).toBeInTheDocument();
+  });
+
   test("the successor link's loop and the waiver caps are red refusals with no reload", () => {
     for (const [type, kind, words] of [
       ["successor-cycle", "supersedes", "would close a loop"],

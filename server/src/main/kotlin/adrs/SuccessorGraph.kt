@@ -36,7 +36,7 @@ object SuccessorGraph {
             if (cursor != link.successor && upward.size > MAX_SUCCESSOR_CHAIN_DEPTH + 1) { // a cycle found at the limit is still a cycle
                 throw ConflictException(
                     "The chain of ADRs this one would extend already has more than $MAX_SUCCESSOR_CHAIN_DEPTH predecessors; " +
-                        "it cannot grow further",
+                        "it is too long to link onto",
                     ProblemTypes.SUCCESSOR_CHAIN_TOO_DEEP,
                 )
             }

@@ -15,6 +15,8 @@ import ch.nokillswit.infra.db.R2dbcDatabaseKey
 import ch.nokillswit.notifications.NotificationService
 import ch.nokillswit.plugins.ProblemDetail
 import ch.nokillswit.users.UserRole
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.head
@@ -81,6 +83,7 @@ class AdrExportStreamTest {
         withAuditCapture { capture ->
             val over = cast.stranger.client.get("/api/v1/adrs/export?q=${encoded(tag)}")
             assertEquals(HttpStatusCode.BadRequest, over.status)
+            assertEquals("no-store", over.headers[HttpHeaders.CacheControl], "an export's error body is never cached either")
             val problem = over.body<ProblemDetail>()
             assertEquals(400, problem.status)
             assertTrue("3 ADRs" in problem.detail.orEmpty() && "at most 2" in problem.detail.orEmpty(), problem.detail)
@@ -178,14 +181,22 @@ class AdrExportStreamTest {
             val cast = adrCast()
             val tag = marker()
             cast.driver.raise("$tag one")
-            val entered = CompletableDeferred<Unit>()
+            // One deferred per entry into a batch read: the second export is known to be streaming when ITS deferred completes.
+            val entered = List(2) { CompletableDeferred<Unit>() }
+            val entries = AtomicInteger()
             val release = CompletableDeferred<Unit>()
-            application.attributes.put(AdrExportServiceKey, staged { entered.complete(Unit); release.await() })
+            application.attributes.put(
+                AdrExportServiceKey,
+                staged {
+                    entered.getOrNull(entries.getAndIncrement())?.complete(Unit)
+                    release.await()
+                },
+            )
             val url = "/api/v1/adrs/export?q=${encoded(tag)}"
             withAuditCapture { capture ->
                 coroutineScope {
                     val running = async { cast.stranger.client.get(url) }
-                    withTimeout(20_000) { entered.await() }
+                    withTimeout(20_000) { entered[0].await() }
                     // The process-wide cap (2) still has a place, so this refusal is the caller's own slot.
                     val second = cast.stranger.client.get(url)
                     assertEquals(HttpStatusCode.TooManyRequests, second.status)
@@ -199,7 +210,7 @@ class AdrExportStreamTest {
                     )
                     // Another account takes the second process-wide place: it streams (it waits on the same gate).
                     val other = async { cast.approver.client.get(url) }
-                    delay(500)
+                    withTimeout(20_000) { entered[1].await() }
                     assertFalse(other.isCompleted, "the other user's export is streaming, not refused")
                     // Both places are taken now: a third account meets the process-wide cap, told apart in the audit.
                     val third = cast.contributor.client.get(url)
@@ -223,16 +234,43 @@ class AdrExportStreamTest {
         // A batch read that never answers stands in for a reader that stopped reading: the watchdog is the only way out.
         application.attributes.put(AdrExportServiceKey, staged { awaitCancellation() })
         val url = "/api/v1/adrs/export?q=${encoded(tag)}"
+        val everything = LogCapture(Logger.ROOT_LOGGER_NAME)
+        try {
+            withAuditCapture { capture ->
+                val outcome = runCatching { withTimeout(20_000) { cast.stranger.client.get(url).body<ByteArray>() } }
+                outcome.onSuccess { bytes -> assertFalse(hasCentralDirectory(bytes), "a cut archive carries no central directory") }
+                val userId = cast.stranger.id.toLong()
+                assertNotNull(capture.awaitEvent { it.message == "export.timeout" && it.hasKeyValue("byUserId", userId) })
+                // A deadline is a cut, not a failure: no ERROR line (the "Unhandled exception" line is the 500 line, observability.md).
+                val errors = everything.events.filter { it.level.isGreaterOrEqual(Level.ERROR) }.map { it.formattedMessage.take(200) }
+                assertEquals(emptyList(), errors, "a deadline cut writes no ERROR line")
+                // Both the process-wide place (cap 1) and the user's own came back.
+                application.attributes.put(AdrExportServiceKey, staged { })
+                val healthy = cast.stranger.client.get(url)
+                assertEquals(HttpStatusCode.OK, healthy.status)
+                assertTrue(hasCentralDirectory(healthy.body<ByteArray>()))
+                assertEquals(0, capture.events.count { it.message == "export.busy" })
+            }
+        } finally {
+            everything.detach()
+        }
+    }
+
+    @Test
+    fun `a stream that finishes before its deadline is never cut or audited`() = testApplication {
+        configureApp("adrs.export.maxConcurrent" to "1", "adrs.export.deadlineSeconds" to "1")
+        startApplication()
+        val cast = adrCast()
+        val tag = marker()
+        cast.driver.raise("$tag one")
+        val url = "/api/v1/adrs/export?q=${encoded(tag)}"
         withAuditCapture { capture ->
-            val outcome = runCatching { withTimeout(20_000) { cast.stranger.client.get(url).body<ByteArray>() } }
-            outcome.onSuccess { bytes -> assertFalse(hasCentralDirectory(bytes), "a cut archive carries no central directory") }
-            assertNotNull(capture.awaitEvent { it.message == "export.timeout" && it.hasKeyValue("byUserId", cast.stranger.id.toLong()) })
-            // Both the process-wide place (cap 1) and the user's own came back.
-            application.attributes.put(AdrExportServiceKey, staged { })
-            val healthy = cast.stranger.client.get(url)
-            assertEquals(HttpStatusCode.OK, healthy.status)
-            assertTrue(hasCentralDirectory(healthy.body<ByteArray>()))
-            assertEquals(0, capture.events.count { it.message == "export.busy" })
+            val done = cast.stranger.client.get(url)
+            assertEquals(HttpStatusCode.OK, done.status)
+            assertTrue(hasCentralDirectory(done.body<ByteArray>()))
+            // Past the deadline the watchdog of the finished stream has been cancelled: it neither audits nor cuts anything.
+            delay(1_500)
+            assertEquals(0, capture.events.count { it.message == "export.timeout" })
         }
     }
 

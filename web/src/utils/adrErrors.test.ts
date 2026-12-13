@@ -46,6 +46,18 @@ describe("ADR write errors", () => {
     expect(adrWriteError(problem(400, type("successor-cycle")), t, "supersedes")).toMatch(/pick another ADR/);
   });
 
+  test("an untyped 409 is a stale page for every write but create and save (the unique-violation backstops), so it offers the reload", () => {
+    for (const kind of ["participants", "tags", "waiver", "transition", "supersedes", "accept", "enforcement"] as const) {
+      expect(adrConflict(problem(409), kind), kind).toBe("revision");
+      expect(adrConflict(problem(409, "about:blank"), kind), kind).toBe("revision");
+    }
+    for (const kind of ["create", "save"] as const) expect(adrConflict(problem(409), kind), kind).toBeNull();
+    expect(adrConflict(problem(409))).toBeNull();
+    expect(adrConflict(problem(403), "participants")).toBeNull();
+    // A typed refusal is not a stale page whatever the kind.
+    expect(adrConflict(problem(409, "urn:hammurabi:problem:successor-cycle"), "supersedes")).toBeNull();
+  });
+
   test("an activation whose predecessor changed is a stale-page conflict of its own - never the name clash it used to read as", () => {
     const changed = problem(409, "urn:hammurabi:problem:predecessor-changed");
     expect(adrConflict(changed)).toBe("predecessorChanged");

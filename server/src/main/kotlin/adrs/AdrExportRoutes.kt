@@ -7,6 +7,7 @@ import ch.nokillswit.authz.orNotFound
 import ch.nokillswit.infra.PerUserSlots
 import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.config.requireConfigInt
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import ch.nokillswit.plugins.RateLimits
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -54,10 +55,10 @@ fun exportBusy(): TooManyRequestsException = TooManyRequestsException(
 )
 
 /**
- * One slot of the bulk-export caps: a process-wide permit AND the caller's own slot (one per user). Once the response body is handed to
- * the engine the STREAM owns it (the handler returns while the body is still being written, so the handler must not give it back): the
- * writer releases it when it ends, fails or runs past its deadline. The handler gives it back only for a call that never reached its
- * writer (a refusal, or a response that could not start). Released at most once either way.
+ * One slot of the bulk-export caps: a process-wide permit AND the caller's own slot (one per user). Ktor awaits the body writer inside
+ * the handler, so the slot is held from the first acquire to the writer's end; but the WRITER's `finally` is what gives it back (it
+ * ends, fails or is cut at its deadline), and the handler's catch only for a call that never reached its writer (a refusal, or a
+ * response that could not start). Released at most once either way.
  */
 private class ExportPermit(private val permits: Semaphore, private val userSlots: PerUserSlots, private val userId: UInt) {
     private val released = AtomicBoolean(false)
@@ -94,7 +95,7 @@ fun Application.configureAdrExportRoutes() {
     val maxAdrs = requireConfigInt(environment.config, "adrs.export.maxAdrs", min = 1, max = MAX_EXPORT_ADRS_CEILING)
     val permits = Semaphore(requireConfigInt(environment.config, "adrs.export.maxConcurrent", min = 1, max = MAX_EXPORT_CONCURRENT_CEILING))
     val deadlineSeconds = requireConfigInt(environment.config, "adrs.export.deadlineSeconds", min = 1, max = MAX_EXPORT_DEADLINE_SECONDS)
-    val deadlineMillis = deadlineSeconds * 1000L
+    val deadlineMillis = deadlineSeconds * MILLIS_PER_SECOND
     val limits = ExportLimits(permits, PerUserSlots(limit = 1), deadlineMillis)
     routing {
         authenticate {

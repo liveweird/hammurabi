@@ -70,9 +70,20 @@ const REFUSAL_KEY_BY_TYPE: Record<string, ParseKeys> = {
   [WAIVER_SET_TOO_LARGE]: "conformance.waivers.error.setTooLarge",
 };
 
-/** The typed conflict of a failed write, or null (not a 409, or an untyped one such as a name clash). */
-export function adrConflict(err: unknown): AdrConflict | null {
-  return err instanceof ApiError && err.status === 409 ? (CONFLICT_BY_TYPE[err.type ?? ""] ?? null) : null;
+/** The writes whose one untyped 409 is a name clash (a unique violation); every conflict of the other writes is typed. */
+const NAME_CLASH_KINDS: ReadonlySet<AdrWriteKind> = new Set<AdrWriteKind>(["create", "save"]);
+
+/**
+ * The typed conflict of a failed write, or null (not a 409, or an untyped one such as a name clash). Given the write's [kind], an
+ * untyped 409 of a write that has no name clash (a unique-violation backstop of the participants or a waiver request, say) can only mean
+ * the page is stale, so it is the `revision` conflict: the orange notice with its reload button, as the words promise.
+ */
+export function adrConflict(err: unknown, kind?: AdrWriteKind): AdrConflict | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const typed = CONFLICT_BY_TYPE[err.type ?? ""];
+  if (typed) return typed;
+  const untyped = err.type === undefined || err.type === "about:blank";
+  return untyped && kind !== undefined && !NAME_CLASH_KINDS.has(kind) ? "revision" : null;
 }
 
 /** True for the 429 Toadie's limits cause (its own, our cap on calls to it, a busy slot, the caller's scope-check budget), told apart by the problem type. */
@@ -138,12 +149,9 @@ const CONFLICT_KEY: Record<AdrConflict, ParseKeys> = {
   predecessorChanged: "adrs.error.predecessorChanged",
 };
 
-/** The writes whose one untyped 409 is a name clash (a unique violation); every conflict of the other writes is typed. */
-const NAME_CLASH_KINDS: ReadonlySet<AdrWriteKind> = new Set<AdrWriteKind>(["create", "save"]);
-
 /** The fixed words of a failed ADR write — never the server's text. */
 export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): string {
-  const conflict = adrConflict(err);
+  const conflict = adrConflict(err, kind);
   if (conflict) return t(CONFLICT_KEY[conflict]);
   const refusal = err instanceof ApiError && err.status === 409 ? REFUSAL_KEY_BY_TYPE[err.type ?? ""] : undefined;
   if (refusal) return t(refusal);
@@ -154,9 +162,8 @@ export function adrWriteError(err: unknown, t: TFunction, kind: AdrWriteKind): s
     tooManyRequests: isToadieBusy(err) ? "adrs.error.conformanceBusy" : "common.error.tooManyRequests",
     forbidden: kind === "participants" ? "adrs.error.participantsForbidden" : "adrs.error.forbidden",
     notFound: NOT_FOUND[kind],
-    // The one untyped 409: a name clash (create, save). Every other write's conflict is typed above; an untyped one there can only
-    // mean the page is stale.
-    conflict: NAME_CLASH_KINDS.has(kind) ? "adrs.error.nameTaken" : "adrs.error.revisionConflict",
+    // The one untyped 409 left: a name clash (create, save). Every other write's is typed, or the stale page `adrConflict` reads it as.
+    conflict: "adrs.error.nameTaken",
     // The typed 503 of a write that needs Toadie's verdict (`urn:hammurabi:problem:toadie-unavailable`): the move to review of an ADR with a scope.
     unavailable: "adrs.error.conformanceUnavailable",
     invalid: kind === "detach" || kind === "accept" ? undefined : INVALID[kind],

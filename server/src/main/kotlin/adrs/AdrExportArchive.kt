@@ -1,16 +1,19 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.infra.db.nowMillis
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.cancel
 import io.ktor.utils.io.jvm.javaio.toOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -19,15 +22,22 @@ internal const val EXPORT_BATCH_SIZE = 25
 
 /** What the watchdog cancels the stream with: the archive ran past `adrs.export.deadlineSeconds` (a stalled reader, or a stalled read). */
 internal class ExportDeadlineException(deadlineMillis: Long) :
-    RuntimeException("The export ran past its ${deadlineMillis / MILLIS} s deadline")
+    RuntimeException("The export ran past its ${deadlineMillis / MILLIS_PER_SECOND} s deadline")
 
-private const val MILLIS = 1000L
+/** The one state of a stream: the writer claims [FINISHED], the watchdog claims [EXPIRED], whoever gets there first (a compareAndSet). */
+private const val STREAMING = 0
+private const val FINISHED = 1
+private const val EXPIRED = 2
 
 /**
- * [writeArchive] on a blocking IO thread under a WATCHDOG: when [deadlineMillis] passes it calls [onDeadline] (the audit), cancels the
- * channel with an [ExportDeadlineException] (a write parked behind a reader that stopped reading fails, so the blocked thread is freed,
- * and the engine drops the connection without a clean end) and cancels the writer (a batch read that stalled is a suspension point), then
- * throws that exception. A reader that never reads would otherwise hold its slot, and a blocking IO thread, for ever.
+ * [writeArchive] on a blocking IO thread under a WATCHDOG. One atomic state decides the stream's end: the writer claims `FINISHED` when
+ * the archive is complete, the watchdog claims `EXPIRED` when [deadlineMillis] passes, and only the claimant acts, so a deadline that
+ * loses the race to a finished archive neither audits nor cancels. The watchdog that wins CUTS FIRST - it cancels the channel with an
+ * [ExportDeadlineException] (a write parked behind a reader that stopped reading fails, so the blocked thread is freed, and the engine
+ * drops the connection without a clean end) and the writer (a stalled batch read is a suspension point) - and only then calls
+ * [onDeadline] (the audit), so the cut never depends on the log call. A cut stream ENDS HERE, quietly: it returns normally (whatever the
+ * writer failed with is the cut's own echo, and an ERROR "Unhandled exception" line is the 500 line, `observability.md`); the channel
+ * is already cancelled, so the client sees a failed download, never a short archive. Any other failure still propagates.
  */
 internal suspend fun ByteWriteChannel.writeArchiveWithin(
     deadlineMillis: Long,
@@ -37,21 +47,29 @@ internal suspend fun ByteWriteChannel.writeArchiveWithin(
     onDeadline: () -> Unit,
 ) {
     val channel = this
-    val expired = AtomicBoolean(false)
-    coroutineScope {
-        val writer = launch(Dispatchers.IO) { channel.writeArchive(rows, exports, exportedOn) }
-        val watchdog = launch {
-            delay(deadlineMillis)
-            expired.set(true)
-            onDeadline()
-            val cause = ExportDeadlineException(deadlineMillis)
-            channel.cancel(cause)
-            writer.cancel(CancellationException("The export ran past its deadline", cause))
+    val state = AtomicInteger(STREAMING)
+    try {
+        coroutineScope {
+            val writer = launch(Dispatchers.IO) {
+                channel.writeArchive(rows, exports, exportedOn)
+                state.compareAndSet(STREAMING, FINISHED)
+            }
+            val watchdog = launch {
+                delay(deadlineMillis)
+                if (state.compareAndSet(STREAMING, EXPIRED)) {
+                    channel.cancel(ExportDeadlineException(deadlineMillis))
+                    writer.cancel(CancellationException("The export ran past its deadline"))
+                    onDeadline()
+                }
+            }
+            writer.join()
+            watchdog.cancel()
         }
-        writer.join()
-        watchdog.cancel()
+    } catch (failure: Throwable) {
+        if (state.get() != EXPIRED) throw failure
+        // The cut's own echo (the cancelled channel failing the writer): not the caller's cancellation, which still propagates.
+        currentCoroutineContext().ensureActive()
     }
-    if (expired.get()) throw ExportDeadlineException(deadlineMillis)
 }
 
 /**

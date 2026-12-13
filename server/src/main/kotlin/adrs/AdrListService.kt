@@ -10,6 +10,7 @@ import ch.nokillswit.infra.db.ftsRank
 import ch.nokillswit.infra.db.ftsVector
 import ch.nokillswit.infra.paging.PageRequest
 import ch.nokillswit.infra.paging.applyPaging
+import ch.nokillswit.plugins.RateLimitAuditThrottle
 import io.r2dbc.spi.IsolationLevel
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.flow.toList
@@ -60,6 +61,7 @@ class AdrListService(
 ) {
     private val permits = Semaphore(maxConcurrent)
     private val userShare = PerUserSlots(searchesPerUser(maxConcurrent))
+    private val busyAudit = RateLimitAuditThrottle()
     private val adrs = AdrService.Adrs
 
     suspend fun list(filter: AdrListFilter, paging: PageRequest, callerUserId: UInt): AdrListResult =
@@ -86,12 +88,12 @@ class AdrListService(
             readOnly = true,
         ) { block(null, null) }
         if (!userShare.tryAcquire(callerUserId)) {
-            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to "user")
+            busyAudited(callerUserId, "user")
             throw searchBusy()
         }
         if (!permits.tryAcquire()) {
             userShare.release(callerUserId)
-            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to "process")
+            busyAudited(callerUserId, "process")
             throw searchBusy()
         }
         try {
@@ -103,6 +105,16 @@ class AdrListService(
         } finally {
             permits.release()
             userShare.release(callerUserId)
+        }
+    }
+
+    /**
+     * The `search.busy` line, coalesced to one per user and limit a minute with the number folded in (`suppressed`, the idiom of
+     * `rate_limit.exceeded`): `GET /adrs` has no rate bucket, so a client hammering a busy search must not write a line per request.
+     */
+    private fun busyAudited(callerUserId: UInt, limit: String) {
+        busyAudit.admit("$callerUserId:$limit")?.let { suppressed ->
+            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to limit, "suppressed" to suppressed)
         }
     }
 

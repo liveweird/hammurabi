@@ -1001,10 +1001,10 @@ export interface paths {
          *     Guard order: the ADR must exist (`404`); the caller must be the Driver, the Approver or `ADMIN`, else `403`, before the header and
          *     body are read; then the header (`400`) and the body (`400`, `to` is a status name). Under the lock: the caller's role for the
          *     MOVE (`403`), the lifecycle map (`409` `urn:hammurabi:problem:illegal-transition`), the stale revision (`409`
-         *     `urn:hammurabi:problem:revision-conflict`), a successor over a decision in force that its Approver has not accepted (`409`
-         *     `urn:hammurabi:problem:successor-not-accepted`: when the ADR replaces an `ACTIVE` one, `ADMIN` included, until
-         *     `POST /adrs/{id}/successor/accept` on that predecessor), an activation whose predecessor link changed between the read and the
-         *     lock (`409` `urn:hammurabi:problem:predecessor-changed`: read the ADR again and retry), then the `reason` (`400`: control characters, over 1000 code points) and the target's
+         *     `urn:hammurabi:problem:revision-conflict`), an activation whose predecessor link changed between the read and the lock (`409`
+         *     `urn:hammurabi:problem:predecessor-changed`: read the ADR again and retry), a successor over a decision in force that its
+         *     Approver has not accepted (`409` `urn:hammurabi:problem:successor-not-accepted`: when the ADR replaces an `ACTIVE` one, `ADMIN`
+         *     included, until `POST /adrs/{id}/successor/accept` on that predecessor), then the `reason` (`400`: control characters, over 1000 code points) and the target's
          *     requirements (`400` naming the missing fields): entering `IN_REVIEW` or
          *     `ACTIVE` needs `context`, `decision`, `consequences` and an Approver, and entering `ACTIVE` an expiry date not in the past and - when the
          *     ADR replaces another one (`supersedes`) - that predecessor being `ACTIVE` (else `400` naming it: unlink it first). An ADR with a
@@ -3194,7 +3194,7 @@ export interface components {
              *     - `urn:hammurabi:problem:sso-identity-conflict` (409): another active account already holds this Okta identity (`PUT /users/{id}/sso`).
              *     - `urn:hammurabi:problem:successor-cycle` (409): the successor link would close a loop (`PUT /adrs/{id}/supersedes`); the detail names the chain.
              *     - `urn:hammurabi:problem:successor-rival` (409): the chosen predecessor already has another successor in play (`PUT /adrs/{id}/supersedes`).
-             *     - `urn:hammurabi:problem:successor-chain-too-deep` (409): more than 100 predecessors above the chosen one (`PUT /adrs/{id}/supersedes`); the chain cannot grow further.
+             *     - `urn:hammurabi:problem:successor-chain-too-deep` (409): more than 100 predecessors above the chosen one (`PUT /adrs/{id}/supersedes`); the chain is too long to link onto.
              *     - `urn:hammurabi:problem:predecessor-not-in-force` (409): a successor cannot be accepted while its predecessor is not `ACTIVE` yet (`POST /adrs/{id}/successor/accept`).
              *     - `urn:hammurabi:problem:predecessor-changed` (409): the ADR an activation replaces changed while the move was made (`POST /adrs/{id}/transitions`) - read the ADR again and retry.
              *     - `urn:hammurabi:problem:waiver-in-force-limit` (409): the ADR already holds 1,000 waivers in force (`PUT /adrs/{id}/waivers/{waiverId}/state` approving) - revoke one first.
@@ -4007,9 +4007,9 @@ export interface operations {
                  *     always appended as a deterministic tiebreaker.
                  */
                 sort?: components["parameters"]["Sort"];
-                /** @description Longer than 50 characters is `400` (no stored name is). */
+                /** @description Longer than 50 characters (UTF-16 units, as a stored name is counted) is `400`. */
                 name?: string;
-                /** @description Longer than 254 characters is `400` (no stored email is). */
+                /** @description Longer than 254 characters (UTF-16 units, as a stored email is counted) is `400`. */
                 email?: string;
                 role?: "ADMIN" | "USER";
                 /** @description Feature-flag state filter — must be paired with `featureEnabled` (400 otherwise). */
@@ -4458,7 +4458,7 @@ export interface operations {
                  *     always appended as a deterministic tiebreaker.
                  */
                 sort?: components["parameters"]["Sort"];
-                /** @description Longer than 100 characters is `400` (no stored name is). */
+                /** @description Longer than 100 characters (UTF-16 units, as a stored name is counted) is `400`. */
                 name?: string;
             };
             header?: never;

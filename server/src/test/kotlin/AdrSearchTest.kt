@@ -347,6 +347,8 @@ class AdrSearchTest {
                             val own = List(searchesPerUser(4)) { async { greedy.client.get("/api/v1/adrs?text=${encoded(term)}") } }
                             awaitLockWait("adrs.search", sessions = own.size)
                             val refused = greedy.client.get("/api/v1/adrs?text=${encoded(term)}")
+                            // A second refusal inside the minute is folded into the first line (`suppressed`), not written again.
+                            assertEquals(HttpStatusCode.TooManyRequests, greedy.client.get("/api/v1/adrs?text=${encoded(term)}").status)
                             // Two of the four permits are free, so the other user is not refused: it waits on the lock like the rest.
                             val others = async { other.client.get("/api/v1/adrs?text=${encoded(term)}") }
                             awaitLockWait("adrs.search", sessions = own.size + 1)
@@ -367,6 +369,9 @@ class AdrSearchTest {
                         it.message == "search.busy" && it.hasKeyValue("byUserId", greedy.id.toLong()) && it.hasKeyValue("limit", "user")
                     },
                 )
+                val lines = capture.events.filter { it.message == "search.busy" && it.hasKeyValue("byUserId", greedy.id.toLong()) }
+                assertEquals(1, lines.size, "one search.busy line a minute per user and limit, not one per refusal")
+                assertTrue(lines.single().hasKeyValue("suppressed", 0L), "the first line of a window folds nothing in")
                 assertEquals(1, greedy.client.search(term).total, "the share is back")
             }
         }

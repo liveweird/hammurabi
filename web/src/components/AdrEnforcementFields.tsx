@@ -3,6 +3,7 @@ import { NumberInput, SegmentedControl, Stack, Text, Textarea, TextInput, Input 
 import type { ParseKeys } from "i18next";
 import type { AdrEnforcementMode } from "../api/adrs";
 import { ENFORCEMENT_LIMITS, sanitizedInstructions, type EnforcementField, type EnforcementFormValues, type ModeField, type ModeFieldValues } from "../utils/enforcementForm";
+import { INK } from "../utils/inks";
 
 // SegmentedControl needs a non-empty value for its first segment: NONE stands for "no enforcement document yet" (the form's "").
 const MODES = ["NONE", "AUTOMATED", "MANUAL"] as const;
@@ -74,7 +75,7 @@ export function ModeFields({
         error={error("instructions")}
         onChange={(e) => onChange("instructions", e.currentTarget.value)}
       />
-      <Text size="xs" c={instructionsLength > ENFORCEMENT_LIMITS.instructions ? "red" : "dimmed"} ta="right">
+      <Text size="xs" c={instructionsLength > ENFORCEMENT_LIMITS.instructions ? INK.error : "dimmed"} ta="right">
         {t("common.charCount", { current: instructionsLength, max: ENFORCEMENT_LIMITS.instructions })}
       </Text>
     </>

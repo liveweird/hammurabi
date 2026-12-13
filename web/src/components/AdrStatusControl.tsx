@@ -14,6 +14,7 @@ import AdrReviewScopeNotice from "./AdrReviewScopeNotice";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrTransitionModal from "./AdrTransitionModal";
 import AdrWriteError from "./AdrWriteError";
+import { INK } from "../utils/inks";
 
 /** The toast of a done move: the send back and a withdrawal say what happened, every other move is "Status changed". */
 function movedToast(kind: AdrMove, t: TFunction): string {
@@ -103,7 +104,7 @@ export default function AdrStatusControl({ adr, onOpenAppliesTo }: { adr: AdrRes
         </Text>
       )}
       {waitingForAcceptance && (
-        <Text size="xs" c="grape" role="status">
+        <Text size="xs" c={INK.waiting} role="status">
           {t("adrs.status.waitingAcceptance", { key: adr.supersedes?.key ?? "" })}
         </Text>
       )}

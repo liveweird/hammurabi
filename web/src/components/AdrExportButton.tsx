@@ -6,6 +6,7 @@ import { IconDownload } from "@tabler/icons-react";
 import type { Download } from "../api/download";
 import { exportErrorMessage } from "../utils/adrExport";
 import { saveFile } from "../utils/saveFile";
+import { INK } from "../utils/inks";
 
 /**
  * The ADR export action (0.8.0): fetches the file with the session's token ([run]), hands it to the browser's save flow and says so inline
@@ -30,7 +31,7 @@ export default function AdrExportButton({
         {label}
       </Button>
       {exporting.isError && (
-        <Text size="xs" c="red" role="alert" maw={320} ta="right">
+        <Text size="xs" c={INK.error} role="alert" maw={320} ta="right">
           {exportErrorMessage(exporting.error, t)}
         </Text>
       )}

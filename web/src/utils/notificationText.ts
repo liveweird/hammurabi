@@ -1,26 +1,9 @@
 import type { TFunction } from "i18next";
 import type { NotificationItem } from "../api/notifications";
-import { isDiscussionKind } from "./adrDiscussion";
-import { isAdrRole, isAdrStatus } from "./adrStatus";
+import { DASH, kindWord, roleWord, statusWord } from "./adrWords";
 
 // The bell renders the server's structured notices in the viewer's language (`adr-model.md` "Notifications"): the type picks the sentence, the
-// notice's ids and `detail` fill it. The role, status and entry-kind WORDS are the ADR pages' own (`adrs.role.*`, `adrs.status.*`,
-// `adrs.discussion.kind.*`), never copied here. A value this build does not know shows as the server sent it (the contract: a client treats an
-// unknown value as plain text), and a missing one as a dash.
-
-const DASH = "—";
-
-function roleWord(detail: string | null, t: TFunction): string {
-  return isAdrRole(detail) ? t(`adrs.role.${detail}`) : (detail ?? DASH);
-}
-
-function statusWord(detail: string | null, t: TFunction): string {
-  return isAdrStatus(detail) ? t(`adrs.status.${detail}`) : (detail ?? DASH);
-}
-
-function kindWord(detail: string | null, t: TFunction): string {
-  return isDiscussionKind(detail) ? t(`adrs.discussion.kind.${detail}`) : (detail ?? DASH);
-}
+// notice's ids and `detail` fill it. The role, status and entry-kind WORDS are `adrWords.ts`'s (the ADR pages' own, never copied here).
 
 /**
  * The two counts of a weekly report's `detail` (`"<nonCompliant>,<stale>"`), parsed as strictly as the server's email does: exactly two groups of

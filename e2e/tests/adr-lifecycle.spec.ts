@@ -140,6 +140,50 @@ test.describe("the ADR lifecycle", () => {
     await expect(status.getByText("This ADR is closed: it is read-only.")).toBeVisible();
   });
 
+  test("an administrator deletes an ADR after a confirmation, and its page is gone", async ({ page }) => {
+    const { api } = await apiAs(driver.email, driver.password);
+    const name = uniqueText("e2e-adr");
+    const adr = await createAdrViaApi(api, { name, problem: "Do we still need this?" });
+    await api.dispose();
+    // Registered although the test deletes it: the teardown tolerates the 404, and a failing step leaves nothing behind.
+    cleanup.unshift(`/api/v1/adrs/${adr.id}`);
+
+    // The Driver may not delete it: the button is the administrator's alone.
+    await login(page, driver.email, driver.password);
+    await page.goto(`/adrs/${adr.id}`);
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+    await signOut(page);
+
+    await login(page);
+    await page.goto(`/adrs/${adr.id}`);
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete ADR?" });
+    await expect(dialog).toContainText(`${adr.key} "${name}" will be deleted.`);
+    // Backing out deletes nothing.
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(`/api/v1/adrs/${adr.id}`) && r.request().method() === "DELETE" && r.status() === 204),
+      page.getByRole("dialog", { name: "Delete ADR?" }).getByRole("button", { name: "Delete", exact: true }).click(),
+    ]);
+    await expect(page.getByText("ADR deleted", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/adrs$/);
+
+    // Gone from the list, and the address answers the not-found state.
+    await page.goto(`/adrs?q=${name}`);
+    await expect(page.getByRole("heading", { level: 2, name: "ADRs" })).toBeVisible();
+    // The list's own empty state: the filtered answer has landed, so an absent row is an answer and not a list still loading.
+    await expect(page.getByText("No ADRs match these filters")).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
+    await page.goto(`/adrs/${adr.id}`);
+    await expect(page.getByText("This ADR does not exist (or was deleted).")).toBeVisible();
+  });
+
   test("the Lifecycle tab shows the workflow with where the ADR is and the moves the Approver can make now", async ({ page }) => {
     const { api } = await apiAs(driver.email, driver.password);
     const adr = await createAdrViaApi(api, completeAdrBody(approver.id, { name: uniqueText("e2e-adr") }));

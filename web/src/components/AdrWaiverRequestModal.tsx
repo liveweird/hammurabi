@@ -20,6 +20,7 @@ import {
 } from "../utils/waivers";
 import { adrConflict } from "../utils/adrErrors";
 import AdrWriteError from "./AdrWriteError";
+import { INK } from "../utils/inks";
 
 /** The asset a request is for when it comes from a row of the records list: Toadie's own text, shown as text nodes and never edited. */
 export type WaiverRequestEntity = { blueprint: string; identifier: string; title: string | null | undefined };
@@ -106,7 +107,7 @@ export default function AdrWaiverRequestModal({ adrId, entity, onClose }: { adrI
                 </Text>
               )}
               {givenAssetProblem && (
-                <Text size="sm" c="red" role="alert">
+                <Text size="sm" c={INK.error} role="alert">
                   {t(givenAssetProblem)}
                 </Text>
               )}

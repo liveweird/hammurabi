@@ -17,6 +17,7 @@ import {
 } from "../utils/enforcementForm";
 import classes from "../theme.module.css";
 import { ModeFields } from "./AdrEnforcementFields";
+import { INK } from "../utils/inks";
 
 const MODES: readonly AdrEnforcementMode[] = ["AUTOMATED", "MANUAL"];
 
@@ -123,7 +124,7 @@ function AddByName({ disabled, onAdd }: { disabled: boolean; onAdd: (entity: { b
         />
       </Group>
       {problems.list && (
-        <Text size="sm" c="red" role="alert">
+        <Text size="sm" c={INK.error} role="alert">
           {t(problems.list, ENFORCEMENT_LIMITS)}
         </Text>
       )}
@@ -182,12 +183,12 @@ export default function AdrOverridesEditor({
         {total > 0 && ` · ${t("conformance.overrides.instructionsTotal", { current: total, max: ENFORCEMENT_LIMITS.overrideInstructionsTotal })}`}
       </Text>
       {showProblems && problem && (
-        <Text size="sm" c="red" role="alert">
+        <Text size="sm" c={INK.error} role="alert">
           {t(problem, ENFORCEMENT_LIMITS)}
         </Text>
       )}
       {pickProblem && (
-        <Text size="sm" c="red" role="alert">
+        <Text size="sm" c={INK.error} role="alert">
           {t(pickProblem, ENFORCEMENT_LIMITS)}
         </Text>
       )}

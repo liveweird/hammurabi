@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { listUsers } from "../api/users";
 import { useAdmin } from "../auth";
+import { FILTER_DEBOUNCE_MS } from "../hooks/usePagedSort";
 import ErrorAlert from "./ErrorAlert";
 
 /** The picked manager, held by the caller (the form) so its label survives later searches. */
@@ -12,7 +13,7 @@ export type PickedManager = { value: string; label: string };
 
 /**
  * The team editor's Manager field: a searchable, clearable Select over the users list (server-side
- * name filter, debounced 300 ms — the `AddMemberPicker` pattern). `GET /users` is ADMIN-only, and so
+ * name filter, debounced by `FILTER_DEBOUNCE_MS` — the `AddMemberPicker` pattern). `GET /users` is ADMIN-only, and so
  * is every team write, so the query is `enabled` for an ADMIN session only.
  */
 export default function TeamManagerSelect({ picked, onPick }: { picked: PickedManager | null; onPick: (picked: PickedManager | null) => void }) {
@@ -21,7 +22,7 @@ export default function TeamManagerSelect({ picked, onPick }: { picked: PickedMa
   const [search, setSearch] = useState(picked?.label ?? "");
   // Choosing an option makes Mantine put its label into the search box — that is not a search term.
   const term = picked !== null && search === picked.label ? "" : search.trim();
-  const [debounced] = useDebouncedValue(term, 300);
+  const [debounced] = useDebouncedValue(term, FILTER_DEBOUNCE_MS);
   const settling = term !== debounced;
 
   const users = useQuery({

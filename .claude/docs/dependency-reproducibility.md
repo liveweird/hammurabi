@@ -5,8 +5,7 @@ The Gradle build uses two complementary, fail-closed controls:
 - dependency locking pins the selected module versions in `gradle.lockfile`, `core/gradle.lockfile`
   and `server/gradle.lockfile`; each project's buildscript classpath is locked separately in
   `buildscript-gradle.lockfile`, `core/buildscript-gradle.lockfile` and
-  `server/buildscript-gradle.lockfile`; the imported Ktor version catalog (and the settings-plugin
-  coordinate resolved through the root project's `settingsPluginAudit` configuration) is pinned in
+  `server/buildscript-gradle.lockfile`; the imported Ktor version catalog is pinned in
   `settings-gradle.lockfile`; and
 - dependency verification checks the SHA-256 digest of every resolved external artifact and its
   metadata against `gradle/verification-metadata.xml`.
@@ -36,21 +35,19 @@ buildscript currently carries one constraint (`org.freemarker:freemarker` above 
 see `.claude/docs/dependencies.md`'s "Buildscript advisory follow-up"); the `server` buildscript carries the advisory floors for what Ktor's Shadow and Jib integrations load (Jackson, log4j, plexus-utils, Guava) plus `j2objc-annotations:3.1`, each commented in `server/build.gradle.kts`. If another buildscript
 dependency is introduced elsewhere, activate locking for its `classpath` configuration too.
 
-Gradle's settings-plugins DSL (the `foojay-resolver-convention` plugin applied in
-`settings.gradle.kts`) has no project-scoped strict-lock API of its own. Hammurabi resolves that
-coordinate through a dedicated `settingsPluginAudit` configuration on the root project
-(`:verifySettingsPluginAudit` in `build.gradle.kts`), which rides the same `allprojects {
-dependencyLocking { lockAllConfigurations() } }` block as everything else the root project
-resolves, so its lock state lands in the root project's own lockfile. Global dependency
-verification covers this configuration, the Ktor version catalog, project plugins, and any future
-buildscript artifacts the same way it covers ordinary dependencies.
+The settings file applies no plugin (the foojay toolchain resolver was removed on 2026-12-13, `dependencies.md` "Dependency history"), so nothing resolves before project
+locking exists except the Ktor version catalog, which `settings-gradle.lockfile` pins. A settings plugin added later has no project-scoped strict-lock API of its own: resolve its
+coordinate through a dedicated configuration on the root project (the removed `settingsPluginAudit` was one; it rides the `allprojects { dependencyLocking { lockAllConfigurations() } }`
+block, so its lock state lands in the root `gradle.lockfile`) and add its resolving task to the regeneration lists below. Global dependency verification covers the Ktor version
+catalog, project plugins, and any future buildscript artifacts the same way it covers ordinary dependencies.
 
 Verification also covers POM and Gradle module metadata because `verify-metadata` is enabled in
 `gradle/verification-metadata.xml`'s `<configuration>` block. It does not cover locally produced
 project artifacts (the `:core`/`:server` jars), changing modules such as snapshots, the Gradle
-distribution, or downloaded Java toolchains. The wrapper distribution has its own SHA-256 pin in
+distribution, or Java toolchains (none are downloaded: Gradle must run on JDK 21, which `jvmToolchain(21)` then
+finds). The wrapper distribution has its own SHA-256 pin in
 `gradle/wrapper/gradle-wrapper.properties`; CI and the Docker build both supply JDK 21 separately
-(`mise.toml` locally, `eclipse-temurin` base images in CI/Docker).
+(`mise.toml` locally, `actions/setup-java` and `eclipse-temurin` base images in CI/Docker).
 
 ## Routine builds
 
@@ -86,13 +83,12 @@ lockfile-regeneration command in `.claude/docs/dependencies.md`:
 export JAVA_HOME=$(mise where java)
 export DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock
 GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 \
-  :verifySettingsPluginAudit :buildEnvironment :core:buildEnvironment :server:buildEnvironment \
+  :buildEnvironment :core:buildEnvironment :server:buildEnvironment \
   :dependencies :core:dependencies :server:dependencies \
   build :server:installDist
 ```
 
-`:verifySettingsPluginAudit` and the three `buildEnvironment` tasks resolve the settings-plugin
-coordinate and each project's buildscript classpath; the three `dependencies` tasks resolve every
+The three `buildEnvironment` tasks resolve each project's buildscript classpath; the three `dependencies` tasks resolve every
 resolvable configuration of each project (compile, runtime, test, Detekt, Kover, and distribution
 inputs alike — the dependency report task walks all of them, not just one); `build` and
 `:server:installDist` then actually execute the same tasks CI's `server` job and the Dockerfile's

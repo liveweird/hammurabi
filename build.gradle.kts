@@ -32,28 +32,8 @@ subprojects {
     version = "1.0.0-SNAPSHOT"
 }
 
-// The settings plugins DSL resolves before project buildscript locking is available. Resolve
-// the same marker here using the shared version property so its implementation enters the
-// root lockfile and the vulnerability scan without adding it to the application classpath.
-val settingsPluginAudit = configurations.create("settingsPluginAudit") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-
 dependencies {
     kover(project(":server"))
-    add(
-        settingsPluginAudit.name,
-        "org.gradle.toolchains.foojay-resolver-convention:org.gradle.toolchains.foojay-resolver-convention.gradle.plugin:${providers.gradleProperty("foojayResolverVersion").get()}",
-    )
-}
-
-tasks.register("verifySettingsPluginAudit") {
-    group = "verification"
-    description = "Resolves the locked settings plugin graph before vulnerability scanning."
-    doLast {
-        settingsPluginAudit.resolve()
-    }
 }
 
 // Resolves EVERY resolvable configuration of every project (and each buildscript classpath) down to its artifact files, so a

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { act, renderWithProviders, screen } from "./test/render";
 import { authedFetch } from "./api/http";
-import { persistSession } from "./api/session";
+import { clearSession, persistSession } from "./api/session";
 import { jsonResponse } from "./test/http";
 import {
   RedirectIfAuthed,
@@ -10,7 +10,10 @@ import {
   RequireAuth,
   consumeSignedOut,
   flagSignedOut,
+  notifyAuthChange,
   pendingSignedOut,
+  subscribe,
+  type SignedOutReason,
   useAdmin,
   useSessionExpiresAt,
 } from "./auth";
@@ -84,39 +87,116 @@ describe("the session end subscription", () => {
   describe("another tab's sign-out at the limit", () => {
     afterEach(() => {
       consumeSignedOut();
+      vi.unstubAllGlobals();
+      localStorage.clear();
     });
-    const removal = (oldValue: string | null) =>
-      act(() => {
-        window.dispatchEvent(new StorageEvent("storage", { key: END_KEY, oldValue, newValue: null }));
-      });
     const END_KEY = "hammurabi.auth.sessionExpiresAt";
 
-    test("a vanished end that had been reached flags the limit in this tab too", () => {
+    /**
+     * Runs what "the other tab" does and replays the storage events a browser would raise for it, in write order, after the writes are
+     * all done (the handler reads the final storage). Only writes that change a value raise an event, as in a browser.
+     */
+    function inOtherTab(action: () => void) {
+      const real = localStorage;
+      const events: { key: string; oldValue: string | null; newValue: string | null }[] = [];
+      const recording = {
+        getItem: (key: string) => real.getItem(key),
+        setItem: (key: string, value: string) => {
+          const oldValue = real.getItem(key);
+          real.setItem(key, value);
+          if (oldValue !== String(value)) events.push({ key, oldValue, newValue: String(value) });
+        },
+        removeItem: (key: string) => {
+          const oldValue = real.getItem(key);
+          real.removeItem(key);
+          if (oldValue !== null) events.push({ key, oldValue, newValue: null });
+        },
+      };
+      vi.stubGlobal("localStorage", recording);
+      try {
+        action();
+      } finally {
+        vi.stubGlobal("localStorage", real);
+      }
+      act(() => {
+        for (const e of events) window.dispatchEvent(new StorageEvent("storage", e));
+      });
+    }
+
+    /** This tab's own view: signed in with an end (the end is stored, and the subscription learns it from the mounted probe). */
+    function mountSignedIn(end: number | null) {
+      persistSession({ ...SESSION, sessionExpiresAt: end });
       renderWithProviders(<EndProbe />);
-      removal(String(Date.now() - 1_000));
+    }
+
+    test("clearSession's real event order (end first, then the token) flags the limit once the end was reached", () => {
+      mountSignedIn(Date.now() - 1_000);
+      inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBe("sessionLimitReached");
     });
 
-    test("the one-minute tolerance counts, an end still ahead or an unreadable one does not", () => {
-      renderWithProviders(<EndProbe />);
-      removal(String(Date.now() + 30_000));
+    test("the flag is set before the listeners run, so a login mounting for the sign-out finds it", () => {
+      mountSignedIn(Date.now() - 1_000);
+      let seenWhenNotified: SignedOutReason | null = null;
+      const unsubscribe = subscribe(() => {
+        seenWhenNotified ??= pendingSignedOut();
+      });
+      inOtherTab(() => clearSession());
+      unsubscribe();
+      expect(seenWhenNotified).toBe("sessionLimitReached");
+    });
+
+    test("the one-minute tolerance counts; an end still ahead, or a password session, does not", () => {
+      mountSignedIn(Date.now() + 30_000);
+      inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBe("sessionLimitReached");
       consumeSignedOut();
-      removal(String(Date.now() + 5 * 60_000));
-      removal("not-a-number");
-      removal(null);
+
+      persistSession({ ...SESSION, sessionExpiresAt: Date.now() + 5 * 60_000 });
+      notifyAuthChange();
+      inOtherTab(() => clearSession());
+      expect(pendingSignedOut()).toBeNull();
+
+      persistSession({ ...SESSION, sessionExpiresAt: null });
+      notifyAuthChange();
+      inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBeNull();
     });
 
-    test("it never replaces a reason already pending, and a change of the end is not a removal", () => {
-      renderWithProviders(<EndProbe />);
+    test("a token replacement is no sign-out: a refresh that drops the end flags nothing, now or at a later unrelated sign-out", () => {
+      mountSignedIn(Date.now() - 1_000);
+      inOtherTab(() => persistSession({ ...SESSION, token: "access-after", sessionExpiresAt: null }));
+      expect(pendingSignedOut()).toBeNull();
+      inOtherTab(() => clearSession());
+      expect(pendingSignedOut()).toBeNull();
+    });
+
+    test("a sign-in in another tab teaches this tab its end, and the next sign-out is worded by it", () => {
+      mountSignedIn(null);
+      inOtherTab(() => persistSession({ ...SESSION, token: "access-other", sessionExpiresAt: Date.now() - 1_000 }));
+      expect(pendingSignedOut()).toBeNull();
+      inOtherTab(() => clearSession());
+      expect(pendingSignedOut()).toBe("sessionLimitReached");
+    });
+
+    test("an end removed on its own (nobody signed out) flags nothing", () => {
+      mountSignedIn(Date.now() - 1_000);
+      inOtherTab(() => localStorage.removeItem(END_KEY));
+      expect(pendingSignedOut()).toBeNull();
+    });
+
+    test("it never replaces a reason already pending, and an unreadable stored end flags nothing", () => {
+      mountSignedIn(Date.now() - 1_000);
       flagSignedOut("passwordChanged");
-      removal(String(Date.now() - 1_000));
+      inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBe("passwordChanged");
       consumeSignedOut();
-      act(() => {
-        window.dispatchEvent(new StorageEvent("storage", { key: END_KEY, oldValue: String(Date.now() - 1_000), newValue: "1900000000000" }));
-      });
+
+      localStorage.setItem(END_KEY, "not-a-number");
+      persistSession({ ...SESSION, sessionExpiresAt: null });
+      localStorage.setItem(END_KEY, "not-a-number");
+      notifyAuthChange();
+      inOtherTab(() => clearSession());
       expect(pendingSignedOut()).toBeNull();
     });
   });

@@ -59,14 +59,16 @@ internal class UserRecords(private val database: R2dbcDatabase) {
 
     /**
      * The handoff exchange's read: an old handoff cannot cross any identity, role, email, MFA or password revision, because the
-     * revision it carries must still equal the stored one. The row lock only waits behind an in-flight writer of the account.
+     * revision it carries must still equal the stored one, and the identity must still be held under the CONFIGURED [issuer] (as
+     * [findSsoUser] matched it: a stored identity of another provider address is never a sign-in). The row lock only waits behind
+     * an in-flight writer of the account.
      */
-    suspend fun readSsoUser(userId: UInt, credentialRevision: Long): User? = suspendTransaction(database) {
+    suspend fun readSsoUser(userId: UInt, credentialRevision: Long, issuer: String): User? = suspendTransaction(database) {
         val row = UserService.Users.selectAll().where {
             (UserService.Users.id eq userId) and
                 (UserService.Users.credentialRevision eq credentialRevision) and UserService.Users.active()
         }.forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate).toList().singleOrNull() ?: return@suspendTransaction null
-        materialize(row).takeIf { it.ssoEligible && row[UserService.Users.ssoIssuer] != null }
+        materialize(row).takeIf { it.ssoEligible && row[UserService.Users.ssoIssuer] == issuer }
     }
 
     /**

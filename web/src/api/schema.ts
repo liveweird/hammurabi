@@ -1916,7 +1916,7 @@ export interface components {
             identity: {
                 issuer: string;
                 subject: string;
-                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). Clients tolerate values they do not know. At most three: the two deployment reasons exclude each other. */
+                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). The set of reasons is closed in this version and may grow in a later one; a client shows a generic sentence for a reason it does not know (the SPA does) rather than failing. At most three: the two deployment reasons exclude each other. */
                 inactiveReasons: components["schemas"]["UserSsoInactiveReason"][];
             } | null;
         };

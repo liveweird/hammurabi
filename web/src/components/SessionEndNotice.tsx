@@ -21,10 +21,12 @@ export default function SessionEndNotice() {
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (end === null) return null;
   const key = `${end}:${phase}`;
-  const time = formatTime(end, browserTimeZone());
+  const shown = phase !== "none" && dismissed !== key;
+  // Formatted only for the alert that renders (the stored end is range-checked, but a formatter is never run for nothing).
+  const time = shown ? formatTime(end, browserTimeZone()) : "";
   return (
     <Box role="status">
-      {phase !== "none" && dismissed !== key && (
+      {shown && (
         <Alert
           color="orange"
           variant="light"

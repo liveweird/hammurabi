@@ -248,6 +248,25 @@ class SsoProtocolTest {
     }
 
     @Test
+    fun `a provider that keeps sending stale or missing auth_time writes one coalesced line per reason`() = testApplication {
+        val rig = ssoRig()
+        val user = linkedSsoUser("sso-auth-time-repeat")
+        val modes = listOf(FakeTokenMode.AUTH_TIME_STALE to "auth_time_too_old", FakeTokenMode.AUTH_TIME_MISSING to "auth_time_missing")
+        for ((mode, reason) in modes) {
+            // Nameless refusals anyone can cause: ONE line for the three, the other two folded into `suppressed` of the next one.
+            val lines = failureAudits {
+                repeat(3) {
+                    val attempt = rig.start()
+                    val response = rig.callback(attempt, rig.grant(attempt, user, mode))
+                    assertEquals("/login#sso_error=failed", response.headers[HttpHeaders.Location], "$mode")
+                }
+            }
+            assertTrue(lines.single().hasKeyValue("reason", reason), "$mode: ${lines.map { it.keyValuePairs }}")
+            assertTrue(lines.single().hasKeyValue("suppressed", 0L), "$mode")
+        }
+    }
+
+    @Test
     fun `the subject and the verified email must both match an active, eligible account`() = testApplication {
         val rig = ssoRig()
         val user = linkedSsoUser("sso-match")

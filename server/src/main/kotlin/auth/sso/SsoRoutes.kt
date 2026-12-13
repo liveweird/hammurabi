@@ -8,6 +8,7 @@ import ch.nokillswit.authz.UnauthorizedException
 import ch.nokillswit.infra.clientAddressKey
 import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.db.nowMillis
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import ch.nokillswit.plugins.JwtConfig
 import ch.nokillswit.plugins.JwtConfigKey
 import ch.nokillswit.plugins.RateLimits
@@ -71,7 +72,7 @@ fun Application.configureSso() {
         { http },
         discovery,
         // The session limit in seconds is also the `max_age` asked of the provider; the session itself stays anchored at the exchange.
-        IdTokenVerifier(config, discovery, { http }, jwt.ssoSessionMaxMillis / 1000),
+        IdTokenVerifier(config, discovery, { http }, jwt.ssoSessionMaxMillis / MILLIS_PER_SECOND),
         SsoStateCookie(jwt.secret, Clock.systemUTC()),
         SsoStores(),
         SsoAccounts(users),
@@ -85,7 +86,7 @@ fun Application.configureSso() {
         rateLimit(RateLimitName(RateLimits.SSO)) {
             ssoStart(flow, cookie, refusals)
             ssoCallback(flow, cookie, refusals)
-            ssoExchange(flow, cookie, users, jwt, refusals)
+            ssoExchange(flow, cookie, users, jwt, config.issuer, refusals)
         }
     }
 }
@@ -152,7 +153,14 @@ private fun Route.ssoCallback(flow: SsoFlow, cookie: AttemptCookie, refusals: Re
  * ends it. Every refusal is the same `401`; one that follows a CONSUMED hand-off names the account in its audit line, one before
  * it (anyone can send those) is coalesced.
  */
-private fun Route.ssoExchange(flow: SsoFlow, cookie: AttemptCookie, users: UserService, jwt: JwtConfig, refusals: RefusalAudit) {
+private fun Route.ssoExchange(
+    flow: SsoFlow,
+    cookie: AttemptCookie,
+    users: UserService,
+    jwt: JwtConfig,
+    issuer: String,
+    refusals: RefusalAudit,
+) {
     post(SSO_EXCHANGE_PATH) {
         val request = call.receive<SsoExchangeRequest>()
         if (!HANDOFF_CODE.matches(request.code)) {
@@ -169,7 +177,7 @@ private fun Route.ssoExchange(flow: SsoFlow, cookie: AttemptCookie, users: UserS
         val attempt = flow.open(cookie.read(call)) ?: reject()
         val handoff = flow.consume(request.code, attempt) ?: reject()
         cookie.clear(call)
-        val user = users.readSsoUser(handoff.userId, handoff.credentialRevision) ?: reject(handoff.userId.toLong())
+        val user = users.readSsoUser(handoff.userId, handoff.credentialRevision, issuer) ?: reject(handoff.userId.toLong())
         audit("login.sso_success", "userId" to handoff.userId.toLong())
         // The sign-in time starts the session's absolute lifetime (refresh enforces it).
         call.respond(HttpStatusCode.OK, jwt.authResponse(handoff.userId, user, ssoSignedInAt = nowMillis()))

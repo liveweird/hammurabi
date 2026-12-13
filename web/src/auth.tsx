@@ -16,14 +16,35 @@ import { myWorkPath } from "./utils/navigation";
 
 const listeners = new Set<() => void>();
 
+/**
+ * The end of an Okta-started session this tab last knew, kept by the subscription. Another tab's sign-out is recognised on the TOKEN
+ * key's removal (the one write only a sign-out makes: a refresh or sign-in replaces it, and `storeSession` also removes the end key of
+ * a session without one), so the end that vanished first (`clearSession` removes it BEFORE the token) is read from here, not from the
+ * removal event of the end key itself.
+ */
+let lastKnownEnd: number | null = null;
+
+function trackSessionEnd(e: StorageEvent): void {
+  if (e.key === SESSION_EXPIRES_AT_KEY) {
+    // Only a value is remembered: a removal says nothing yet (it may be a sign-out, or a refresh that dropped the end).
+    const end = parseSessionEnd(e.newValue);
+    if (end !== null) lastKnownEnd = end;
+  } else if (e.key === TOKEN_KEY && e.newValue === null) {
+    // Another tab's sign-out. When the end this tab knew had been reached, word it as the limit: wording only, it ends nothing, and it
+    // never replaces a reason already pending. The flag is set BEFORE the listeners run, so a Login mounting for this sign-out reads it.
+    const end = lastKnownEnd;
+    lastKnownEnd = null;
+    if (end !== null && pendingSignedOut() === null && isSessionEndReached(end)) flagSignedOut("sessionLimitReached");
+  } else if (e.key === TOKEN_KEY || e.key === null) {
+    // A sign-in, a refresh or a cleared storage: the stored end (final by the time the event is handled) is the one to know.
+    lastKnownEnd = getSessionExpiresAt();
+  }
+}
+
 export function subscribe(cb: () => void): () => void {
+  if (listeners.size === 0) lastKnownEnd = getSessionExpiresAt();
   const onStorage = (e: StorageEvent) => {
-    // Another tab's sign-out at the limit: only the tab whose own request got the 401 knows why, so this tab words it the same way when
-    // the end that vanished had been reached. Wording only; it ends nothing, and it never replaces a reason already pending.
-    if (e.key === SESSION_EXPIRES_AT_KEY && e.newValue === null && pendingSignedOut() === null) {
-      const end = parseSessionEnd(e.oldValue);
-      if (end !== null && isSessionEndReached(end)) flagSignedOut("sessionLimitReached");
-    }
+    trackSessionEnd(e);
     if (e.key === TOKEN_KEY || e.key === ROLES_KEY || e.key === SESSION_EXPIRES_AT_KEY || e.key === null) cb();
   };
   window.addEventListener("storage", onStorage);
@@ -35,6 +56,8 @@ export function subscribe(cb: () => void): () => void {
 }
 
 export function notifyAuthChange(): void {
+  // This tab's own sign-in, refresh or sign-out raises no storage event here: re-learn the end it left.
+  lastKnownEnd = getSessionExpiresAt();
   listeners.forEach((cb) => cb());
 }
 

@@ -107,11 +107,14 @@ export function getSessionExpiresAt(): number | null {
   return parseSessionEnd(localStorage.getItem(SESSION_EXPIRES_AT_KEY));
 }
 
-/** A stored session end as a safe positive integer, else null (also for another tab's `oldValue`). */
+/** The largest epoch-millisecond value a JavaScript `Date` holds; `Intl.DateTimeFormat` throws a RangeError beyond it (as `safeToadieTime`). */
+const MAX_SESSION_END = 8.64e15;
+
+/** A stored session end as a positive integer a `Date` can format (at most 8.64e15), else null (also for another tab's value). */
 export function parseSessionEnd(raw: string | null): number | null {
   if (raw === null || !/^\d+$/.test(raw)) return null;
   const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= MAX_SESSION_END ? parsed : null;
 }
 
 /** The end has been reached by the client's clock, within a minute (the wording of a sign-out; only the server ends a session). */
@@ -156,13 +159,14 @@ export function isSessionCurrent(snapshot: SessionSnapshot): boolean {
 }
 
 export function clearSession(): void {
+  // The end goes BEFORE the token: another tab decides on the token's removal, from the end it knew, and must find nothing half-cleared.
+  localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(ROLES_KEY);
   localStorage.removeItem(USER_ID_KEY);
   localStorage.removeItem(DISABLED_FEATURES_KEY);
   localStorage.removeItem(SESSION_IDENTITY_KEY);
-  localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
   sessionGeneration += 1;
   notifySessionIdentityChange();
 }

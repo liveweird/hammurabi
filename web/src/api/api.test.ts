@@ -125,10 +125,17 @@ describe("session", () => {
     expect(getSessionExpiresAt()).toBeNull();
   });
 
-  test.each(["abc", "-5", "0", "1.5", "1e3", "", "9007199254740993", " 7"])("a corrupt stored session end (%j) reads as none", (raw) => {
+  test.each(["abc", "-5", "0", "1.5", "1e3", "", "9007199254740993", " 7", "8640000000000001", "9007199254740991"])("a corrupt stored session end (%j) reads as none", (raw) => {
     localStorage.setItem("hammurabi.auth.sessionExpiresAt", raw);
     expect(getSessionExpiresAt()).toBeNull();
     expect(sessionLimitReached()).toBe(false);
+  });
+
+  test("the stored end holds up to Date's own maximum and not a millisecond above it", () => {
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", "8640000000000000");
+    expect(getSessionExpiresAt()).toBe(8.64e15);
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", "8640000000000001");
+    expect(getSessionExpiresAt()).toBeNull();
   });
 
   test("the limit counts as reached within a minute of the stored end, and never without one", () => {

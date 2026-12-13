@@ -264,20 +264,21 @@ private fun Route.userReadUpdateDelete(userService: UserService) {
         ) {
             throw lastAdministrator("demoted")
         }
-        when (userService.updateGuarded(route.id, name, email, requestedRole)) {
+        // The role to audit against is the one the row held under the update's lock, not `existing` (a read in another transaction).
+        val updated = userService.updateGuardedWithPrevious(route.id, name, email, requestedRole)
+        val previousRole = when (updated.outcome) {
             UserService.GuardedMutation.NOT_FOUND -> throw NotFoundException("User not found")
-            UserService.GuardedMutation.LAST_ADMIN ->
-                throw lastAdministrator("demoted")
-            UserService.GuardedMutation.DONE -> Unit
+            UserService.GuardedMutation.LAST_ADMIN -> throw lastAdministrator("demoted")
+            UserService.GuardedMutation.DONE -> checkNotNull(updated.previousRole) { "a DONE update carries the role it replaced" }
         }
         auditUserUpdated(caller.userId, route.id, existing, name = name, email = email)
-        if (requestedRole != existing.role) {
+        if (requestedRole != previousRole) {
             audit(
                 "user.roles_changed",
                 "byUserId" to caller.userId.toLong(),
                 "targetUserId" to route.id.toLong(),
                 // As STORED on both sides, and named like user.updated's nameFrom/nameTo.
-                "rolesFrom" to existing.additionalRoles.joinedNames(),
+                "rolesFrom" to previousRole.asAdditionalRoles().joinedNames(),
                 "rolesTo" to requestedRole.asAdditionalRoles().joinedNames(),
             )
         }
@@ -317,18 +318,17 @@ private fun Route.userFeaturesAndLanguage(userService: UserService) {
         // decoding -> BadRequestException -> 400.
         requireAdmin(caller)
         val req = call.receive<UserFeaturesUpdateRequest>()
-        val existing = userService.read(route.parent.id).orNotFound("User")
         val requested = req.disabledFeatures.toSet()
-        if (userService.setDisabledFeatures(route.parent.id, requested) == 0) {
-            throw NotFoundException("User not found")
-        }
-        if (requested != existing.disabledFeatures) {
+        // The set to audit against is the one replaced under the row lock, not `existing` (a read in another transaction).
+        val previous = userService.replaceDisabledFeatures(route.parent.id, requested)
+            ?: throw NotFoundException("User not found")
+        if (requested != previous) {
             audit(
                 "user.features_changed",
                 "byUserId" to caller.userId.toLong(),
                 "targetUserId" to route.parent.id.toLong(),
                 // Named like user.updated's nameFrom/nameTo (the audit convention).
-                "featuresFrom" to existing.disabledFeatures.joinedNames(),
+                "featuresFrom" to previous.joinedNames(),
                 "featuresTo" to requested.joinedNames(),
             )
         }

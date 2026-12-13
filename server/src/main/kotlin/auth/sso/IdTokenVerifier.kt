@@ -1,6 +1,7 @@
 package ch.nokillswit.auth.sso
 
 import ch.nokillswit.auth.strictLongClaim
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import ch.nokillswit.infra.validation.canonicalEmail
 import ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH
 import ch.nokillswit.users.validateEmail
@@ -35,7 +36,6 @@ private const val MIN_RSA_BITS = 2048
 private const val JWKS_TTL_MILLIS = 60 * 60 * 1000L
 private const val CLOCK_LEEWAY_SECONDS = 60L
 private const val MAX_ID_TOKEN_LENGTH = 8192
-private const val MILLIS_PER_SECOND = 1000L
 
 /**
  * Verifies an ID token the way OIDC Core 3.1.3.7 asks, with the JWKS parsed by hand (never `jwks-rsa`: its fetch would bypass the

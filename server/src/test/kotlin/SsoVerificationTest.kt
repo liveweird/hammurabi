@@ -104,6 +104,17 @@ class SsoVerificationTest {
         val numericString = mapOf("auth_time" to NOW.epochSecond.toString())
         assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null, rawTimeClaims = numericString)))
         assertEquals("auth_time_missing", reasonOf(rig.token(authTime = null, rawTimeClaims = mapOf("auth_time" to "not-a-time"))))
+        // Only a whole JSON number is a time: a fractional one and a boolean are "missing"; a negative one is hopelessly old; a value
+        // in MILLISECONDS (the classic unit mix-up) is in the far future, so the token is invalid, never silently young.
+        fun raw(value: Any) = rig.token(authTime = null, rawValueClaims = mapOf("auth_time" to value))
+        assertEquals("auth_time_missing", reasonOf(raw(NOW.epochSecond + 0.5)))
+        assertEquals("auth_time_missing", reasonOf(raw(NOW.epochSecond.toDouble())), "a floating-point number is not integral")
+        assertEquals("auth_time_missing", reasonOf(raw(true)))
+        assertEquals("auth_time_missing", reasonOf(raw(false)))
+        assertEquals("auth_time_too_old", reasonOf(raw(-1L)))
+        assertEquals("auth_time_too_old", reasonOf(raw(0L)))
+        assertEquals("id_token_invalid", reasonOf(raw(NOW.toEpochMilli())), "milliseconds are not seconds")
+        assertEquals("subject-1", rig.verifier.verify(raw(NOW.epochSecond), NONCE).subject, "the control: the same claim as a whole number")
         // A future value: inside the 60 s leeway it passes, beyond it the token is simply invalid.
         assertEquals("subject-1", rig.verifier.verify(rig.token(authTime = NOW.plusSeconds(60)), NONCE).subject)
         assertEquals("id_token_invalid", reasonOf(rig.token(authTime = NOW.plusSeconds(61))))
@@ -333,6 +344,8 @@ class SsoVerificationTest {
             notBefore: Instant? = null,
             /** Time claims forced to a non-numeric JSON value AFTER the proper ones: null is a JSON null, a String a JSON string. */
             rawTimeClaims: Map<String, String?> = emptyMap(),
+            /** Claims forced to a JSON number or boolean (a Double is a fractional one) AFTER the proper ones. */
+            rawValueClaims: Map<String, Any> = emptyMap(),
         ): String {
             val builder = JWT.create().withIssuer(issuer).withAudience(*audiences).withExpiresAt(Date.from(expiresAt))
             kid?.let(builder::withKeyId)
@@ -348,6 +361,14 @@ class SsoVerificationTest {
             authTime?.let { builder.withClaim("auth_time", it.epochSecond) }
             azp?.let { builder.withClaim("azp", it) }
             rawTimeClaims.forEach { (name, raw) -> if (raw == null) builder.withNullClaim(name) else builder.withClaim(name, raw) }
+            rawValueClaims.forEach { (name, raw) ->
+                when (raw) {
+                    is Boolean -> builder.withClaim(name, raw)
+                    is Double -> builder.withClaim(name, raw)
+                    is Long -> builder.withClaim(name, raw)
+                    else -> error("unsupported raw claim ${raw.javaClass}")
+                }
+            }
             return builder.sign(algorithm)
         }
 

@@ -263,7 +263,7 @@ class SsoHardeningTest {
             // And a refusal of every kind.
             for (mode in listOf(
                 FakeTokenMode.WRONG_NONCE, FakeTokenMode.EMAIL_UNVERIFIED, FakeTokenMode.TOKEN_REFUSED, FakeTokenMode.TRANSPORT_FAILURE,
-                FakeTokenMode.INTERNAL_FAILURE,
+                FakeTokenMode.INTERNAL_FAILURE, FakeTokenMode.AUTH_TIME_MISSING, FakeTokenMode.AUTH_TIME_STALE,
             )) {
                 val a = rig.start()
                 secrets += listOf(a.state, a.nonce, a.cookie.substringAfter('='))

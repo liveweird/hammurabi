@@ -66,8 +66,8 @@ class SsoIdentityTest {
         assertNull(TestUsers.service.findSsoUser(issuer, sub, uniqueEmail("wrong")), "another email")
         assertNull(TestUsers.service.findSsoUser(issuer, sub.uppercase(), email), "the subject is case-sensitive")
         assertNull(TestUsers.service.findSsoUser("$issuer/other", sub, email), "another issuer")
-        assertNotNull(TestUsers.service.readSsoUser(id, assigned.credentialRevision))
-        assertNull(TestUsers.service.readSsoUser(id, before.credentialRevision), "an older revision")
+        assertNotNull(TestUsers.service.readSsoUser(id, assigned.credentialRevision, issuer))
+        assertNull(TestUsers.service.readSsoUser(id, before.credentialRevision, issuer), "an older revision")
     }
 
     @Test
@@ -75,7 +75,7 @@ class SsoIdentityTest {
         usePostgresTestcontainer()
         val (plain, _) = regularUser("sso-none")
         val plainUser = assertNotNull(TestUsers.service.read(plain))
-        assertNull(TestUsers.service.readSsoUser(plain, plainUser.credentialRevision), "a revision match is not a link")
+        assertNull(TestUsers.service.readSsoUser(plain, plainUser.credentialRevision, issuer), "a revision match is not a link")
         assertNull(TestUsers.service.ssoIdentity(Int.MAX_VALUE.toUInt()), "no such account")
         assertEquals(SsoAssignment.NOT_FOUND, TestUsers.service.assignSsoIdentity(Int.MAX_VALUE.toUInt(), issuer, subject("missing")))
         assertFalse(TestUsers.service.clearSsoIdentity(Int.MAX_VALUE.toUInt()))
@@ -86,7 +86,7 @@ class SsoIdentityTest {
         val revision = assertNotNull(TestUsers.service.read(gone)).credentialRevision
         TestUsers.softDelete(gone)
         assertNull(TestUsers.service.findSsoUser(issuer, sub, goneEmail))
-        assertNull(TestUsers.service.readSsoUser(gone, revision))
+        assertNull(TestUsers.service.readSsoUser(gone, revision, issuer))
         assertNull(TestUsers.service.ssoIdentity(gone))
         assertEquals(SsoAssignment.NOT_FOUND, TestUsers.service.assignSsoIdentity(gone, issuer, subject("late")))
         assertFalse(TestUsers.service.clearSsoIdentity(gone))
@@ -198,7 +198,7 @@ class SsoIdentityTest {
             val mfaRevision = assertNotNull(TestUsers.service.read(id)).credentialRevision
             assertEquals(linkedRevision + 1, mfaRevision, "enabling MFA ends the account's sessions")
             assertNull(TestUsers.service.findSsoUser(issuer, sub, email), "an MFA account never signs in with SSO")
-            assertNull(TestUsers.service.readSsoUser(id, mfaRevision))
+            assertNull(TestUsers.service.readSsoUser(id, mfaRevision, issuer))
 
             assertEquals(1, TestUsers.service.setDisabledFeatures(id, setOf(Feature.MFA)))
             assertEquals(mfaRevision, assertNotNull(TestUsers.service.read(id)).credentialRevision, "disabling MFA keeps the revision")
@@ -228,7 +228,7 @@ class SsoIdentityTest {
                     val revision = assertNotNull(TestUsers.service.read(id)).credentialRevision
                     val resolves = TestUsers.service.findSsoUser(issuer, sub, email)?.first == id
                     // The hand-off read agrees with the callback's match.
-                    assertEquals(resolves, TestUsers.service.readSsoUser(id, revision) != null)
+                    assertEquals(resolves, TestUsers.service.readSsoUser(id, revision, issuer) != null)
                     return resolves
                 }
                 assertTrue(signsIn(), "a regular account without MFA signs in")
@@ -271,6 +271,11 @@ class SsoIdentityTest {
             assertEquals("$issuer/other", shown.issuer)
             assertEquals(listOf(SsoInactiveReason.ISSUER_MISMATCH), shown.inactiveReasons)
             assertNull(TestUsers.service.findSsoUser(issuer, sub, email), "the callback matches on the configured issuer")
+            val revision = assertNotNull(TestUsers.service.read(id)).credentialRevision
+            assertNull(TestUsers.service.readSsoUser(id, revision, issuer), "the exchange compares the issuer too")
+            // The same row IS a sign-in under the issuer it was stored for: the refusal is the mismatch alone.
+            assertEquals(id, TestUsers.service.findSsoUser("$issuer/other", sub, email)?.first)
+            assertNotNull(TestUsers.service.readSsoUser(id, revision, "$issuer/other"))
             // The deployment's reason comes first, then the account's.
             assertEquals(GuardedMutation.DONE, TestUsers.service.updateGuarded(id, "Mismatch", email, UserRole.ADMIN))
             assertEquals(listOf(SsoInactiveReason.ISSUER_MISMATCH, SsoInactiveReason.ADMIN), reader.inactiveReasons(id))

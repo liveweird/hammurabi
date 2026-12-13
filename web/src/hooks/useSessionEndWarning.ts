@@ -18,6 +18,8 @@ function currentPhase(): SessionEndPhase {
   const end = getSessionExpiresAt();
   if (end === null) return "none";
   const now = Date.now();
+  // The exact end, no SESSION_END_TOLERANCE_MS: this phase only words an in-page notice ("ended" or the warning), it ends nothing. The
+  // one-minute tolerance belongs to the sign-out wording, where a rejected refresh at the limit must be told apart from other causes.
   if (now >= end) return "ended";
   return now >= end - SESSION_WARNING_LEAD_MS ? "warning" : "none";
 }

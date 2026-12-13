@@ -32,6 +32,13 @@ describe("SessionEndNotice", () => {
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 
+  test.each(["8640000000000001", "9007199254740991"])("a stored end above Date's range (%s) renders nothing and does not throw", (raw) => {
+    localStorage.setItem(END_KEY, raw);
+    renderWithProviders(<SessionEndNotice />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
   test("inside the window it shows the absolute end time in the browser's zone, as a group and not an alert", () => {
     localStorage.setItem(END_KEY, String(END));
     renderWithProviders(<SessionEndNotice />);

@@ -95,8 +95,9 @@ describe("theme colour tokens (WCAG AA)", () => {
 
 describe("filled variants (a Button's default) clear 4.5:1 for their label", () => {
   const stockHues = Object.keys(DEFAULT_THEME.colors).filter((hue) => hue !== "dark");
-  // The fill a hue paints (the override of themeVariables.ts, else Mantine's own shade) and the label `autoContrast` puts on it, which
-  // is picked from the STOCK fill: white unless that is a light colour.
+  // The fill a hue paints (the override of themeVariables.ts, else Mantine's own shade) and the label `autoContrast` puts on it. Mantine's
+  // Button and ActionIcon resolve the label WITHOUT a colour scheme, so it is picked from the LIGHT primary shade (7) in both schemes:
+  // white unless that shade is a light colour, whatever the scheme's own fill (8 in dark) is.
   function filledPair(hue: string, scheme: "light" | "dark", part: "fill" | "hover") {
     const scale = hue === "hammurabi" ? theme.colors!.hammurabi! : DEFAULT_THEME.colors[hue];
     // primaryShade is pinned to 7 (light) and 8 (dark) at the top of this file.
@@ -104,7 +105,7 @@ describe("filled variants (a Button's default) clear 4.5:1 for their label", () 
     const stock = scale[part === "fill" ? shade : shade + 1];
     const overrides: Record<string, readonly [string, string]> = scheme === "light" ? LIGHT_FILLED : DARK_FILLED;
     const override = overrides[hue]?.[part === "fill" ? 0 : 1];
-    const label = isLightColor(scale[shade], DEFAULT_THEME.luminanceThreshold) ? "#000000" : WHITE;
+    const label = isLightColor(scale[7], DEFAULT_THEME.luminanceThreshold) ? "#000000" : WHITE;
     return { fill: override ?? stock, label, overridden: override !== undefined };
   }
 
@@ -127,7 +128,7 @@ describe("filled variants (a Button's default) clear 4.5:1 for their label", () 
     expect(contrast(WHITE, hover.fill)).toBeGreaterThan(contrast(WHITE, rest.fill));
   });
 
-  it("an override only darkens its hue under a white label (a light stock fill keeps its black one)", () => {
+  it("an override only darkens its hue under a white label (a hue whose 7-shade is light keeps its black one)", () => {
     for (const [scheme, overrides] of [["light", LIGHT_FILLED], ["dark", DARK_FILLED]] as const) {
       for (const hue of Object.keys(overrides)) {
         expect(filledPair(hue, scheme, "fill").label, `${hue} ${scheme}`).toBe(WHITE);

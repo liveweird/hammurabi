@@ -110,6 +110,8 @@ test.describe("detail pages and overlays", () => {
   let adrId: number;
   let adrName: string;
   let recipient: Person;
+  // Everything the fixture created, newest first (the ADR before the user it names): the teardown runs whatever step of the setup failed.
+  const cleanup: string[] = [];
 
   test.beforeAll(async () => {
     ({ api, userId: adminId } = await apiAsAdmin());
@@ -117,9 +119,11 @@ test.describe("detail pages and overlays", () => {
     const created = await api.post("/api/v1/teams", { data: { name: teamName } });
     expect(created.status(), await created.text()).toBe(201);
     teamId = (await created.json() as { id: number }).id;
+    cleanup.unshift(`/api/v1/teams/${teamId}`);
     // An ADR with every section written and an expiry date, so the detail page scans with real content in all four side sections.
     // A Contributor on it: the ADR page reads with a second person in the DACI section, and that person's bell holds a notice for the drawer scan.
     recipient = await createUserViaApi(api, "e2e-axe-recipient");
+    cleanup.unshift(`/api/v1/users/${recipient.id}`);
     adrName = uniqueText("e2e-axe-adr");
     const adr = await api.post("/api/v1/adrs", {
       data: {
@@ -135,6 +139,7 @@ test.describe("detail pages and overlays", () => {
     });
     expect(adr.status(), await adr.text()).toBe(201);
     adrId = (await adr.json() as { id: number }).id;
+    cleanup.unshift(`/api/v1/adrs/${adrId}`);
     // Discussion entries, so the Discussion tab scans with a comment and an open question in it rather than its empty state.
     for (const [kind, body] of [["COMMENT", "Has anyone benchmarked this?"], ["QUESTION", "Why not a managed queue?"]]) {
       const posted = await api.post(`/api/v1/adrs/${adrId}/discussion`, { data: { kind, body } });
@@ -142,7 +147,7 @@ test.describe("detail pages and overlays", () => {
     }
   });
   test.afterAll(async () => {
-    for (const path of [`/api/v1/adrs/${adrId}`, `/api/v1/teams/${teamId}`, `/api/v1/users/${recipient.id}`]) {
+    for (const path of cleanup) {
       const response = await api.delete(path);
       expect([204, 404], `${path} -> ${response.status()}`).toContain(response.status());
     }
@@ -285,16 +290,20 @@ test.describe("detail pages and overlays", () => {
 // asset owner who has asked for a waiver; the admin reads them.
 test.describe("the Applies to tab and its waivers", () => {
   test.describe.configure({ timeout: 120_000 });
-  let admin: APIRequestContext;
-  let cast: Cast;
+  let admin: APIRequestContext | undefined;
+  // The paths to delete, newest first (the ADR, which `raiseAdrFor` puts in front, before the users): the teardown runs whatever step failed.
+  const cleanup: string[] = [];
   let adr: { id: number; key: string; name: string };
 
   test.beforeAll(async () => {
     ({ api: admin } = await apiAsAdmin());
     const driver = await createUserViaApi(admin, "e2e-axe-driver");
+    cleanup.unshift(`/api/v1/users/${driver.id}`);
     const approver = await createUserViaApi(admin, "e2e-axe-approver");
+    cleanup.unshift(`/api/v1/users/${approver.id}`);
     const requester = await createUserViaApi(admin, "e2e-axe-requester");
-    cast = { driver, approver, cleanup: [`/api/v1/users/${requester.id}`, `/api/v1/users/${approver.id}`, `/api/v1/users/${driver.id}`] };
+    cleanup.unshift(`/api/v1/users/${requester.id}`);
+    const cast: Cast = { driver, approver, cleanup };
     adr = await raiseAdrFor(cast, scopeQuery("e2e-axe"));
     await activateFor(cast, adr.id);
     // The asset owner's request, so the waivers section scans with a card in it (the server does not need Toadie to hold the asset yet).
@@ -309,8 +318,8 @@ test.describe("the Applies to tab and its waivers", () => {
     }
   });
   test.afterAll(async () => {
-    await admin.dispose();
-    await deleteViaApi(cast.cleanup);
+    await admin?.dispose();
+    await deleteViaApi(cleanup);
   });
 
   /** The admin opens the ADR's Applies to tab and asks again until the fake Toadie holds the rule (the summary's 140 assets are on the page). */

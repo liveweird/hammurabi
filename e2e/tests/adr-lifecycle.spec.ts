@@ -177,6 +177,8 @@ test.describe("the ADR lifecycle", () => {
     // Gone from the list, and the address answers the not-found state.
     await page.goto(`/adrs?q=${name}`);
     await expect(page.getByRole("heading", { level: 2, name: "ADRs" })).toBeVisible();
+    // The list's own empty state: the filtered answer has landed, so an absent row is an answer and not a list still loading.
+    await expect(page.getByText("No ADRs match these filters")).toBeVisible();
     await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
     await page.goto(`/adrs/${adr.id}`);
     await expect(page.getByText("This ADR does not exist (or was deleted).")).toBeVisible();

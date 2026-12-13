@@ -12,8 +12,9 @@ import type { CSSVariablesResolver } from "@mantine/core";
  *
  * Callers: never hand a shade-suffixed colour (`"orange.8"`) to a `variant="light"` Badge or
  * Alert — the tint comes from the hue, the ink comes from this map. The same goes for TEXT in a hue (`c="orange.8"`):
- * use the ink tokens below through `utils/inks.ts` (`c={INK.warning}`), and never `c="red"` either: that resolves to the hue's FILLED
- * colour, which is a button fill, not a text colour.
+ * use the ink tokens below through `utils/inks.ts` (`c={INK.warning}`), and not `c="red"` either: a hue name resolves to
+ * `--mantine-color-<hue>-text`, which is the hue's FILLED colour in the light scheme (so it would move with the fill overrides below) and
+ * its 4-shade in the dark one; one AA-tested token per meaning keeps the text stable.
  */
 export const LIGHT_TOKENS = {
   text: "#1f2328",
@@ -72,9 +73,11 @@ export const LIGHT_VARIANT_INKS = {
 } as const;
 
 /**
- * Solid fills (`variant="filled"`, a Button's default) per hue where Mantine's stock fill fails AA for its label. The label is chosen from
- * the stock fill (`autoContrast`: white unless the fill is light), so every override here is a darker shade of the same hue under a white
- * label; the pair is `[fill, hover]`, hover darker. Light scheme stock = the hue's 7-shade (primaryShade.light), dark scheme = the 8-shade;
+ * Solid fills (`variant="filled"`, a Button's default) per hue where Mantine's stock fill fails AA for its label. The label is chosen by
+ * `autoContrast` from the hue's LIGHT primary shade (the 7-shade) in BOTH schemes (Button and ActionIcon resolve it without a scheme): white
+ * unless that shade is light, so every override here is a darker shade of a hue with a white label (a hue with a black one, green and
+ * yellow, is never overridden: darkening it would hurt). The pair is `[fill, hover]`, hover darker. Stock fill: the 7-shade in the light
+ * scheme (primaryShade.light), the 8-shade in the dark one;
  * a hue not listed passes as it is (`theme.test.ts` checks every stock hue). The destructive confirm button (red) is the one in use.
  */
 export const LIGHT_FILLED = {
@@ -89,7 +92,6 @@ export const DARK_FILLED = {
   orange: ["#c0360a", "#b23a0a"],
   teal: ["#087f5b", "#087255"],
   cyan: ["#0b7285", "#095c6c"],
-  green: ["#236b34", "#1c5a2b"],
 } as const;
 
 function filledVariables(fills: Record<string, readonly [string, string]>): Record<string, string> {

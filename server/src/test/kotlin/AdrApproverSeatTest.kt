@@ -1,6 +1,7 @@
 package ch.nokillswit
 
 import ch.nokillswit.adrs.AdrParticipantRequest
+import ch.nokillswit.adrs.AdrResponse
 import ch.nokillswit.adrs.AdrRole
 import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.infra.ProblemTypes
@@ -8,6 +9,12 @@ import ch.nokillswit.plugins.ProblemDetail
 import io.ktor.client.call.body
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.sql.Connection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,6 +28,38 @@ import kotlin.test.assertTrue
  */
 class AdrApproverSeatTest {
     private fun roster(vararg seats: Pair<AdrActor, AdrRole>) = seats.map { (who, role) -> AdrParticipantRequest(who.id, role) }
+
+    /** A second connection holding a row lock the test releases on purpose (`AdrRowLockTest`'s shape). */
+    private class OpenTransaction : AutoCloseable {
+        private val connection: Connection = PostgresTestSupport.connect().also { it.autoCommit = false }
+
+        fun execute(sql: String) = connection.createStatement().use { it.execute(sql) }
+
+        override fun close() {
+            // Best-effort: the rollback of a connection that is already gone is not worth masking the test's own failure.
+            val _ = runCatching { connection.rollback() }
+            connection.close()
+        }
+    }
+
+    /**
+     * Runs [first] and then [second], both queued on the ADR's row lock that another transaction holds, in THAT order (the second only
+     * starts once the first waits, and it queues behind the first on the lock and on the actor's budget row); releases the lock and
+     * answers both. The order of the two writes is decided by the test, not by the scheduler.
+     */
+    private suspend fun <A, B> queued(adrId: UInt, first: suspend () -> A, second: suspend () -> B): Pair<A, B> =
+        OpenTransaction().use { holder ->
+            holder.execute("SELECT id FROM adrs WHERE id = $adrId FOR NO KEY UPDATE")
+            coroutineScope {
+                val one = async(Dispatchers.Default) { first() }
+                awaitLockWait("", sessions = 1)
+                val two = async(Dispatchers.Default) { second() }
+                awaitLockWait("", sessions = 2)
+                assertFalse(one.isCompleted || two.isCompleted, "both wait while another transaction holds the row")
+                holder.close()
+                withContext(Dispatchers.Default) { withTimeout(15_000) { one.await() to two.await() } }
+            }
+        }
 
     @Test
     fun `the two-step exploit - take the Approver seat of an ACTIVE ADR, then withdraw it - is refused at step one`() = testApplication {
@@ -266,4 +305,83 @@ class AdrApproverSeatTest {
         assertEquals(HttpStatusCode.NoContent, cast.admin.client.setParticipants(adr.id, replace).status)
         assertEquals(heir.id, cast.admin.client.getAdr(adr.id).participants.single { it.role == AdrRole.APPROVER }.userId)
     }
+
+    @Test
+    fun `a seat swap racing the move into review loses to it - the swap is stale, the Approver stays`() = testApplication {
+        usePostgresTestcontainer()
+        val cast = adrCast()
+        val adr = cast.raise(complete = true)
+        val heir = adrActor("heir")
+        val swap = roster(cast.driver to AdrRole.DRIVER, heir to AdrRole.APPROVER)
+        // Both were composed against the same revision; the move gets the row first.
+        val (moved, swapped) = queued(
+            adr.id,
+            { cast.driver.client.moveAdr(adr.id, adr.revision, AdrStatus.IN_REVIEW) },
+            { cast.driver.client.setParticipants(adr.id, swap, adr.revision) },
+        )
+        assertEquals(HttpStatusCode.OK, moved.status)
+        assertEquals(HttpStatusCode.Conflict, swapped.status, "the swap can no longer land: the revision moved with the review")
+        assertEquals(ProblemTypes.REVISION_CONFLICT, swapped.body<ProblemDetail>().type)
+        val after = cast.admin.client.getAdr(adr.id)
+        assertEquals(AdrStatus.IN_REVIEW, after.status)
+        assertEquals(cast.approver.id, after.participants.single { it.role == AdrRole.APPROVER }.userId)
+        // Composed afresh, the same swap is the Driver's no more.
+        assertEquals(HttpStatusCode.Forbidden, cast.driver.client.setParticipants(adr.id, swap, after.revision).status)
+    }
+
+    @Test
+    fun `a seat swap that gets the row before the move is the Driver's to make, and the move is then stale`() = testApplication {
+        usePostgresTestcontainer()
+        val cast = adrCast()
+        val adr = cast.raise(complete = true)
+        val heir = adrActor("heir")
+        val swap = roster(cast.driver to AdrRole.DRIVER, heir to AdrRole.APPROVER)
+        val (swapped, moved) = queued(
+            adr.id,
+            { cast.driver.client.setParticipants(adr.id, swap, adr.revision) },
+            { cast.driver.client.moveAdr(adr.id, adr.revision, AdrStatus.IN_REVIEW) },
+        )
+        assertEquals(HttpStatusCode.NoContent, swapped.status, "still a draft when the swap got the row")
+        assertEquals(HttpStatusCode.Conflict, moved.status)
+        assertEquals(ProblemTypes.REVISION_CONFLICT, moved.body<ProblemDetail>().type)
+        val after = cast.admin.client.getAdr(adr.id)
+        assertEquals(AdrStatus.PROBLEM_RAISED, after.status)
+        assertEquals(heir.id, after.participants.single { it.role == AdrRole.APPROVER }.userId)
+    }
+
+    @Test
+    fun `a Contributor promoted to Approver by the Driver is refused once the ADR has been in review - the Approver may do it`() =
+        testApplication {
+            usePostgresTestcontainer()
+            val cast = adrCast()
+            // The Contributor takes the seat and the Approver steps down to Contributor: one Approver before and after.
+            val promote = roster(
+                cast.driver to AdrRole.DRIVER,
+                cast.contributor to AdrRole.APPROVER,
+                cast.approver to AdrRole.CONTRIBUTOR,
+                cast.informed to AdrRole.INFORMED,
+            )
+            val stages = mapOf<String, suspend (AdrResponse) -> Unit>(
+                "in review" to { adr -> cast.driver.client.moveAdrNow(adr.id, AdrStatus.IN_REVIEW) },
+                "ACTIVE" to { adr -> cast.activate(adr) },
+                "sent back to draft" to { adr ->
+                    cast.driver.client.moveAdrNow(adr.id, AdrStatus.IN_REVIEW)
+                    cast.driver.client.moveAdrNow(adr.id, AdrStatus.SOLUTION_DRAFT)
+                },
+            )
+            for ((stage, enter) in stages) {
+                val adr = cast.raise(complete = true)
+                enter(adr)
+                val before = cast.admin.client.getAdr(adr.id)
+                val refused = cast.driver.client.setParticipants(adr.id, promote, before.revision)
+                assertEquals(HttpStatusCode.Forbidden, refused.status, stage)
+                val unchanged = cast.admin.client.getAdr(adr.id)
+                assertEquals(before.revision, unchanged.revision, "$stage: a refused write bumps nothing")
+                assertEquals(cast.approver.id, unchanged.participants.single { it.role == AdrRole.APPROVER }.userId, stage)
+                // The Approver, whose seat it is, may hand it to a Contributor.
+                assertEquals(HttpStatusCode.NoContent, cast.approver.client.setParticipants(adr.id, promote, before.revision).status, stage)
+                val promoted = cast.admin.client.getAdr(adr.id)
+                assertEquals(cast.contributor.id, promoted.participants.single { it.role == AdrRole.APPROVER }.userId, stage)
+            }
+        }
 }

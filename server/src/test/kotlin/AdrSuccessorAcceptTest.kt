@@ -20,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.sql.Connection
 import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -375,6 +378,57 @@ class AdrSuccessorAcceptTest {
                     assertEquals("SUPERSEDED", rawAdrStatus(old.id))
                 }
             }
+        }
+
+    /** A second connection holding a row lock the test releases on purpose (`AdrRowLockTest`'s shape); [commit] publishes its writes. */
+    private class OpenTransaction : AutoCloseable {
+        private val connection: Connection = PostgresTestSupport.connect().also { it.autoCommit = false }
+
+        fun execute(sql: String) = connection.createStatement().use { it.execute(sql) }
+
+        fun commit() = connection.commit()
+
+        override fun close() {
+            // Best-effort: the rollback of a connection that is already gone is not worth masking the test's own failure.
+            val _ = runCatching { connection.rollback() }
+            connection.close()
+        }
+    }
+
+    @Test
+    fun `an activation whose link changed between its peek and its lock is the untyped 409 and moves nothing (C-SEC-9d)`() =
+        testApplication {
+            usePostgresTestcontainer()
+            val cast = adrCast()
+            val (old, next) = cast.linkedPair()
+            cast.driver.client.moveAdrNow(next.id, AdrStatus.IN_REVIEW)
+            val revision = cast.approver.client.getAdr(next.id).revision
+            val oldBefore = cast.admin.client.getAdr(old.id)
+            val eventsBefore = cast.admin.client.adrEventsOldestFirst(next.id).size
+            val refused = OpenTransaction().use { holder ->
+                holder.execute("SELECT id FROM adrs WHERE id = ${next.id} FOR NO KEY UPDATE")
+                coroutineScope {
+                    // The activation reads the predecessor it will lock (the peek), then waits for the successor's row.
+                    val pending = async(Dispatchers.Default) { cast.approver.client.moveAdr(next.id, revision, AdrStatus.ACTIVE) }
+                    awaitLockWait("adrs")
+                    assertFalse(pending.isCompleted, "the activation waits while another transaction holds the row")
+                    // The link is cleared without a revision bump, so the revision check passes: only the re-check under the lock sees it.
+                    holder.execute("UPDATE adrs SET supersedes_id = NULL WHERE id = ${next.id}")
+                    holder.commit()
+                    withContext(Dispatchers.Default) { withTimeout(15_000) { pending.await() } }
+                }
+            }
+            assertEquals(HttpStatusCode.Conflict, refused.status)
+            val problem = refused.body<ProblemDetail>()
+            assertTrue("changed while the move was made" in problem.detail.orEmpty(), problem.detail)
+            assertTrue(problem.type !in setOf(ProblemTypes.SUCCESSOR_NOT_ACCEPTED, ProblemTypes.REVISION_CONFLICT), "an untyped 409")
+            val stillNext = cast.admin.client.getAdr(next.id)
+            assertEquals(AdrStatus.IN_REVIEW, stillNext.status)
+            assertEquals(revision, stillNext.revision, "nothing was written")
+            assertEquals(eventsBefore, cast.admin.client.adrEventsOldestFirst(next.id).size)
+            val stillOld = cast.admin.client.getAdr(old.id)
+            assertEquals(AdrStatus.ACTIVE, stillOld.status, "the predecessor was not superseded")
+            assertEquals(oldBefore.revision, stillOld.revision)
         }
 
     @Test

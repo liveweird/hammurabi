@@ -75,6 +75,7 @@ ch.nokillswit.DurationConfigBoundsTest	0.6
 ch.nokillswit.ErrorMappingTest	0.0
 ch.nokillswit.ExpectedRevisionTest	0.1
 ch.nokillswit.ExpiringIndexTest	0.0
+ch.nokillswit.ExpiryPassRaceTest	1.4
 ch.nokillswit.ExpiryRemindersTest	1.2
 ch.nokillswit.FeatureFlagsTest	0.4
 ch.nokillswit.FieldCipherTest	0.0

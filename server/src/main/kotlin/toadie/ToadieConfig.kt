@@ -16,8 +16,14 @@ import java.net.URI
 
 private const val MIN_RESYNC_SECONDS = 300L
 private const val MAX_RESYNC_SECONDS = 604_800L
-/** At least 15 s: the 20 rows of a tick must fit the 80 calls a minute the background priority may use (`HttpToadieClient`). */
+/** At least 15 s in production: the 20 rows of a tick must fit the 80 calls a minute the background priority may use. */
 private const val MIN_OUTBOX_INTERVAL_SECONDS = 15
+/**
+ * The floor in development mode only (the `security.mfa.codeTtlSeconds` idiom, `AuthRoutes.kt`): the e2e stack ticks every 2 s so its
+ * journeys do not wait on Toadie's cadence (`e2e/fake-toadie/e2e.env`). A fast tick that leases more than the client allows is cut short
+ * by the client's own 80-a-minute background share, never sent over it; production never reaches this value.
+ */
+private const val MIN_OUTBOX_INTERVAL_SECONDS_DEVELOPMENT = 1
 private const val MAX_OUTBOX_INTERVAL_SECONDS = 3_600
 private const val MAX_API_KEY_LENGTH = 512
 
@@ -76,7 +82,8 @@ class ToadieConfig(
 }
 
 /**
- * Reads and validates `toadie.*`. The numeric keys are validated on EVERY boot, enabled or not (the `adrs.expiry.*` idiom); a
+ * Reads and validates `toadie.*`. The numeric keys are validated on EVERY boot, enabled or not (the `adrs.expiry.*` idiom; the outbox tick
+ * is 15..3600 s, and 1..3600 s in [developmentMode] only, which protects Toadie from a production deployment's fast loop); a
  * non-blank `toadie.baseUrl` must be a valid origin in every mode (`https`; `http` only in development, the `mail.appUrl` rule and
  * code), and so must a non-blank `toadie.browserUrl` (the origin the browser reaches Toadie's web app at, for links only) and a
  * well-formed `toadie.evidenceHosts` (at most 50 hosts or `*.` hosts: the only evidence addresses drawn as links).
@@ -89,7 +96,10 @@ fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAp
     val enabled = config.property("toadie.enabled").getString().trim().toBooleanStrictOrNull()
         ?: error("Config \"toadie.enabled\" must be true or false")
     val resync = requireConfigLong(config, "toadie.resyncIntervalSeconds", MIN_RESYNC_SECONDS, MAX_RESYNC_SECONDS)
-    val outboxInterval = requireConfigInt(config, "toadie.outbox.intervalSeconds", MIN_OUTBOX_INTERVAL_SECONDS, MAX_OUTBOX_INTERVAL_SECONDS)
+    val outboxInterval = requireConfigInt(
+        config, "toadie.outbox.intervalSeconds",
+        if (developmentMode) MIN_OUTBOX_INTERVAL_SECONDS_DEVELOPMENT else MIN_OUTBOX_INTERVAL_SECONDS, MAX_OUTBOX_INTERVAL_SECONDS,
+    )
     val outboxEnabled = config.property("toadie.outbox.enabled").getString().trim().toBooleanStrictOrNull()
         ?: error("Config \"toadie.outbox.enabled\" must be true or false")
     val baseUrl = validatedAppUrlOrigin(

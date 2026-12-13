@@ -6,7 +6,8 @@
 - **Owns** (exclusive server-side state): its three throwaway users per test (unique `E2E Driver-*` / `E2E Approver-*` / `E2E Requester-*`
   names) and the ADRs (unique `e2e-adr-*` names) they raise, with the scope, the rule, the overrides and the waivers of each, all deleted through
   the API after each test, the ADRs first. The **fake Toadie** keeps the rule and the waiver set of each ADR key and nothing else
-  (`e2e/README.md` "The fake Toadie"). Needs the `e2e` compose profile and its env file.
+  (`e2e/README.md` "The fake Toadie"). Needs the `e2e` compose profile and its env file. The four tests share nothing, so the file runs in
+  Playwright's `parallel` mode (`e2e/README.md` "Parallel execution"): they may land on different workers, in any order.
 
 ## Scenario: an asset owner requests a waiver from the records, the Approver approves it until a date, and the asset reads Exempt once the waiver reaches Toadie
 

@@ -233,9 +233,10 @@ internal val ToadieSweepKey = AttributeKey<ToadieSweep>("ToadieSweep")
 /**
  * The outbox sweep's module (registered after the notifications sweep): starts on [ApplicationStarted], on the ONE background scope
  * (`infra/BackgroundScope.kt`), only when the integration is enabled and `toadie.outbox.enabled` is true (the test harness turns it off:
- * no booted app sends from the shared database). Two loops: [ToadieSweep.tick] every `toadie.outbox.intervalSeconds` (at least 15: the
- * 20 rows of a tick must fit the 80 calls a minute the background priority may use), and the resync [RESYNC_FIRST_DELAY_MILLIS] after
- * start and then every `toadie.resyncIntervalSeconds`. A failed pass is logged (class only) and retried at the next.
+ * no booted app sends from the shared database). Two loops: [ToadieSweep.tick] every `toadie.outbox.intervalSeconds` (at least 15 in
+ * production: the 20 rows of a tick must fit the 80 calls a minute the background priority may use; 1 in development, for the e2e
+ * stack), and the resync [RESYNC_FIRST_DELAY_MILLIS] after start and then every `toadie.resyncIntervalSeconds`. A failed pass is
+ * logged (class only) and retried at the next.
  * The ADR sources and the cache callback are published by the composition root ([RuleSourceKey], [WaiverSourceKey], [RuleDeliveredKey]).
  */
 fun Application.configureToadieSweep() {

@@ -325,7 +325,29 @@ class ToadieBootTest {
         assertFalse(edge.outboxEnabled)
         assertEquals(604_800, read("toadie.resyncIntervalSeconds" to "604800").resyncIntervalSeconds)
         val floor = read("toadie.outbox.intervalSeconds" to "15").outboxIntervalSeconds
-        assertEquals(15, floor, "15 s is the floor: 20 rows must fit 80 calls a minute")
+        assertEquals(15, floor, "15 s is the production floor: 20 rows must fit 80 calls a minute")
+    }
+
+    @Test
+    fun `the outbox tick may go below 15 s in development only, and never below 1 s`() {
+        // Production (read's default) refuses everything under 15, naming the key and neither the value nor the key.
+        for (bad in listOf("1", "2", "14")) {
+            val message = refusal("toadie.outbox.intervalSeconds" to bad)
+            assertTrue("toadie.outbox.intervalSeconds" in message, "$bad: $message")
+            assertTrue("between 15 and 3600" in message, "production keeps the 15 s floor: $message")
+            assertTrue("the value is not echoed" in message, message)
+        }
+        // Development takes the e2e stack's fast tick, 1 s being the floor there.
+        assertEquals(1, read("toadie.outbox.intervalSeconds" to "1", development = true).outboxIntervalSeconds)
+        assertEquals(2, read("toadie.outbox.intervalSeconds" to "2", development = true).outboxIntervalSeconds)
+        assertEquals(15, read("toadie.outbox.intervalSeconds" to "15", development = true).outboxIntervalSeconds)
+        // Below the floor, and the malformed, are refused in development too.
+        for (bad in listOf("0", "-1", "", "fast", "3601")) {
+            val message = refusal("toadie.outbox.intervalSeconds" to bad, development = true)
+            assertTrue("toadie.outbox.intervalSeconds" in message, "$bad: $message")
+            assertTrue("between 1 and 3600" in message, "development's floor is 1 s: $message")
+        }
+        assertFalse("fast" in refusal("toadie.outbox.intervalSeconds" to "fast", development = true), "a malformed value is never echoed")
     }
 
     // --- the module, booted ---

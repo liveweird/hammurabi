@@ -64,6 +64,16 @@
 3. The user is demoted through the API and the edit page is opened again.
    - *Expected*: the same identity is marked **Active** (no new assignment) and the provider sign-in now lands on My work.
 
+## Scenario: an Okta session warns five minutes before its limit
+
+1. With the page's clock faked from the first document on, a linked user signs in with the provider button and lands on My work.
+   - *Expected*: the browser holds the session's end (`hammurabi.auth.sessionExpiresAt`, in the future) and no notice is shown.
+2. The test jumps the clock to four minutes before that end.
+   - *Expected*: a notice appears saying the session ends at that time (HH:mm), that a single-sign-on session cannot be extended and
+     that unsaved work is lost; it has no sign-in button.
+3. The user closes the notice.
+   - *Expected*: it is gone.
+
 ## Scenario: password sign-in still works while the provider button is offered
 
 1. The login page of the SSO stack offers **Sign in with Okta** next to the password form; a linked user signs in with their password.
@@ -75,5 +85,5 @@
 
 - **The provider's own pages** (a real Okta tenant, its MFA, its session): the stub trusts what is typed; the protocol's edges (state,
   nonce, PKCE, ID-token claims, discovery, the throttles) are the server suite's (`SsoProtocolTest` and its siblings).
-- **The absolute session lifetime** (`ssoAt`, `SSO_SESSION_MAX_HOURS`, 1.9.4): ending a session after 12 hours is not driveable by a browser journey; the claim, the cap on both tokens, the refusal past it are `SsoSessionLifetimeTest`'s, the boot bound `NumericConfigBoundsTest`'s (the sign-in's own marking is in `SsoProtocolTest`).
+- **The absolute session lifetime** (`ssoAt`, `SSO_SESSION_MAX_HOURS`, 1.9.4): the SERVER ending a session after 12 hours is not driveable by a browser journey (a faked page clock does not move the server's); the claim, the cap on both tokens, the refusal past it, `sessionExpiresAt` are `SsoSessionLifetimeTest`'s and `SsoProtocolTest`'s, the boot bound `NumericConfigBoundsTest`'s. The warning five minutes before the end IS a journey (above); the real `401` at the cap and the sign-in notice that follows it (`auth.sessionLimitReached`, picked only after a definitive refresh rejection) are unit-level (`api.test.ts`, `Login.test.tsx`).
 - **Production mode** (`https`, the `__Host-` cookie): the overlay is a development stack by design.

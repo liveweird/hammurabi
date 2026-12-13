@@ -72,9 +72,15 @@ data class LoginResponse(
     val disabledFeatures: List<Feature>,
     /** The user's stored language (V1) — the SPA applies it to the UI on login/refresh. */
     val language: String,
+    /**
+     * When the session ends no matter how active the person is (an Okta-started session: `ssoAt` + `sso.sessionMaxHours`), or null for
+     * a password or MFA session. Informational: the SPA warns from it, the server alone ends the session. No default on purpose: it is
+     * always on the wire, a number or null.
+     */
+    val sessionExpiresAt: Long?,
 ) {
     override fun toString(): String =
         "LoginResponse(token=${maskedSecret(token)}, expiresAt=$expiresAt, refreshToken=${maskedSecret(refreshToken)}, " +
             "refreshExpiresAt=$refreshExpiresAt, userId=$userId, roles=$roles, disabledFeatures=$disabledFeatures, " +
-            "language=$language)"
+            "language=$language, sessionExpiresAt=$sessionExpiresAt)"
 }

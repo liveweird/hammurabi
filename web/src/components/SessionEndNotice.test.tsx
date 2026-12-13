@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { act, renderWithProviders, screen } from "../test/render";
+import { usePinnedBrowserTimeZone } from "../test/timeZone";
+import SessionEndNotice from "./SessionEndNotice";
+
+const END_KEY = "hammurabi.auth.sessionExpiresAt";
+const MINUTE = 60_000;
+// 10:30 UTC is 11:30 in Warsaw in January.
+const END = Date.UTC(2030, 0, 15, 10, 30, 0);
+
+const storeEnd = (end: number) => {
+  localStorage.setItem(END_KEY, String(end));
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: END_KEY }));
+  });
+};
+
+describe("SessionEndNotice", () => {
+  usePinnedBrowserTimeZone("Europe/Warsaw");
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(END - 4 * MINUTE);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("renders nothing for a session without an end", () => {
+    renderWithProviders(<SessionEndNotice />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  test("inside the window it shows the absolute end time in the browser's zone, as a group and not an alert", () => {
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    const group = screen.getByRole("group");
+    expect(group).toHaveTextContent("Your session ends at 11:30");
+    expect(group).toHaveTextContent("cannot be extended");
+    expect(group).toHaveTextContent("text that is not saved by then is lost");
+    expect(group).toHaveAttribute("data-print", "hide");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("the live region exists before its text does", () => {
+    vi.setSystemTime(END - 30 * MINUTE);
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    act(() => {
+      vi.setSystemTime(END - 4 * MINUTE);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent("Your session ends at 11:30");
+  });
+
+  test("closing hides it but keeps the region; a new end shows it again", async () => {
+    localStorage.setItem(END_KEY, String(END));
+    renderWithProviders(<SessionEndNotice />);
+    await userEvent.setup({ advanceTimers: () => undefined }).click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    // The same end again (a refresh repeats it): still dismissed.
+    storeEnd(END);
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    // A different end is a different warning.
+    storeEnd(END + MINUTE);
+    expect(screen.getByRole("group")).toHaveTextContent("Your session ends at 11:31");
+  });
+});

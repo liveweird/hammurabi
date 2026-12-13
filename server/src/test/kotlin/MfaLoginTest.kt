@@ -20,6 +20,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonNull
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -223,6 +224,7 @@ class MfaLoginTest {
                 val code = mail.codeFor(email)
                 val verified = client.verify(challenge.challengeId, code)
                 assertEquals(HttpStatusCode.OK, verified.status)
+                assertEquals(JsonNull, verified.rawSessionExpiresAt(), "an MFA session has no end of its own: the key is there, null")
                 val tokens = verified.body<LoginResponse>()
                 assertEquals(userId, tokens.userId)
                 // An MFA session is a password session: neither token carries the Okta sign-in marking (never capped).

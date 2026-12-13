@@ -4,7 +4,16 @@ import { act, renderWithProviders, screen } from "./test/render";
 import { authedFetch } from "./api/http";
 import { persistSession } from "./api/session";
 import { jsonResponse } from "./test/http";
-import { RedirectIfAuthed, RequireAdmin, RequireAuth, consumeSignedOut, flagSignedOut, pendingSignedOut, useAdmin } from "./auth";
+import {
+  RedirectIfAuthed,
+  RequireAdmin,
+  RequireAuth,
+  consumeSignedOut,
+  flagSignedOut,
+  pendingSignedOut,
+  useAdmin,
+  useSessionExpiresAt,
+} from "./auth";
 
 const TOKEN_KEY = "hammurabi.auth.token";
 
@@ -45,11 +54,42 @@ const SESSION = {
   roles: ["ADMIN" as const],
   disabledFeatures: [],
   language: "en" as const,
+  sessionExpiresAt: null,
 };
 
 function AdminProbe() {
   return <div>{useAdmin() ? "admin role" : "regular role"}</div>;
 }
+
+function EndProbe() {
+  return <div>{`end: ${useSessionExpiresAt() ?? "none"}`}</div>;
+}
+
+describe("the session end subscription", () => {
+  test("useSessionExpiresAt follows the stored end, and a storage event for that key notifies", () => {
+    renderWithProviders(<EndProbe />);
+    expect(screen.getByText("end: none")).toBeInTheDocument();
+    act(() => {
+      localStorage.setItem("hammurabi.auth.sessionExpiresAt", "1900000000000");
+      window.dispatchEvent(new StorageEvent("storage", { key: "hammurabi.auth.sessionExpiresAt" }));
+    });
+    expect(screen.getByText("end: 1900000000000")).toBeInTheDocument();
+    act(() => {
+      localStorage.removeItem("hammurabi.auth.sessionExpiresAt");
+      window.dispatchEvent(new StorageEvent("storage", { key: "hammurabi.auth.sessionExpiresAt" }));
+    });
+    expect(screen.getByText("end: none")).toBeInTheDocument();
+  });
+
+  test("a storage event for an unrelated key does not notify", () => {
+    renderWithProviders(<EndProbe />);
+    act(() => {
+      localStorage.setItem("hammurabi.auth.sessionExpiresAt", "1900000000000");
+      window.dispatchEvent(new StorageEvent("storage", { key: "something.else" }));
+    });
+    expect(screen.getByText("end: none")).toBeInTheDocument();
+  });
+});
 
 describe("route guards", () => {
   // The signed-out banner flag is module-level state (`auth.tsx`): a 401 through `authedFetch` or a direct flag must not outlive its test.
@@ -193,6 +233,8 @@ describe("route guards", () => {
     expect(pendingSignedOut()).toBe("sessionEnded");
     flagSignedOut("passwordChanged");
     expect(pendingSignedOut()).toBe("passwordChanged");
+    flagSignedOut("sessionLimitReached");
+    expect(pendingSignedOut()).toBe("sessionLimitReached");
     expect(consumeSignedOut()).toBe(true);
     expect(pendingSignedOut()).toBeNull();
   });

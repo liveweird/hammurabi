@@ -10,6 +10,7 @@ import {
   isSameSessionIdentity,
   isSessionCurrent,
   persistRefreshedSession,
+  sessionLimitReached,
   type SessionSnapshot,
 } from "./session";
 
@@ -185,9 +186,11 @@ export async function authedFetch(path: string, init: RequestInit = {}): Promise
     if (outcome.kind === "ok" && isSessionCurrent(outcome.session)) {
       res = await sendWithToken(path, init, outcome.session.token);
     } else if (outcome.kind === "rejected" && isSessionCurrent(requestSession)) {
-      // No refresh token, or the server rejected it — the session is over.
+      // No refresh token, or the server rejected it — the session is over. Say WHY before the stored end is cleared with it: a
+      // rejection at the absolute limit of an Okta session is explained as that; a transient failure never reaches here.
+      const reason = sessionLimitReached() ? "sessionLimitReached" : "sessionEnded";
       clearSession();
-      flagSignedOut();
+      flagSignedOut(reason);
       notifyAuthChange();
     }
     // "unavailable": keep the session — the original 401 becomes the caller's error and a

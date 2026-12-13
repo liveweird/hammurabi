@@ -246,7 +246,7 @@ console; confirm it against a token, it is case-sensitive). There is no approve-
 - **Sign-out is local only.** It ends the Hammurabi session; the person's Okta browser session stays open (provider sign-out is in
   `BACKLOG.md`).
 - **An Okta session has an absolute limit.** It ends `SSO_SESSION_MAX_HOURS` (12 by default, 1 to 720) after the person signed in, however
-  much they use Hammurabi, and they then sign in with Okta again (text typed into an open form and not saved is lost). A password session is
+  much they use Hammurabi, and they then sign in with Okta again (text typed into an open form and not saved is lost). Five minutes before the end Hammurabi shows a notice with the end time on every page (it cannot extend the session), and the sign-in page that follows says the limit was reached. A password session is
   unaffected. Removing someone in Okta therefore ends their Hammurabi session within that limit, not at once: to end it now, unlink them (or
   delete the account) in Hammurabi, which does. Removing a person in Okta does **not** remove their Hammurabi password: delete the account when
   someone leaves. Sessions that Okta started before the upgrade to 1.9.4 keep the old behaviour (they slide for as long as they are used) until they end; to end them at once, change `JWT_SECRET`

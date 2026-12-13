@@ -19,6 +19,10 @@ export const ROLES_KEY = "hammurabi.auth.roles";
 const USER_ID_KEY = "hammurabi.auth.userId";
 const DISABLED_FEATURES_KEY = "hammurabi.auth.disabledFeatures";
 const SESSION_IDENTITY_KEY = "hammurabi.auth.sessionIdentity";
+/** When an Okta-started session ends however active the person is (`LoginResponse.sessionExpiresAt`); absent for a password session. */
+export const SESSION_EXPIRES_AT_KEY = "hammurabi.auth.sessionExpiresAt";
+/** The client's clock only WARNS and words a notice: this much before the end a rejected refresh is explained as the limit. */
+const SESSION_END_TOLERANCE_MS = 60_000;
 
 type SessionIdentityListener = () => void;
 const sessionIdentityListeners = new Set<SessionIdentityListener>();
@@ -98,6 +102,23 @@ export function getDisabledFeatures(): Feature[] {
   }
 }
 
+/** The stored end of an Okta-started session (epoch millis), or null for a password session or a value that is not a safe positive integer. */
+export function getSessionExpiresAt(): number | null {
+  const raw = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
+  if (raw === null || !/^\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+/**
+ * The stored end is known and has been reached (within a minute of the client's clock): the wording of a sign-out, never its cause.
+ * Only the server ends a session; this decides which notice the login page shows after a DEFINITIVE refresh rejection.
+ */
+export function sessionLimitReached(): boolean {
+  const end = getSessionExpiresAt();
+  return end !== null && Date.now() >= end - SESSION_END_TOLERANCE_MS;
+}
+
 export function isAdmin(): boolean {
   return getRoles().includes("ADMIN");
 }
@@ -132,6 +153,7 @@ export function clearSession(): void {
   localStorage.removeItem(USER_ID_KEY);
   localStorage.removeItem(DISABLED_FEATURES_KEY);
   localStorage.removeItem(SESSION_IDENTITY_KEY);
+  localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
   sessionGeneration += 1;
   notifySessionIdentityChange();
 }
@@ -142,6 +164,9 @@ function storeSession(data: LoginSuccess): void {
   localStorage.setItem(ROLES_KEY, JSON.stringify(data.roles));
   localStorage.setItem(USER_ID_KEY, String(data.userId));
   localStorage.setItem(DISABLED_FEATURES_KEY, JSON.stringify(data.disabledFeatures ?? []));
+  // A number only for an Okta-started session; anything else (null, absent from an older server) removes a stale one.
+  if (typeof data.sessionExpiresAt === "number") localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(data.sessionExpiresAt));
+  else localStorage.removeItem(SESSION_EXPIRES_AT_KEY);
 }
 
 /**

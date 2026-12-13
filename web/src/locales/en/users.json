@@ -55,7 +55,7 @@
   "ssoStateActive": "Active",
   "ssoStateInactive": "Inactive",
   "ssoInactive": {
-    "SSO_DISABLED": "Single sign-on is switched off on this server.",
+    "SSO_DISABLED": "Single sign-on is switched off on this deployment.",
     "ISSUER_MISMATCH": "This identity was saved for a different provider address than the one this server uses now.",
     "ADMIN": "This account is an administrator. Administrators sign in with their password.",
     "EMAIL_MFA": "Email MFA is on for this account. Such accounts sign in with their password.",

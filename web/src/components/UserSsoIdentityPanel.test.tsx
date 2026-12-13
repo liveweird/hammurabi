@@ -88,7 +88,7 @@ describe("UserSsoIdentityPanel", () => {
   });
 
   test.each([
-    ["SSO_DISABLED", /Single sign-on is switched off on this server\./],
+    ["SSO_DISABLED", /Single sign-on is switched off on this deployment\./],
     ["ISSUER_MISMATCH", /saved for a different provider address/],
     ["ADMIN", /This account is an administrator\. Administrators sign in with their password\./],
     ["EMAIL_MFA", /Email MFA is on for this account\. Such accounts sign in with their password\./],
@@ -130,7 +130,7 @@ describe("UserSsoIdentityPanel", () => {
     renderPanel();
     expect(await screen.findByText("00u-abc")).toBeInTheDocument();
     expect(screen.getByText("Inactive")).toBeInTheDocument();
-    expect(screen.getByText(/switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByText(/switched off on this deployment/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
     expect(screen.queryByLabelText("OIDC subject")).not.toBeInTheDocument();
   });
@@ -140,7 +140,7 @@ describe("UserSsoIdentityPanel", () => {
       Promise.resolve(url === "/api/v1/login/options" ? jsonResponse(503, { title: "x", status: 503 }) : jsonResponse(200, { identity: inactive("SSO_DISABLED") }))));
     renderPanel();
     expect(await screen.findByText("Inactive")).toBeInTheDocument();
-    expect(screen.getByText(/switched off on this server/)).toBeInTheDocument();
+    expect(screen.getByText(/switched off on this deployment/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove identity" })).toBeInTheDocument();
   });
 

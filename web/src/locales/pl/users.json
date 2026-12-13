@@ -55,7 +55,7 @@
   "ssoStateActive": "Aktywna",
   "ssoStateInactive": "Nieaktywna",
   "ssoInactive": {
-    "SSO_DISABLED": "Logowanie jednokrotne jest wyłączone na tym serwerze.",
+    "SSO_DISABLED": "Logowanie jednokrotne jest wyłączone w tej instalacji.",
     "ISSUER_MISMATCH": "Ta tożsamość została zapisana dla innego adresu dostawcy niż ten, którego serwer używa teraz.",
     "ADMIN": "To konto jest administracyjne. Administratorzy logują się hasłem.",
     "EMAIL_MFA": "Dla tego konta włączone jest MFA przez e-mail. Takie konta logują się hasłem.",

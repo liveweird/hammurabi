@@ -216,7 +216,8 @@ export interface paths {
          *     bound to: any other browser, a repeat, an expired or unknown code, and an account that changed since the callback - an identity,
          *     role, email, MFA or password change, or a delete - are ALL the same uniform `401`). A code that is not exactly 43 URL-safe characters
          *     is `400`. The answer is the ordinary `LoginResponse` (the language is the account's), except that the session it starts is
-         *     capped: neither token expires later than the sign-in plus the configured limit (`SSO_SESSION_MAX_HOURS`, default 12 hours).
+         *     capped: neither token expires later than the sign-in plus the configured limit (`SSO_SESSION_MAX_HOURS`, default 12 hours), and
+         *     `sessionExpiresAt` carries that moment (a number here; it is `null` for the password and MFA sign-ins).
          *     A plain `404` while the sign-in is off. Rides the per-IP `sso` bucket; never cached.
          */
         post: operations["exchangeSsoCode"];
@@ -240,7 +241,8 @@ export interface paths {
          * @description Sliding session renewal (an Okta-started session is capped, see below) with refresh-token rotation. Accepts a valid, unexpired,
          *     non-revoked refresh token and returns a brand-new access token and refresh token (each with
          *     a full TTL, except that a session an Okta sign-in started has an absolute lifetime: both tokens of its every pair
-         *     expire no later than the sign-in plus `SSO_SESSION_MAX_HOURS`, and a refresh at or past that moment is the same `401`).
+         *     expire no later than the sign-in plus `SSO_SESSION_MAX_HOURS`, and a refresh at or past that moment is the same `401`; every pair
+         *     repeats that moment as `sessionExpiresAt`, `null` for a password session).
          *     The presented refresh token is retired: it is blocklisted until its own expiry,
          *     so it works once. A replay of an already-rotated token is `401`, except that a replay within
          *     a short grace window after the rotation (60 seconds by default; it covers a response lost in
@@ -514,7 +516,7 @@ export interface paths {
         /**
          * Assign an Okta identity to an existing user (ADMIN only)
          * @description ADMIN only, the guard before the body is decoded. Only the `subject` is sent: the issuer is the deployment's configured one, so the
-         *     shape differs from the GET's `{identity: {issuer, subject}}` on purpose. The last write wins (no revision). The same identity again
+         *     shape differs from the GET's `{identity: {issuer, subject, inactiveReasons}}` on purpose. The last write wins (no revision). The same identity again
          *     is `204` and changes nothing; a change signs the account out everywhere (`credential_revision`, `persistence.md`). Order: `403`,
          *     body `400`, then `409` `urn:hammurabi:problem:sso-disabled` while the sign-in is off, `404` for an unknown or deleted user, `409`
          *     `urn:hammurabi:problem:sso-ineligible` for an administrator or an account with email MFA on, `409`
@@ -1911,7 +1913,7 @@ export interface components {
             identity: {
                 issuer: string;
                 subject: string;
-                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). Clients tolerate values they do not know. */
+                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). Clients tolerate values they do not know. At most three: the two deployment reasons exclude each other. */
                 inactiveReasons: components["schemas"]["UserSsoInactiveReason"][];
             } | null;
         };
@@ -1942,6 +1944,11 @@ export interface components {
             /** @description Per-user feature flags — the admin-disabled set; empty = full access. */
             disabledFeatures: components["schemas"]["Feature"][];
             language: components["schemas"]["Language"];
+            /**
+             * Format: int64
+             * @description When the session ends however active the person is, as Unix epoch milliseconds: the Okta sign-in's time plus `SSO_SESSION_MAX_HOURS` (constant across refreshes while the limit is unchanged); `null` for a password or MFA session, which only slides. Informational, so a client can warn before the end and say why it ended: the server alone ends the session (a refresh at or past it is `401`), never the client's clock.
+             */
+            sessionExpiresAt: number | null;
         };
         /**
          * @description An additional role. Every user is implicitly a regular user; the array only ever carries privileges added on top of that baseline.

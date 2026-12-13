@@ -14,6 +14,7 @@ const session = (token: string, refreshToken: string): components["schemas"]["Lo
   roles: [],
   disabledFeatures: [],
   language: "en",
+  sessionExpiresAt: null,
 });
 
 const bearer = (init?: RequestInit) => new Headers(init?.headers).get("Authorization");

@@ -147,6 +147,9 @@ class SsoProtocolTest {
             assertTrue(session.expiresAt <= limit, "the access token ends within the 12-hour limit")
             assertTrue(session.refreshExpiresAt <= limit, "and so does the refresh token")
             assertEquals(signedInAt, JWT.decode(session.refreshToken).getClaim("ssoAt").asLong())
+            // The response says when the session ends (for the SPA's warning): the sign-in plus the limit, and neither token outlasts it.
+            assertEquals(limit, session.sessionExpiresAt)
+            assertTrue(maxOf(session.expiresAt, session.refreshExpiresAt) <= assertNotNull(session.sessionExpiresAt))
 
             // It is the ordinary pair: the bearer works, and the refresh token rotates like any other.
             val bearer = createClient { testClientDefaults() }.get("/api/v1/users/directory?q=${user.email.take(10)}") {
@@ -161,6 +164,7 @@ class SsoProtocolTest {
             val renewed = refreshed.body<LoginResponse>()
             assertEquals(signedInAt, JWT.decode(renewed.token).getClaim("ssoAt").asLong())
             assertEquals(signedInAt, JWT.decode(renewed.refreshToken).getClaim("ssoAt").asLong())
+            assertEquals(limit, renewed.sessionExpiresAt, "a refresh repeats the same end")
 
             // Single use: the same code, with the right cookie, is the uniform 401.
             assertEquals(HttpStatusCode.Unauthorized, rig.exchange(handoff, attempt.cookie).status)

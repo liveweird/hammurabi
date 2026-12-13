@@ -266,6 +266,38 @@ test("an identity on an account that became an administrator is shown as inactiv
   }
 });
 
+test("an Okta session warns five minutes before its limit", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    // The page's clock is fake from the first document on (time still flows): the limit is hours away, so the test jumps to it.
+    await page.clock.install();
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(page).toHaveURL(/\/my-work$/);
+    await expect(accountMenu(page)).toBeVisible();
+
+    // The exchange stored when the session ends (the sign-in plus the stack's limit); a fresh session is far from it.
+    const end = Number(await page.evaluate(() => localStorage.getItem("hammurabi.auth.sessionExpiresAt")));
+    expect(end).toBeGreaterThan(Date.now());
+    const notice = page.getByRole("group").filter({ hasText: /Your session ends at/ });
+    await expect(notice).toBeHidden();
+
+    // Four minutes before the end: the notice names the end time and offers no way to extend the session.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.fastForward(end - now - 4 * 60_000);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(/Your session ends at \d\d:\d\d/);
+    await expect(notice).toContainText("cannot be extended");
+    await expect(notice.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toBeHidden();
+  } finally {
+    await api.dispose();
+  }
+});
+
 test("password sign-in still works while the provider button is offered", async ({ page }) => {
   const { api } = await apiAsAdmin();
   try {

@@ -39,7 +39,7 @@ Layered RBAC. Implemented in the `server/src/main/kotlin/authz/` package.
   `refresh.replay_grace`, a replay after it is the uniform `401` with
   `refresh.rejected reason=replayed` (`revoked` stays for logout-revoked tokens; the grace/records are in memory,
   per instance, and a restart falls back to strict - `security.md` "Token storage"). An Okta-started session is the one exception to the sliding: its tokens carry `ssoAt` and none outlives `ssoAt + SSO_SESSION_MAX_HOURS`, so
-  a refresh at or past it is the same `401` (`refresh.rejected reason=sso_session_expired`, `security.md` "SSO login (OIDC)" "Session lifetime"). There is no family-wide revocation; the superseded access token lives until its own expiry; an idle session (no refresh
+  a refresh at or past it is the same `401` (`refresh.rejected reason=sso_session_expired`, `security.md` "SSO login (OIDC)" "Session lifetime"); every `LoginResponse` carries `sessionExpiresAt` (that end, or `null`: informational, the server alone ends the session). There is no family-wide revocation; the superseded access token lives until its own expiry; an idle session (no refresh
   within the refresh TTL) ends, as does one hit by a password change/reset or account delete (`security.md` "Token storage"
   states the consequence). Every rejection is audited (`refresh.rejected` with `reason`). Frontend:
   `web/src/api/http.ts` `authedFetch` silently refreshes (single-flighted within the current

@@ -2,14 +2,14 @@
 // -- the auth store helpers (signIn/signOut/useAuthed) live beside the route guards on purpose; a mixed file opts out of fast-refresh, which is fine for this rarely-edited module
 import { useSyncExternalStore, type ReactElement } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { getToken, isAdmin, ROLES_KEY, TOKEN_KEY } from "./api/session";
+import { getSessionExpiresAt, getToken, isAdmin, ROLES_KEY, SESSION_EXPIRES_AT_KEY, TOKEN_KEY } from "./api/session";
 import { myWorkPath } from "./utils/navigation";
 
 const listeners = new Set<() => void>();
 
-function subscribe(cb: () => void): () => void {
+export function subscribe(cb: () => void): () => void {
   const onStorage = (e: StorageEvent) => {
-    if (e.key === TOKEN_KEY || e.key === ROLES_KEY || e.key === null) cb();
+    if (e.key === TOKEN_KEY || e.key === ROLES_KEY || e.key === SESSION_EXPIRES_AT_KEY || e.key === null) cb();
   };
   window.addEventListener("storage", onStorage);
   listeners.add(cb);
@@ -23,8 +23,11 @@ export function notifyAuthChange(): void {
   listeners.forEach((cb) => cb());
 }
 
-/** Why the login page opens with a notice: the session ended (sign-out, rejected refresh) or the user changed their password. */
-export type SignedOutReason = "sessionEnded" | "passwordChanged";
+/**
+ * Why the login page opens with a notice: the session ended (sign-out, rejected refresh), an Okta session reached its absolute time
+ * limit (a rejected refresh once the stored end had passed), or the user changed their password.
+ */
+export type SignedOutReason = "sessionEnded" | "sessionLimitReached" | "passwordChanged";
 
 let pendingSignedOutReason: SignedOutReason | null = null;
 
@@ -51,6 +54,11 @@ function useAuth(): { token: string | null; isAuthenticated: boolean } {
 /** Subscribe to role updates published by silent refresh and other browser tabs. */
 export function useAdmin(): boolean {
   return useSyncExternalStore(subscribe, isAdmin, () => false);
+}
+
+/** The stored end of an Okta-started session (epoch millis) or null; follows silent refreshes and other tabs. */
+export function useSessionExpiresAt(): number | null {
+  return useSyncExternalStore(subscribe, getSessionExpiresAt, () => null);
 }
 
 export type SignInLocationState = { from?: { pathname?: string; search?: string; hash?: string } } | null;

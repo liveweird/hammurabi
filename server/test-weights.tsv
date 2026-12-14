@@ -136,6 +136,7 @@ ch.nokillswit.PasswordResetThrottleTest	0.0
 ch.nokillswit.PayloadValidationTest	1.4
 ch.nokillswit.PoolStatsTest	0.1
 ch.nokillswit.PooledConnectionPinTest	0.4
+ch.nokillswit.PopulatedUpgradeTest	3.2
 ch.nokillswit.PostgresImagePinTest	0.0
 ch.nokillswit.ProblemTypesTest	0.0
 ch.nokillswit.ProcessIdentityTest	0.0

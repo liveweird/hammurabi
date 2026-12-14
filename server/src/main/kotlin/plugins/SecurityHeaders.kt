@@ -41,7 +41,10 @@ fun Application.configureSecurityHeaders() {
     // The same condition as the route install in Routing.kt (exposesOpenApi()); the exemption must never apply where the
     // UI is not actually mounted.
     val swaggerMounted by lazy { exposesOpenApi() }
-    intercept(ApplicationCallPipeline.Plugins) {
+    // The SETUP phase, not Plugins: the production `HttpsRedirect` (plugins/Http.kt) answers in the Plugins phase, installed before this
+    // module, so a Plugins-phase interceptor ran after the 301 had been sent (the 301 left without the headers, and on Netty the late
+    // append threw `UnsupportedOperationException`: two ERROR traces per plain-http request). Setup runs before every plugin's onCall.
+    intercept(ApplicationCallPipeline.Setup) {
         // Swagger UI bootstraps with inline script/style, so it is exempt from the strict CSP - but ONLY
         // where it is actually mounted (exposeOpenApi on) and only for /openapi itself or its subtree.
         // Anywhere else `/openapi...` is an ordinary path (in production the SPA catch-all answers it with
@@ -53,9 +56,9 @@ fun Application.configureSecurityHeaders() {
 }
 
 /**
- * The security headers, once per call (a second call is a no-op). Normally the Plugins-phase interceptor above runs it; the early
- * answer `configureHttp` gives in the Setup phase (the 415 for an encoded body) ends the pipeline BEFORE that interceptor, so it calls
- * this itself: no answer the app writes leaves without them.
+ * The security headers, once per call (a second call is a no-op, so nothing is ever appended after the answer was sent). The Setup-phase
+ * interceptor above runs it for every call; the one answer `configureHttp` gives in an EARLIER Setup interceptor (the 415 for an encoded
+ * body, installed before this module's) calls it itself: no answer the app writes leaves without them, the HTTPS redirect's 301 included.
  */
 internal fun ApplicationCall.appendSecurityHeaders(strictCsp: Boolean = true) {
     val headers = response.headers

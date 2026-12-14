@@ -131,6 +131,40 @@ class MailTransportTest {
         assertNull(session(startTls = false).getProperty("mail.smtp.ssl.checkserveridentity"))
     }
 
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.implicitTlsWarnings(port: String): List<String> {
+        configureApp(
+            "mail.transport" to "smtp",
+            "mail.smtp.host" to "localhost",
+            "mail.smtp.port" to port,
+            "mail.smtp.startTls" to "false",
+            "mail.smtp.ssl" to "true",
+        )
+        val everything = LogCapture("ROOT")
+        try {
+            startApplication()
+            return everything.events.filter { it.level == ch.qos.logback.classic.Level.WARN && "mail.smtp.ssl" in it.formattedMessage }
+                .map { it.formattedMessage }
+        } finally {
+            everything.detach()
+        }
+    }
+
+    @Test
+    fun `implicit TLS beside a STARTTLS port warns at startup, naming the port`() {
+        for (port in listOf("587", "25")) {
+            testApplication {
+                val warnings = implicitTlsWarnings(port)
+                assertEquals(1, warnings.size, "port $port: $warnings")
+                assertTrue("port $port" in warnings.single() && "465" in warnings.single(), warnings.single())
+            }
+        }
+    }
+
+    @Test
+    fun `implicit TLS on port 465 does not warn`() = testApplication {
+        assertEquals(emptyList(), implicitTlsWarnings("465"))
+    }
+
     @Test
     fun `smtp transport without a host refuses to start in any mode`() = testApplication {
         configureApp("mail.transport" to "smtp", "mail.smtp.host" to "")
@@ -140,7 +174,11 @@ class MailTransportTest {
     @Test
     fun `an unknown transport refuses to start`() = testApplication {
         configureApp("mail.transport" to "carrier-pigeon")
-        assertStartupFails("Unknown mail.transport") { startApplication() }
+        val failure = runCatching { startApplication() }.exceptionOrNull()
+        assertNotNull(failure, "startup must fail closed")
+        val messages = generateSequence(failure) { it.cause }.mapNotNull { it.message }.joinToString(" | ")
+        assertTrue("Unknown mail.transport" in messages, messages)
+        assertTrue("carrier-pigeon" !in messages, "the value must not be echoed: $messages")
     }
 
     @Test

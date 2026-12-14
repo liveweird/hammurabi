@@ -58,19 +58,37 @@ class RequireConfigBooleanTest {
         }
     }
 
+    @Test
+    fun `the source pin recognises every spelling it is meant to catch`() {
+        val spellings = listOf(
+            "x.getString().toBoolean()", "x.toBooleanStrict()", "x.toBooleanStrictOrNull()", "map(String::toBoolean)", "v == \"true\"",
+            "v.equals(\"false\", true)",
+        )
+        for (line in spellings) {
+            assertTrue(HAND_PARSE.containsMatchIn(line), line)
+        }
+        assertFalse(HAND_PARSE.containsMatchIn("val enabled = requireConfigBoolean(config, \"a.b\")"))
+    }
+
     /** A hand-written boolean parse on a config value is how `SMTP_STARTTLS=False` once meant "off" without a word. */
     @Test
     fun `no main source parses a config boolean by hand`() {
         // QueryParams reads the query string, not config.
         val allowed = setOf("infra/config/Config.kt", "infra/paging/QueryParams.kt")
-        val parse = Regex("""\.toBoolean\(\)|\.toBooleanStrict(OrNull)?\(\)""")
-        val sources = File(repoRoot, "server/src/main/kotlin")
-        val offenders = sources.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" && it.relativeTo(sources).invariantSeparatorsPath !in allowed }
-            .flatMap { file ->
-                file.readLines().withIndex().filter { (_, line) -> parse.containsMatchIn(line) }.map { "${file.name}:${it.index + 1}" }
-            }
-            .toList()
+        val parse = HAND_PARSE
+        val offenders = listOf("server/src/main/kotlin", "core/src").flatMap { root ->
+            val sources = File(repoRoot, root)
+            sources.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && it.relativeTo(sources).invariantSeparatorsPath !in allowed }
+                .flatMap { file ->
+                    file.readLines().withIndex().filter { (_, line) -> parse.containsMatchIn(line) }.map { "${file.name}:${it.index + 1}" }
+                }
+                .toList()
+        }
         assertEquals(emptyList(), offenders, "config booleans go through requireConfigBoolean / optionalConfigBoolean")
+    }
+
+    private companion object {
+        val HAND_PARSE = Regex("""\.toBoolean(Strict(OrNull)?)?\b|::toBoolean|== "(true|false)"|equals\("(true|false)"""")
     }
 }

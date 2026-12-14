@@ -32,12 +32,14 @@ checks**:
   A non-blank `mail.appUrl` that is not the deployment's `https` origin (`http` only in development; no
   path, query, fragment or userinfo) refuses to start in **any** mode (blank is allowed: the reset answers 503
   and boot warns). See "Outbound email" below.
-- **Boolean switches** (`infra/config/Config.kt`, checkup C-DRY-2): every on/off setting is read by `requireConfigBoolean` (exactly `true` or
+- **Boolean switches** (`infra/config/Config.kt`, checkup C-DRY-2): every on/off setting of the application's own config is read by `requireConfigBoolean` (exactly `true` or
   `false`: no trimming, no case folding, no `yes`/`1`) or, where blank is a documented default, `optionalConfigBoolean` (`http.exposeOpenApi`
   follows the mode, `http.behindProxy` and `security.csrf.enabled` are `false`; anything non-blank must still be exactly `true`/`false`), so
   a typo (`True`, `yes`) refuses startup in EVERY mode naming the key, never the value, instead of reading as `false`. The sites: `mail.smtp.startTls`,
   `mail.smtp.ssl`, `http.behindProxy`, `http.exposeOpenApi`, `security.csrf.enabled`, `sso.enabled`, `toadie.enabled`,
   `toadie.outbox.enabled`, `adrs.expiry.enabled`, `notifications.sweepEnabled`, `telemetry.enabled`; a source pin is `RequireConfigBooleanTest`.
+  Two exceptions, on purpose: `KTOR_DEVELOPMENT` is parsed by Ktor itself (a typo reads as not-development, i.e. production: the safe direction),
+  and the two SMTP switches are read only when `mail.transport=smtp` (a typo under `log` or `disabled` is not caught: nothing reads them there).
 - **Data-encryption key** (`infra/crypto/Crypto.kt`, module `configureCrypto`, right after
   `configureMail` and BEFORE `configureDatabase`): blank or the burned repo-committed dev default
   → warn in development, **refuse to start** in production; a malformed key (not 64 hex chars —
@@ -153,8 +155,10 @@ verbatim in `ServerTest`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: 
 (also pinned verbatim), `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin` (checkup C-SEC-8; nothing
 of Hammurabi is embedded or opened by another site, the SPA loads every resource from its own origin and opens no popup; a CORS-mode
 `fetch` from a `http.corsHosts` caller is not subject to CORP; `CrossOriginPolicyTest`), all appended by one function
-(`appendSecurityHeaders`) that the Plugins-phase interceptor runs for every answer and the early Setup-phase 415 (an encoded request body,
-`plugins/Http.kt`) calls itself, so no answer the app writes leaves without them, and — production mode only, `plugins/Http.kt` — `Strict-Transport-Security`
+(`appendSecurityHeaders`, once per call) that a SETUP-phase interceptor runs for every call, so they are on the production `HttpsRedirect`'s 301
+too (that plugin answers in the Plugins phase; a Plugins-phase interceptor of ours ran after it and the late append threw
+`UnsupportedOperationException` on Netty, two ERROR traces per plain-http request; `HttpsRedirectHeadersTest` pins it on the real engine) and
+the early 415 (an encoded request body, `plugins/Http.kt`, an earlier Setup interceptor) calls it itself, so no answer the app writes leaves without them, and — production mode only, `plugins/Http.kt` — `Strict-Transport-Security`
 (`max-age=31536000; includeSubDomains`, pinned by `ServerTest`'s production-mode boot behind
 `http.behindProxy` with `X-Forwarded-Proto: https`; absent in development). Every `/api/` JSON and problem+json answer additionally carries
 `Cache-Control: no-store` (`plugins/Http.kt`'s `CachingHeaders`, pinned by `ServerTest` together
@@ -504,7 +508,7 @@ by `PayloadValidationTest`. **Hidden formatting characters** (`isHiddenFormattin
 **CORS is off by default** (`plugins/Http.kt`): the plugin is installed only when
 `http.corsHosts` (`$CORS_ALLOWED_HOSTS`, comma-separated hosts) is non-empty. Production is
 single-origin (Ktor serves the SPA) and dev goes through the Vite proxy, so no cross-origin caller
-exists by default — no `anyHost()`. **Production admits `https` origins only** (checkup C-SEC-8: an `http` page can be rewritten in transit,
+exists by default — no `anyHost()`. **A bare `*` entry is refused at startup in every mode**, naming `http.corsHosts` (Ktor turns it into `anyHost()` and ignores the scheme list), and so is a `*` anywhere but a leading `*.`; a wildcard SUBDOMAIN entry (`*.example.com`) is accepted. **Production admits `https` origins only** (checkup C-SEC-8: an `http` page can be rewritten in transit,
 and with it the token it holds): a host entry carries no scheme (Ktor refuses `://` in one at startup), the scheme list is `https` alone in
 production and `http` and `https` in development, so an `http` origin of a listed host is a `403` there (`CrossOriginPolicyTest`).
 **Reverse proxy**: set `HTTP_BEHIND_PROXY=true` (config
@@ -586,11 +590,12 @@ job — `kubeconform -strict` over the raw manifests and over what `k8s/apply-lo
   `app` may egress to `postgres:5432`, to cluster DNS (kube-system `k8s-app=kube-dns`, 53
   UDP/TCP) and to public addresses on 443, 587/465/25 (SMTP) — RFC 1918,
   link-local (cloud metadata `169.254.169.254`) and CGNAT ranges excluded, so a compromised pod cannot
-  reach other namespaces or cluster services. **Egress 443 is the one deliberately open egress** (checkup C-SEC-8f, the owner's decision
+  reach other namespaces or cluster services. **Egress 443 is the one deliberately open HTTPS egress** (the SMTP ports are open to public addresses too) (checkup C-SEC-8f, the owner's decision
   of 2026-12-13: keep it open, document it; Adder closed its own because it has no HTTPS client): Toadie (`TOADIE_BASE_URL`) and, with
   `SSO_ENABLED`, the Okta issuer (`SSO_ISSUER`) are reached over 443 at hosts an operator chooses and the rule cannot name by address,
-  and the in-process guard (`infra/outbound`: the one allowed host, blocked ranges, `outbound.blocked`) is what bounds them. The server
-  has no other outbound HTTP client, so a deployment with both integrations off may delete the 443 port from the rule. Things that need their own extra policy:
+  and the in-process guard (`infra/outbound`: the one allowed host, blocked ranges, `outbound.blocked`) is what bounds them. The only
+  other HTTP client is an operator-enabled OTLP exporter (configured by the OTel SDK, unguarded), so close 443 ONLY if neither integration nor a
+  public OTLP endpoint is used. Things that need their own extra policy:
   an in-cluster/private SMTP relay, an OTLP collector (`OTEL_*_EXPORTER=otlp`; the default is console),
   any private upstream. **Cluster assumptions:** DNS is
   matched as pods labelled `k8s-app: kube-dns` in the `kube-system` namespace (stock CoreDNS); a

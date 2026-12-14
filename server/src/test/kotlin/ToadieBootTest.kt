@@ -314,6 +314,8 @@ class ToadieBootTest {
             "toadie.outbox.intervalSeconds" to "0", "toadie.outbox.intervalSeconds" to "1", "toadie.outbox.intervalSeconds" to "14",
             "toadie.outbox.intervalSeconds" to "3601", "toadie.outbox.intervalSeconds" to "",
             "toadie.enabled" to "yes", "toadie.outbox.enabled" to "1",
+            // Exactly true or false, no trimming (`requireConfigBoolean`): a stray space is a refusal, not a silent `true`.
+            "toadie.enabled" to " true", "toadie.outbox.enabled" to "false ",
         )) {
             assertTrue(key in refusal(key to bad), "$key = '$bad' must be refused")
         }

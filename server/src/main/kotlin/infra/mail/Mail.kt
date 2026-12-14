@@ -133,7 +133,7 @@ fun Application.configureMail() {
                 implicitTls = implicitTls,
             )
         }
-        else -> error("Unknown mail.transport '$transport' — expected log, smtp, or disabled.")
+        else -> error("Unknown mail.transport (the value is not echoed) — expected log, smtp, or disabled.")
     }
     attributes.put(MailerKey, MailerHolder(mailer))
     val appUrl = validatedAppUrlOrigin(environment.config.propertyOrNull("mail.appUrl")?.getString().orEmpty().trim(), developmentMode)

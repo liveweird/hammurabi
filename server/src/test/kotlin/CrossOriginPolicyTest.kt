@@ -119,10 +119,64 @@ class CrossOriginPolicyTest {
         }
     }
 
+    private fun io.ktor.server.testing.ApplicationTestBuilder.productionCors(hosts: String) {
+        configureApp(
+            "bootstrap.adminInitialPassword" to "rotated-${UUID.randomUUID()}",
+            "jwt.secret" to strongJwtSecret(),
+            "security.encryption.key" to strongEncryptionKey(),
+            "mail.transport" to "disabled",
+            "http.behindProxy" to "true",
+            "http.corsHosts" to hosts,
+        )
+        serverConfig { developmentMode = false }
+    }
+
     @Test
-    fun `a CORS host entry carrying a scheme refuses startup in either mode`() = testApplication {
+    fun `a CORS host entry carrying a scheme refuses startup in development`() = testApplication {
         configureApp("http.corsHosts" to "http://app.example.com")
-        val failure = runCatching { startApplication() }.exceptionOrNull()
-        assertNotNull(failure, "a scheme inside a host entry must refuse startup, never widen the allow-list")
+        assertNotNull(runCatching { startApplication() }.exceptionOrNull(), "a scheme inside a host entry must refuse startup")
+    }
+
+    @Test
+    fun `a CORS host entry carrying a scheme refuses startup in production`() = testApplication {
+        withSeedRestored {
+            productionCors("http://app.example.com")
+            assertNotNull(runCatching { startApplication() }.exceptionOrNull(), "a scheme inside a host entry must refuse startup")
+        }
+    }
+
+    @Test
+    fun `a bare wildcard CORS host refuses startup in development, naming the key`() = testApplication {
+        configureApp("http.corsHosts" to "app.example.com,*")
+        assertStartupFails("http.corsHosts") { startApplication() }
+    }
+
+    @Test
+    fun `a bare wildcard CORS host refuses startup in production, where it would admit any origin over any scheme`() = testApplication {
+        withSeedRestored {
+            productionCors("*")
+            assertStartupFails("http.corsHosts") { startApplication() }
+        }
+    }
+
+    @Test
+    fun `a wildcard inside a CORS host entry, other than a leading subdomain star, refuses startup`() = testApplication {
+        configureApp("http.corsHosts" to "app.*.example.com")
+        assertStartupFails("http.corsHosts") { startApplication() }
+    }
+
+    @Test
+    fun `a wildcard subdomain entry is accepted, and in production admits https origins only`() = testApplication {
+        withSeedRestored {
+            productionCors("*.example.com")
+            startApplication()
+            val client = createClient { followRedirects = false }
+            val https = client.preflight("https://app.example.com")
+            assertEquals("https://app.example.com", https.headers[HttpHeaders.AccessControlAllowOrigin])
+            val http = client.preflight("http://app.example.com")
+            assertNull(http.headers[HttpHeaders.AccessControlAllowOrigin], "an http origin of a wildcard host is refused")
+            assertEquals(HttpStatusCode.Forbidden, http.status)
+            assertNull(client.preflight("https://evil.test").headers[HttpHeaders.AccessControlAllowOrigin], "another domain is refused")
+        }
     }
 }

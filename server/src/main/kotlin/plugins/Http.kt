@@ -225,6 +225,12 @@ fun Application.configureHttp() {
     val corsHosts = environment.config.propertyOrNull("http.corsHosts")?.getString()
         ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
         .orEmpty()
+    // A bare `*` makes Ktor's CORS call anyHost() and ignore the scheme list below (any origin, http included): refused in EVERY mode,
+    // naming the key and never the value. A wildcard SUBDOMAIN entry (`*.example.com`) is accepted: it admits the subdomains of one named
+    // domain, over https only in production. Any other `*` (in the middle, or twice) is refused too.
+    check(corsHosts.none { '*' in it && !(it.startsWith("*.") && it.length > 2 && it.indexOf('*', 1) < 0) }) {
+        "Config \"http.corsHosts\" admits a wildcard only as a leading \"*.\" subdomain entry, never a bare \"*\" (the value is not echoed)"
+    }
     if (corsHosts.isNotEmpty()) {
         // Production admits https origins only: an http page can be rewritten in transit, and with it the token it holds. A host entry
         // carries no scheme (Ktor refuses `://` in one), so the scheme is this list; development keeps http for a local second origin.

@@ -102,16 +102,15 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # THE ONE OPEN EGRESS: 443 to any public address stays open ON PURPOSE (checkup C-SEC-8f, the owner's decision of 2026-12-13;
-    # `.claude/docs/security.md` "Kubernetes pod and network hardening"). The app's only HTTPS clients are the guarded ones
+    # The one open HTTPS egress: 443 to any public address stays open ON PURPOSE (checkup C-SEC-8f, the owner's decision of 2026-12-13;
+    # `.claude/docs/security.md` "Kubernetes pod and network hardening"). The server's HTTPS clients are the guarded ones
     # (`infra/outbound`): the Toadie conformance API (an operator-chosen host, TOADIE_BASE_URL) and, when SSO_ENABLED, the Okta issuer
     # (SSO_ISSUER); both are named by DNS, so the app cannot know their addresses to scope this rule to them, and the SSRF guard
-    # (one allowed host, blocked ranges, audited `outbound.blocked`) is what bounds them in-process. No other outbound HTTP client
-    # exists in the server: do not widen this rule, and close 443 where neither integration is on.
-    # Outbound HTTPS (443) and an SMTP relay (587 STARTTLS, 465 implicit TLS, 25) on the public
-    # internet — the only server-initiated calls the app makes (the mail transport and, when TOADIE_ENABLED, the Toadie conformance API
-    # at TOADIE_BASE_URL; an operator-enabled OTLP exporter is the one other; the Okta issuer (SSO_ISSUER, when SSO_ENABLED) is the fourth). Private and
-    # link-local ranges are excluded so a compromised pod cannot reach cluster-internal services,
+    # (one allowed host, blocked ranges, audited `outbound.blocked`) is what bounds them in-process. An operator-enabled OTLP exporter
+    # (OTEL_*_EXPORTER=otlp) is the one other HTTP client (configured by the OTel SDK, not guarded). Close 443 ONLY if neither
+    # integration nor a public OTLP endpoint is used; do not widen the rule.
+    # The SMTP ports (587 STARTTLS, 465 implicit TLS, 25) share the rule and are open to the public internet as well (the mail transport).
+    # Private and link-local ranges are excluded so a compromised pod cannot reach cluster-internal services,
     # other namespaces or the cloud metadata endpoint (169.254.169.254).
     # An in-cluster or private SMTP relay needs its own additional policy, scoped to its address
     # and port, e.g. one more item under this policy's `egress:` list:

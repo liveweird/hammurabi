@@ -1,7 +1,10 @@
 package ch.nokillswit
 
+import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /**
  * The on/off settings that used to read a typo as `false` (`http.behindProxy`, `http.exposeOpenApi`, `security.csrf.enabled`) refuse
@@ -15,7 +18,7 @@ class ConfigSwitchBootTest {
     }
 
     @Test
-    fun `a non-boolean HTTP_EXPOSE_OPENAPI refuses startup, and a blank one follows the mode`() = testApplication {
+    fun `a non-boolean HTTP_EXPOSE_OPENAPI refuses startup`() = testApplication {
         configureApp("http.exposeOpenApi" to "yes")
         assertStartupFails("http.exposeOpenApi") { startApplication() }
     }
@@ -30,5 +33,7 @@ class ConfigSwitchBootTest {
     fun `blank HTTP_BEHIND_PROXY and HTTP_EXPOSE_OPENAPI keep their documented defaults`() = testApplication {
         configureApp("http.behindProxy" to "", "http.exposeOpenApi" to "", "security.csrf.enabled" to "")
         startApplication()
+        // A blank HTTP_EXPOSE_OPENAPI follows the mode: development (the test app) serves Swagger UI.
+        assertEquals(HttpStatusCode.OK, client.get("/openapi").status)
     }
 }

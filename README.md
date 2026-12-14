@@ -274,7 +274,7 @@ Docker image additionally sets `KTOR_DEVELOPMENT=false`, `MAIL_TRANSPORT=disable
 transport at startup (`.claude/docs/security.md`).
 
 JVM options are not in the table: the image bakes its heap/GC flags (`server/build.gradle.kts`), so size a deployment with
-`JAVA_OPTS` (the baked heap is `-Xmx256m`). Leave `SERVER_OPTS` unset — the image uses it to switch on its
+`JAVA_OPTS` (the baked heap is `-Xmx256m`, and off-heap buffers are capped at `-XX:MaxDirectMemorySize=48m`: raise the memory limit with either). Leave `SERVER_OPTS` unset — the image uses it to switch on its
 class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-time identity for the telemetry panel: the image build args `HAMMURABI_BUILD_VERSION` and `HAMMURABI_BUILD_COMMIT`.
 
 | Variable | Default | Purpose |
@@ -309,7 +309,7 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `ADMIN_INITIAL_PASSWORD` | *(blank)* | Rotates the V3 seed admin's `changeme` at startup while it still carries the seed hash; production rejects known placeholders and passwords outside the ordinary account limits. |
 | `HTTP_BEHIND_PROXY` | `false` | Honour `X-Forwarded-*` from a TLS-terminating proxy (rate-limit keys, HTTPS redirect). A strict boolean (blank = `false`): a typo such as `True` or `yes` now refuses startup instead of reading as `false`. |
 | `HTTP_PROXY_HOPS` | `1` | Trusted proxies in front of the app when `HTTP_BEHIND_PROXY=true`; `X-Forwarded-For` is trusted from the END of the list (1 = the last proxy's value). |
-| `CORS_ALLOWED_HOSTS` | *(blank)* | Comma-separated cross-origin hosts (no scheme); blank = CORS not installed. Production admits `https` origins of these hosts only; development also `http`. |
+| `CORS_ALLOWED_HOSTS` | *(blank)* | Comma-separated cross-origin hosts (no scheme); blank = CORS not installed. Production admits `https` origins of these hosts only; development also `http`. A `*.example.com` entry admits that domain's subdomains; a bare `*` refuses startup. |
 | `HTTP_EXPOSE_OPENAPI` | *(blank)* | Serve Swagger UI + the spec at `/openapi`; blank follows the mode. Otherwise a strict boolean (`true`/`false`; anything else refuses startup). |
 | `METRICS_REPORT_INTERVAL_SECONDS` | `300` | How often the Dropwizard metrics registry is dumped to the `metrics` logger: `0` = off, otherwise 30..3600 seconds (`.claude/docs/observability.md`). |
 | `TELEMETRY_ENABLED` | `true` | The per-process telemetry sampler (JVM, container memory and connection-pool figures into the `ops` schema, 7 days raw and 90 days hourly): `false` starts none (`.claude/docs/observability.md` "Telemetry"). |

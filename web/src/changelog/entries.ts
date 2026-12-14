@@ -17,6 +17,30 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.6",
+    date: "2026-12-14",
+    en: `**Hammurabi 1.9.6 — fairer limits, clearer conflicts, stricter settings.**
+
+- **Exports and search are shared fairly.** One person can run one bulk export at a time and use at most half of the full-text search capacity, so nobody can keep everyone else waiting. A bulk export that streams for longer than five minutes is stopped (the download fails); export files are never cached by the browser.
+- **Clearer messages when something is in the way.** When Hammurabi refuses a change because of the ADR's state (a successor chain that is too long or would loop, a predecessor not yet active, too many waivers, a tag in use, your lens limit), it now says which, instead of a generic conflict.
+- **Very long name or email filters** on the Users and Teams pages are refused instead of searched.
+- **For operators:** no migration. Settings are stricter, so check yours before upgrading a production deployment:
+  - **On/off settings must be exactly \`true\` or \`false\`** (\`True\`, \`yes\` or \`" true"\` now stop startup, naming the setting).
+  - **Email must be encrypted in production:** \`SMTP_STARTTLS=false\` stops startup unless the new \`SMTP_SSL=true\` (implicit TLS, usually port 465); the server's certificate name is always checked.
+  - **\`CORS_ALLOWED_HOSTS\`** admits only https origins in production, and a bare \`*\` stops startup (list the hosts, or \`*.example.com\`).
+  - New: \`ADRS_EXPORT_DEADLINE_SECONDS\` (default 300). Kubernetes: a 5-second \`preStop\` pause and a 50-second grace period; the JVM's direct memory is capped at 48 MB. The startup class cache now also covers the ADR pages.`,
+    pl: `**Hammurabi 1.9.6 — uczciwsze limity, jaśniejsze konflikty, ściślejsze ustawienia.**
+
+- **Eksport i wyszukiwanie są dzielone sprawiedliwie.** Jedna osoba może naraz prowadzić jeden eksport zbiorczy i używać co najwyżej połowy możliwości wyszukiwania pełnotekstowego, więc nikt nie zablokuje pozostałych. Eksport zbiorczy trwający dłużej niż pięć minut zostaje przerwany (pobieranie się nie udaje); przeglądarka nigdy nie zapisuje plików eksportu w pamięci podręcznej.
+- **Jaśniejsze komunikaty, gdy coś stoi na przeszkodzie.** Gdy Hammurabi odrzuca zmianę z powodu stanu ADR-a (zbyt długi lub zapętlony łańcuch następców, poprzednik jeszcze nieaktywny, za dużo zwolnień, używany tag, limit Twoich widoków), mówi teraz, o który powód chodzi, zamiast ogólnego konfliktu.
+- **Bardzo długie filtry imienia lub adresu e-mail** na stronach Użytkownicy i Zespoły są odrzucane zamiast wyszukiwane.
+- **Dla administratorów/ek wdrożenia:** bez migracji. Ustawienia są ściślejsze, więc sprawdź je przed aktualizacją wdrożenia produkcyjnego:
+  - **Ustawienia włącz/wyłącz muszą mieć wartość dokładnie \`true\` albo \`false\`** (\`True\`, \`yes\` czy \`" true"\` blokują teraz start i wskazują ustawienie).
+  - **Poczta musi być szyfrowana na produkcji:** \`SMTP_STARTTLS=false\` blokuje start, chyba że nowe \`SMTP_SSL=true\` (szyfrowanie od początku połączenia, zwykle port 465); nazwa certyfikatu serwera jest zawsze sprawdzana.
+  - **\`CORS_ALLOWED_HOSTS\`** dopuszcza na produkcji tylko źródła https, a samo \`*\` blokuje start (wymień hosty albo użyj \`*.example.com\`).
+  - Nowe: \`ADRS_EXPORT_DEADLINE_SECONDS\` (domyślnie 300). Kubernetes: 5-sekundowa pauza \`preStop\` i 50 sekund na zamknięcie; pamięć bezpośrednia JVM jest ograniczona do 48 MB. Pamięć podręczna klas ładowanych przy starcie obejmuje teraz także strony ADR-ów.`,
+  },
+  {
     version: "1.9.5",
     date: "2026-12-14",
     en: `**Hammurabi 1.9.5 — Okta sessions warn before they end.**

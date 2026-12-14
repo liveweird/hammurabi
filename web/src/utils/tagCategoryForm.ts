@@ -1,4 +1,5 @@
-import type { TFunction } from "i18next";
+import type { ParseKeys, TFunction } from "i18next";
+import { ApiError } from "../api/http";
 import type { TagCategory, TagCategoryBody } from "../api/tagCategories";
 import { adrConflict } from "./adrErrors";
 import { descriptionRule, nameRule } from "./formRules";
@@ -56,12 +57,19 @@ export function tagCategoryFormValidation(t: TFunction) {
   };
 }
 
-/** The category save's fixed vocabulary: the 409 covers three causes (the name is taken, a tag belongs to another category, or the category moved on). */
+/** The typed 409 of a tag a live category already holds (`ProblemTypes.kt`); a category name already in use is a plain `about:blank` 409. */
+const TAG_OWNED = "urn:hammurabi:problem:tag-owned";
+
+function saveConflictKey(err: unknown): ParseKeys {
+  if (adrConflict(err) === "revision") return "tags.saveStale";
+  return err instanceof ApiError && err.type === TAG_OWNED ? "tags.saveTagOwned" : "tags.saveConflict";
+}
+
+/** The category save's fixed vocabulary: the 409 covers three causes, each told apart by its type (the category moved on, a tag belongs to another category, the name is taken). */
 export function tagCategorySaveErrorMessage(err: unknown, t: TFunction): string {
   return saveErrorMessage(err, t, {
     forbidden: "tags.saveForbidden",
-    // A stale revision is its own 409 (typed); every other one is a name or a tag already in use.
-    conflict: adrConflict(err) === "revision" ? "tags.saveStale" : "tags.saveConflict",
+    conflict: saveConflictKey(err),
     invalid: "tags.saveInvalid",
     notFound: "tags.saveGone",
     failedStatus: "common.error.saveFailedStatus",

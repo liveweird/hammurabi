@@ -382,7 +382,7 @@ class AdrWaiverDecisionTest {
     }
 
     @Test
-    fun `at most 1000 waivers in force on an ADR - the 1001st approval is a plain 409`() = testApplication {
+    fun `at most 1000 waivers in force on an ADR - the 1001st approval is the typed waiver-in-force-limit 409`() = testApplication {
         FakeToadie().use { fake ->
             useToadie(fake)
             val cast = adrCast()
@@ -393,7 +393,7 @@ class AdrWaiverDecisionTest {
             assertEquals(WaiverState.APPROVED, cast.approver.client.approveWaiver(adr.id, one.id).waiverOk().state, "the 1000th")
             val refused = cast.approver.client.approveWaiver(adr.id, two.id)
             assertEquals(HttpStatusCode.Conflict, refused.status)
-            assertEquals("about:blank", refused.body<ProblemDetail>().type, "a plain 409, no typed problem")
+            assertEquals(ProblemTypes.WAIVER_IN_FORCE_LIMIT, refused.body<ProblemDetail>().type)
             // A lapsed approval does not count against the cap: one that lapsed frees its place.
             forceWaiverState(one.id, WaiverState.APPROVED, until = yesterday(), decidedBy = cast.approver.id)
             assertEquals(WaiverState.APPROVED, cast.approver.client.approveWaiver(adr.id, two.id).waiverOk().state)

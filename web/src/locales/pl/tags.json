@@ -25,7 +25,8 @@
     "tagsDuplicate": "Tagi nie mogą się powtarzać"
   },
   "saveForbidden": "Tylko administratorzy/rki mogą edytować kategorie tagów",
-  "saveConflict": "Nazwa kategorii albo jeden z jej tagów jest już zajęty",
+  "saveConflict": "Nazwa kategorii jest już zajęta",
+  "saveTagOwned": "Jeden z tych tagów należy już do innej kategorii. Tag może należeć tylko do jednej kategorii: najpierw usuń go z tamtej.",
   "saveInvalid": "Co najmniej jedno pole jest nieprawidłowe",
   "saveStale": "Inny administrator zmienił tę kategorię po jej otwarciu. Twoja zmiana nie została zapisana: zamknij to okno i otwórz kategorię ponownie, aby zobaczyć aktualną wersję.",
   "saveGone": "Ta kategoria już nie istnieje — odśwież stronę",

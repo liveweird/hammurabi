@@ -56,7 +56,9 @@ describe("tag category form", () => {
   test("a save failure has fixed words per status and the network fallback", () => {
     const err = (status: number) => new ApiError(status, { status });
     expect(tagCategorySaveErrorMessage(err(403), t)).toMatch(/Only administrators/);
-    expect(tagCategorySaveErrorMessage(err(409), t)).toMatch(/already in use/);
+    expect(tagCategorySaveErrorMessage(err(409), t)).toMatch(/name is already in use/);
+    expect(tagCategorySaveErrorMessage(new ApiError(409, { type: "urn:hammurabi:problem:tag-owned", status: 409 }), t)).toMatch(/belongs to another category/);
+    expect(tagCategorySaveErrorMessage(new ApiError(409, { type: "urn:hammurabi:problem:revision-conflict", status: 409 }), t)).toMatch(/Another administrator changed/);
     expect(tagCategorySaveErrorMessage(err(400), t)).toMatch(/invalid/);
     expect(tagCategorySaveErrorMessage(err(404), t)).toMatch(/no longer exists/);
     expect(tagCategorySaveErrorMessage(err(500), t)).toBe("Save failed (500)");

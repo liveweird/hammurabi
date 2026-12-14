@@ -137,7 +137,7 @@ export default function AdrWaiverRequestModal({ adrId, entity, onClose }: { adrI
           />
           {send.isError && refused === null && (
             // The typed conflicts mean the window moved: Reload refreshes the ADR but keeps this dialog and what was typed.
-            <AdrWriteError error={send.error} kind="waiver" title={adrConflict(send.error) === null ? undefined : t("conformance.waivers.error.requestBlockedTitle")} onReloaded={send.reset} />
+            <AdrWriteError error={send.error} kind="waiver" title={adrConflict(send.error, "waiver") === null ? undefined : t("conformance.waivers.error.requestBlockedTitle")} onReloaded={send.reset} />
           )}
           <Group justify="flex-end" gap="sm">
             <Button variant="default" onClick={() => requestDiscard(onClose)} disabled={send.isPending}>

@@ -109,7 +109,6 @@ describe("AdrWaiverCard", () => {
 
   test.each([
     [409, "urn:hammurabi:problem:waiver-settled", "Someone already decided, withdrew or ended this waiver"],
-    [409, undefined, "would exceed what Toadie accepts"],
     [403, undefined, "Your role on this ADR does not allow this."],
     [404, undefined, "This ADR or waiver no longer exists."],
     [429, undefined, "Too many requests"],

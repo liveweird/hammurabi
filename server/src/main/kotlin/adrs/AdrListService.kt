@@ -1,6 +1,7 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.PerUserSlots
 import ch.nokillswit.infra.db.SearchBudget
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.budgetedTransaction
@@ -9,6 +10,7 @@ import ch.nokillswit.infra.db.ftsRank
 import ch.nokillswit.infra.db.ftsVector
 import ch.nokillswit.infra.paging.PageRequest
 import ch.nokillswit.infra.paging.applyPaging
+import ch.nokillswit.plugins.RateLimitAuditThrottle
 import io.r2dbc.spi.IsolationLevel
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.flow.toList
@@ -29,6 +31,9 @@ private val LIST_COLUMNS = with(AdrService.Adrs) {
     listOf(id, number, name, status, expiresOn, revision, createdAt, updatedAt, statusChangedAt)
 }
 
+/** How many of [maxConcurrent] search permits one user may hold at once: half of them, and always at least one. */
+fun searchesPerUser(maxConcurrent: Int): Int = (maxConcurrent / 2).coerceAtLeast(1)
+
 /** The page ceiling of a search: a row carries two headlines, and `ts_headline` is the expensive call (the shared maximum is 100). */
 const val MAX_SEARCH_PAGE_SIZE = 20
 
@@ -40,7 +45,9 @@ const val MAX_SEARCH_PAGE_SIZE = 20
  * way a statement timeout may be set, is the time LEFT): a statement past it, or a deadline spent between two statements, is the typed
  * `429` `search-timeout`, audited `search.timeout` with ids only, and the throwable is never logged (a database failure's message can
  * echo the term). At most [maxConcurrent] searches run in this process at once: the next one is refused AT ONCE with the typed `429`
- * `search-busy` (a `tryAcquire`, never a wait, before any pool connection is asked for), audited `search.busy`. The term itself reaches no
+ * `search-busy` (a `tryAcquire`, never a wait, before any pool connection is asked for), audited `search.busy`. One user holds at most
+ * [searchesPerUser] of those permits (half of [maxConcurrent], at least one), so one account cannot occupy them all: over its share is the
+ * same `search-busy` `429`. The term itself reaches no
  * log, no audit line and no problem detail.
  */
 class AdrListService(
@@ -53,6 +60,8 @@ class AdrListService(
     private val clock: () -> Long = System::nanoTime,
 ) {
     private val permits = Semaphore(maxConcurrent)
+    private val userShare = PerUserSlots(searchesPerUser(maxConcurrent))
+    private val busyAudit = RateLimitAuditThrottle()
     private val adrs = AdrService.Adrs
 
     suspend fun list(filter: AdrListFilter, paging: PageRequest, callerUserId: UInt): AdrListResult =
@@ -78,8 +87,13 @@ class AdrListService(
             transactionIsolation = IsolationLevel.REPEATABLE_READ,
             readOnly = true,
         ) { block(null, null) }
+        if (!userShare.tryAcquire(callerUserId)) {
+            busyAudited(callerUserId, "user")
+            throw searchBusy()
+        }
         if (!permits.tryAcquire()) {
-            audit("search.busy", "byUserId" to callerUserId.toLong())
+            userShare.release(callerUserId)
+            busyAudited(callerUserId, "process")
             throw searchBusy()
         }
         try {
@@ -90,6 +104,17 @@ class AdrListService(
             }
         } finally {
             permits.release()
+            userShare.release(callerUserId)
+        }
+    }
+
+    /**
+     * The `search.busy` line, coalesced to one per user and limit a minute with the number folded in (`suppressed`, the idiom of
+     * `rate_limit.exceeded`): `GET /adrs` has no rate bucket, so a client hammering a busy search must not write a line per request.
+     */
+    private fun busyAudited(callerUserId: UInt, limit: String) {
+        busyAudit.admit("$callerUserId:$limit")?.let { suppressed ->
+            audit("search.busy", "byUserId" to callerUserId.toLong(), "limit" to limit, "suppressed" to suppressed)
         }
     }
 

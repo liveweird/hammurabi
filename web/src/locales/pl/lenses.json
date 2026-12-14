@@ -43,7 +43,8 @@
   },
   "error": {
     "forbidden": "Udostępnioną soczewkę może zmienić tylko jej autor/ka.",
-    "conflict": "Masz już soczewkę o tej nazwie albo osiągnięto limit 50 soczewek.",
+    "conflict": "Masz już soczewkę o tej nazwie.",
+    "limit": "Masz już 50 soczewek: usuń jedną, zanim zapiszesz kolejną.",
     "gone": "Ta soczewka już nie istnieje.",
     "invalid": "Nie udało się zapisać soczewki: sprawdź nazwę i filtry.",
     "failedStatus": "Zapis soczewki nie powiódł się ({{status}})"

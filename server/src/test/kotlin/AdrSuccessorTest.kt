@@ -5,6 +5,7 @@ import ch.nokillswit.adrs.AdrParticipantRequest
 import ch.nokillswit.adrs.AdrRef
 import ch.nokillswit.adrs.AdrResponse
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.adrs.MAX_SUCCESSOR_CHAIN_DEPTH
 import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.plugins.ProblemDetail
 import io.ktor.client.call.body
@@ -170,11 +171,36 @@ class AdrSuccessorTest {
         assertEquals(HttpStatusCode.NoContent, cast.driver.client.setSupersedes(c.id, b.id).status)
         val direct = cast.driver.client.setSupersedes(a.id, b.id)
         assertEquals(HttpStatusCode.Conflict, direct.status, "a two-ADR loop")
+        assertEquals(ProblemTypes.SUCCESSOR_CYCLE, direct.body<ProblemDetail>().type)
         val long = cast.driver.client.setSupersedes(a.id, c.id)
         assertEquals(HttpStatusCode.Conflict, long.status, "a three-ADR loop")
+        assertEquals(ProblemTypes.SUCCESSOR_CYCLE, long.body<ProblemDetail>().type)
         val detail = long.body<ProblemDetail>().detail!!
         assertTrue(detail.contains("cycle") && listOf(a, b, c).all { it.key in detail }, detail)
         assertNull(rawSupersedesId(a.id))
+    }
+
+    @Test
+    fun `a chain of 100 predecessors may grow, one more is the typed successor-chain-too-deep 409`() = testApplication {
+        usePostgresTestcontainer()
+        val cast = adrCast()
+        // 101 drafts chained through the API (c1 replaces c0, ...), spread over three accounts so no per-user write bucket runs dry:
+        // the tail has exactly 100 predecessors above it.
+        val authors = listOf(cast.driver, cast.approver, cast.contributor)
+        val chain = mutableListOf<AdrResponse>()
+        repeat(MAX_SUCCESSOR_CHAIN_DEPTH + 1) { n ->
+            val author = authors[n % authors.size]
+            val adr = author.client.createAdr()
+            chain.lastOrNull()?.let { assertEquals(HttpStatusCode.NoContent, author.client.setSupersedes(adr.id, it.id).status, "link $n") }
+            chain += adr
+        }
+        val first = cast.driver.client.createAdr()
+        assertEquals(HttpStatusCode.NoContent, cast.driver.client.setSupersedes(first.id, chain.last().id).status, "100 above is allowed")
+        val second = cast.driver.client.createAdr()
+        val refused = cast.driver.client.setSupersedes(second.id, first.id)
+        assertEquals(HttpStatusCode.Conflict, refused.status)
+        assertEquals(ProblemTypes.SUCCESSOR_CHAIN_TOO_DEEP, refused.body<ProblemDetail>().type)
+        assertNull(rawSupersedesId(second.id), "nothing was written")
     }
 
     @Test
@@ -224,6 +250,7 @@ class AdrSuccessorTest {
         assertEquals(HttpStatusCode.NoContent, cast.driver.client.setSupersedes(first.id, old.id).status)
         val rival = cast.driver.client.setSupersedes(second.id, old.id)
         assertEquals(HttpStatusCode.Conflict, rival.status)
+        assertEquals(ProblemTypes.SUCCESSOR_RIVAL, rival.body<ProblemDetail>().type)
         assertTrue(rival.body<ProblemDetail>().detail!!.contains(first.key))
         cast.driver.client.moveAdrNow(first.id, AdrStatus.CANCELLED)
         assertNull(cast.driver.client.getAdr(old.id).supersededBy, "a cancelled successor never replaced anything")

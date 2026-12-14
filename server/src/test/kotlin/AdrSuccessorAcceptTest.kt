@@ -161,13 +161,13 @@ class AdrSuccessorAcceptTest {
             val cast = adrCast()
             assertEquals(HttpStatusCode.NotFound, cast.stranger.client.acceptSuccessor(4_000_000u, 1u).status, "404 before the guard")
 
-            // Not in force yet: a plain conflict (nothing to accept before the decision is in force).
+            // Not in force yet: the typed conflict (nothing to accept before the decision is in force).
             val draft = cast.raise(complete = true)
             val child = cast.raise(complete = true)
             cast.driver.client.setSupersedes(child.id, draft.id)
             val early = cast.approver.client.acceptSuccessor(draft.id, child.id)
             assertEquals(HttpStatusCode.Conflict, early.status)
-            assertEquals("about:blank", early.body<ProblemDetail>().type)
+            assertEquals(ProblemTypes.PREDECESSOR_NOT_IN_FORCE, early.body<ProblemDetail>().type)
 
             val (old, next) = cast.linkedPair()
             // No pending successor with that id: an unknown id, an unrelated ADR, the predecessor itself.
@@ -396,7 +396,7 @@ class AdrSuccessorAcceptTest {
     }
 
     @Test
-    fun `an activation whose link changed between its peek and its lock is the untyped 409 and moves nothing (C-SEC-9d)`() =
+    fun `an activation whose link changed between its peek and its lock is the typed predecessor-changed 409, moving nothing (C-SEC-9d)`() =
         testApplication {
             usePostgresTestcontainer()
             val cast = adrCast()
@@ -421,7 +421,7 @@ class AdrSuccessorAcceptTest {
             assertEquals(HttpStatusCode.Conflict, refused.status)
             val problem = refused.body<ProblemDetail>()
             assertTrue("changed while the move was made" in problem.detail.orEmpty(), problem.detail)
-            assertTrue(problem.type !in setOf(ProblemTypes.SUCCESSOR_NOT_ACCEPTED, ProblemTypes.REVISION_CONFLICT), "an untyped 409")
+            assertEquals(ProblemTypes.PREDECESSOR_CHANGED, problem.type)
             val stillNext = cast.admin.client.getAdr(next.id)
             assertEquals(AdrStatus.IN_REVIEW, stillNext.status)
             assertEquals(revision, stillNext.revision, "nothing was written")

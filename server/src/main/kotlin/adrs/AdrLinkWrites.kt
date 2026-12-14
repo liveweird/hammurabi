@@ -3,6 +3,7 @@ package ch.nokillswit.adrs
 import ch.nokillswit.authz.CallerPrincipal
 import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.NotFoundException
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.db.nowMillis
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
@@ -104,7 +105,10 @@ suspend fun AdrService.acceptSuccessor(id: UInt, caller: CallerPrincipal, succes
         requireMayAcceptSuccessor(standing)
         predecessor.status.requireWritable()
         if (predecessor.status != AdrStatus.ACTIVE) {
-            throw ConflictException("A ${predecessor.status} ADR is not in force yet: its successor is accepted once it is ACTIVE")
+            throw ConflictException(
+                "A ${predecessor.status} ADR is not in force yet: its successor is accepted once it is ACTIVE",
+                ProblemTypes.PREDECESSOR_NOT_IN_FORCE,
+            )
         }
         val successor = successors.pendingSuccessorIdOf(id)?.takeIf { it == successorId }?.let { activeRecord(it) }
             ?: throw NotFoundException("This ADR has no pending successor with that id")

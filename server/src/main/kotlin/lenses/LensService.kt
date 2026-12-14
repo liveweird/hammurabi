@@ -6,6 +6,7 @@ import ch.nokillswit.adrs.AdrStatus
 import ch.nokillswit.authz.CallerPrincipal
 import ch.nokillswit.authz.ConflictException
 import ch.nokillswit.authz.isAdmin
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.db.SoftDeletable
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.nowMillis
@@ -170,7 +171,9 @@ class LensService(private val database: R2dbcDatabase) {
                 explicitStatementType = StatementType.SELECT,
             ) { true }?.toList()
             val owned = Lenses.selectAll().where { (Lenses.createdBy eq caller.userId) and Lenses.active() }.count()
-            if (owned >= MAX_LENSES_PER_USER) throw ConflictException("You can keep at most $MAX_LENSES_PER_USER saved filters")
+            if (owned >= MAX_LENSES_PER_USER) {
+                throw ConflictException("You can keep at most $MAX_LENSES_PER_USER saved filters", ProblemTypes.LENS_LIMIT)
+            }
             val stamp = nowMillis()
             Lenses.insert {
                 it[name] = request.name

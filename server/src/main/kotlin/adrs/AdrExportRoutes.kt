@@ -4,8 +4,10 @@ import ch.nokillswit.audit.audit
 import ch.nokillswit.authz.TooManyRequestsException
 import ch.nokillswit.authz.caller
 import ch.nokillswit.authz.orNotFound
+import ch.nokillswit.infra.PerUserSlots
 import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.config.requireConfigInt
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import ch.nokillswit.plugins.RateLimits
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -25,9 +27,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.routing
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,9 +43,10 @@ private fun today(): LocalDate = LocalDate.now(ZoneOffset.UTC)
 private fun attachment(fileName: String) = "attachment; filename=\"$fileName\""
 
 /**
- * The process already runs its maximum of concurrent bulk exports (`adrs.export.maxConcurrent`): a `429` with `Retry-After`, typed apart
- * from the rate-limit bucket's by its URI (the remedy is "retry shortly", not "slow down"). Sent at once, never after a wait: a slow
- * reader of a download holds a blocking IO thread, and this cap bounds how many.
+ * The process already runs its maximum of concurrent bulk exports (`adrs.export.maxConcurrent`), or the caller already has one running
+ * (one slot per user): a `429` with `Retry-After`, typed apart from the rate-limit bucket's by its URI (the remedy is "retry shortly",
+ * not "slow down"). Sent at once, never after a wait: a slow reader of a download holds a blocking IO thread, and these caps bound
+ * how many.
  */
 fun exportBusy(): TooManyRequestsException = TooManyRequestsException(
     "Too many exports are running - retry in a moment",
@@ -54,18 +55,22 @@ fun exportBusy(): TooManyRequestsException = TooManyRequestsException(
 )
 
 /**
- * One slot of the bulk-export cap. Once the response body is handed to the engine the STREAM owns it (the handler returns while the body
- * is still being written, so the handler must not give it back): the writer releases it when it ends or fails. The handler gives it back
- * only for a call that never reached its writer (a refusal, or a response that could not start). Released at most once either way.
+ * One slot of the bulk-export caps: a process-wide permit AND the caller's own slot (one per user). Ktor awaits the body writer inside
+ * the handler, so the slot is held from the first acquire to the writer's end; but the WRITER's `finally` is what gives it back (it
+ * ends, fails or is cut at its deadline), and the handler's catch only for a call that never reached its writer (a refusal, or a
+ * response that could not start). Released at most once either way.
  */
-private class ExportPermit(private val permits: Semaphore) {
+private class ExportPermit(private val permits: Semaphore, private val userSlots: PerUserSlots, private val userId: UInt) {
     private val released = AtomicBoolean(false)
     private val streaming = AtomicBoolean(false)
 
     fun streamStarted() = streaming.set(true)
 
     fun release() {
-        if (released.compareAndSet(false, true)) permits.release()
+        if (released.compareAndSet(false, true)) {
+            permits.release()
+            userSlots.release(userId)
+        }
     }
 
     /** The handler failed: free the slot unless the stream already took it over (then the stream frees it). */
@@ -80,18 +85,23 @@ private class ExportPermit(private val permits: Semaphore) {
  * user, like the ADR itself (a missing or soft-deleted ADR is a plain 404, nothing to disclose), behind the per-USER `export` bucket,
  * and each audits what left the system (`adr.exported`, `adr.exported_bulk`: ids and counts, never a name, a filter or a text). `HEAD` is
  * refused (`405`): it would run the plan and the audit for a body nobody receives. Settings: `adrs.export.maxAdrs` (the cap of one bulk
- * export) and `adrs.export.maxConcurrent` (how many bulk exports one process streams at once), both boot-validated. The export service is
- * resolved per call, so a test can swap it for one that fails a batch.
+ * export), `adrs.export.maxConcurrent` (how many bulk exports one process streams at once; one user holds at most ONE of them) and
+ * `adrs.export.deadlineSeconds` (how long one archive may stream before the watchdog cuts it), all boot-validated. Both exports are
+ * `Cache-Control: no-store` (the JSON-only rule of `Http.kt` does not reach a Markdown or ZIP body). The export service is resolved per
+ * call, so a test can swap it for one that fails a batch.
  */
 fun Application.configureAdrExportRoutes() {
     val listService = attributes[AdrListServiceKey]
     val maxAdrs = requireConfigInt(environment.config, "adrs.export.maxAdrs", min = 1, max = MAX_EXPORT_ADRS_CEILING)
     val permits = Semaphore(requireConfigInt(environment.config, "adrs.export.maxConcurrent", min = 1, max = MAX_EXPORT_CONCURRENT_CEILING))
+    val deadlineSeconds = requireConfigInt(environment.config, "adrs.export.deadlineSeconds", min = 1, max = MAX_EXPORT_DEADLINE_SECONDS)
+    val deadlineMillis = deadlineSeconds * MILLIS_PER_SECOND
+    val limits = ExportLimits(permits, PerUserSlots(limit = 1), deadlineMillis)
     routing {
         authenticate {
             rateLimit(RateLimitName(RateLimits.EXPORT)) {
                 exportOne()
-                exportMany(listService, maxAdrs, permits)
+                exportMany(listService, maxAdrs, limits)
             }
         }
     }
@@ -99,6 +109,13 @@ fun Application.configureAdrExportRoutes() {
 
 private const val MAX_EXPORT_ADRS_CEILING = 5_000
 private const val MAX_EXPORT_CONCURRENT_CEILING = 16
+private const val MAX_EXPORT_DEADLINE_SECONDS = 3600
+
+/** What bounds a bulk export: the process-wide [permits], one slot per user, and the stream's deadline. */
+private class ExportLimits(val permits: Semaphore, val userSlots: PerUserSlots, val deadlineMillis: Long)
+
+/** The `Cache-Control` of both export bodies: per-user data in a download, never kept by a browser or proxy cache. */
+private fun ApplicationCall.noStore() = response.header(HttpHeaders.CacheControl, "no-store")
 
 /** Answers `405` to a `HEAD` (the auto-HEAD would otherwise run the handler for no body); true when it did. */
 private suspend fun RoutingContext.refusedHead(): Boolean {
@@ -115,25 +132,33 @@ private fun Route.exportOne() {
         val document = call.application.attributes[AdrExportServiceKey].document(route.parent.id).orNotFound("ADR")
         audit("adr.exported", "byUserId" to caller.userId.toLong(), "adrId" to route.parent.id.toLong(), "number" to document.number)
         call.response.header(HttpHeaders.ContentDisposition, attachment(adrExportFileName(document.number, document.name)))
+        call.noStore()
         call.respondText(renderAdrMarkdown(document, today()), MARKDOWN)
     }
 }
 
 /**
- * The bulk export. A slot of the concurrency cap is taken first (`429` `export-busy` at once when none is free). Everything else that can
+ * The bulk export. The caller's own slot (one per user) and then a slot of the process-wide cap are taken first (`429` `export-busy` at
+ * once when either is taken). Everything else that can
  * be refused (the filters, the search deadline, more than [maxAdrs] matches) is judged by the PLAN, before the first byte, so a refusal is
- * an ordinary problem response. The archive is then streamed [EXPORT_BATCH_SIZE] ADRs at a time; a failure after the first byte ABORTS
- * the connection (see [writeArchive]): the client sees a failed download, never a complete-looking archive that is missing files.
+ * an ordinary problem response. The archive is then streamed [EXPORT_BATCH_SIZE] ADRs at a time under a watchdog ([writeArchiveWithin]); a
+ * failure after the first byte, or the deadline, ABORTS the connection (see [writeArchive]): the client sees a failed download, never a
+ * complete-looking archive that is missing files.
  */
-private fun Route.exportMany(listService: AdrListService, maxAdrs: Int, permits: Semaphore) {
+private fun Route.exportMany(listService: AdrListService, maxAdrs: Int, limits: ExportLimits) {
     get<AdrsRoute.Export> {
         if (refusedHead()) return@get
         val caller = call.caller()
-        if (!permits.tryAcquire()) {
-            audit("export.busy", "byUserId" to caller.userId.toLong())
+        if (!limits.userSlots.tryAcquire(caller.userId)) {
+            audit("export.busy", "byUserId" to caller.userId.toLong(), "limit" to "user")
             throw exportBusy()
         }
-        val permit = ExportPermit(permits)
+        if (!limits.permits.tryAcquire()) {
+            limits.userSlots.release(caller.userId)
+            audit("export.busy", "byUserId" to caller.userId.toLong(), "limit" to "process")
+            throw exportBusy()
+        }
+        val permit = ExportPermit(limits.permits, limits.userSlots, caller.userId)
         try {
             val filter = adrFilterDocument(call.request.queryParameters).normalized().toListFilter()
             val plan = listService.exportPlan(filter, maxAdrs, caller.userId)
@@ -149,10 +174,13 @@ private fun Route.exportMany(listService: AdrListService, maxAdrs: Int, permits:
             val exports = call.application.attributes[AdrExportServiceKey]
             val exportedOn = today()
             call.response.header(HttpHeaders.ContentDisposition, attachment("adr-export-$exportedOn.zip"))
+            call.noStore()
             call.respondBytesWriter(ContentType.Application.Zip) {
                 permit.streamStarted()
                 try {
-                    withContext(Dispatchers.IO) { writeArchive(plan.rows, exports, exportedOn) }
+                    writeArchiveWithin(limits.deadlineMillis, plan.rows, exports, exportedOn) {
+                        audit("export.timeout", "byUserId" to caller.userId.toLong())
+                    }
                 } finally {
                     permit.release()
                 }

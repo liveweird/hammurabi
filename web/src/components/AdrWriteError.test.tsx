@@ -55,4 +55,30 @@ describe("AdrWriteError", () => {
     expect(screen.queryByText("This ADR has moved on")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("the Approver of the decision it replaces has to accept it first");
   });
+
+  test("an activation whose predecessor changed is the stale-page notice with the reload, never a name clash", () => {
+    renderWithProviders(<AdrWriteError error={conflict("urn:hammurabi:problem:predecessor-changed")} kind="transition" onReloaded={vi.fn()} />);
+    expect(screen.getByText("This ADR has moved on")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The ADR this one replaces changed while you were making the move");
+    expect(screen.getByRole("button", { name: "Reload the ADR" })).toBeInTheDocument();
+  });
+
+  test("an untyped 409 of a write with no name clash is the stale-page notice with the reload its words promise", () => {
+    renderWithProviders(<AdrWriteError error={new ApiError(409, { type: "about:blank", status: 409 })} kind="participants" onReloaded={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Someone else changed this ADR");
+    expect(screen.getByRole("button", { name: "Reload the ADR" })).toBeInTheDocument();
+  });
+
+  test("the successor link's loop and the waiver caps are red refusals with no reload", () => {
+    for (const [type, kind, words] of [
+      ["successor-cycle", "supersedes", "would close a loop"],
+      ["waiver-in-force-limit", "waiver", "already has 1,000 waivers in force"],
+      ["waiver-set-too-large", "waiver", "outgrow what Toadie accepts"],
+    ] as const) {
+      const { unmount } = renderWithProviders(<AdrWriteError error={conflict(`urn:hammurabi:problem:${type}`)} kind={kind} onReloaded={vi.fn()} />);
+      expect(screen.getByRole("alert")).toHaveTextContent(words);
+      expect(screen.queryByRole("button", { name: "Reload the ADR" })).not.toBeInTheDocument();
+      unmount();
+    }
+  });
 });

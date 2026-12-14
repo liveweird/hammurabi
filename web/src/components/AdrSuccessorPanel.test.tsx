@@ -138,13 +138,19 @@ describe("AdrSuccessorPanel", () => {
     expect(put?.body).toEqual({ supersedesId: null });
   });
 
-  test("a loop or a rival successor (409) and a refused ADR (400) are said in words", async () => {
-    let answer = () => problem(409);
+  test("a loop, a rival or a too-long chain (each its own typed 409) and a refused ADR (400) are said in words", async () => {
+    let answer = () => problem(409, "urn:hammurabi:problem:successor-cycle");
     serve(() => answer());
     const user = userEvent.setup();
     renderWithProviders(<AdrSuccessorPanel adr={adrFixture({ supersedes: OLD })} />);
     await user.click(screen.getByRole("button", { name: "Remove the link" }));
-    expect(await screen.findByText(/close a loop of successors/)).toBeInTheDocument();
+    expect(await screen.findByText(/would close a loop/)).toBeInTheDocument();
+    answer = () => problem(409, "urn:hammurabi:problem:successor-rival");
+    await user.click(screen.getByRole("button", { name: "Remove the link" }));
+    expect(await screen.findByText(/already has another successor on its way/)).toBeInTheDocument();
+    answer = () => problem(409, "urn:hammurabi:problem:successor-chain-too-deep");
+    await user.click(screen.getByRole("button", { name: "Remove the link" }));
+    expect(await screen.findByText(/more than 100 replaced decisions/)).toBeInTheDocument();
     answer = () => problem(400);
     await user.click(screen.getByRole("button", { name: "Remove the link" }));
     expect(await screen.findByText(/pick another ADR/)).toBeInTheDocument();

@@ -15,8 +15,8 @@ import org.jetbrains.exposed.v1.r2dbc.update
  * reject or withdraw it), the move map (409 `waiver-settled`; the state the waiver is already in, with the same `until`, is a no-op:
  * null, nothing written), and for an approval the window (409 `waiver-closed`, also an expiry date already before today: the sweep
  * has not yet run), the day's bounds against the locked rows (400: today <= until <= the requested day and the ADR's expiry date),
- * then one in force per asset (409 `waiver-duplicate`), at most [MAX_WAIVERS_IN_FORCE] in force on the ADR (a plain 409) and a set
- * that still fits Toadie's 4 MiB ([estimatedWaiverSetBytes], a plain 409).
+ * then one in force per asset (409 `waiver-duplicate`), at most [MAX_WAIVERS_IN_FORCE] in force on the ADR
+ * (409 `waiver-in-force-limit`) and a set that still fits Toadie's 4 MiB ([estimatedWaiverSetBytes], 409 `waiver-set-too-large`).
  * **In force** means `APPROVED` and `until` not before today: an approval whose day has passed but which the sweep
  * has not yet marked `EXPIRED` is NOT in force, so it blocks neither a new approval of its
  * asset nor the cap (it is left to the sweep, which writes its `WAIVER_EXPIRED` event). Then the decision (who, when, the note), its
@@ -125,9 +125,9 @@ private suspend fun AdrWaiverService.requireApprovable(adrId: UInt, adr: WaiverA
         throw ConflictException("This asset already has an approved waiver in force on this ADR", ProblemTypes.WAIVER_DUPLICATE)
     }
     if (inForce.size >= MAX_WAIVERS_IN_FORCE) {
-        throw ConflictException("An ADR holds at most $MAX_WAIVERS_IN_FORCE waivers in force")
+        throw ConflictException("An ADR holds at most $MAX_WAIVERS_IN_FORCE waivers in force", ProblemTypes.WAIVER_IN_FORCE_LIMIT)
     }
     if (!fitsWaiverSetBudget(estimatedWaiverSetBytes(adrId, today, row[waivers.id].value, appUrlLength))) {
-        throw ConflictException("The ADR's waivers would exceed what Toadie accepts")
+        throw ConflictException("The ADR's waivers would exceed what Toadie accepts", ProblemTypes.WAIVER_SET_TOO_LARGE)
     }
 }

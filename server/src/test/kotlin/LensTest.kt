@@ -3,6 +3,7 @@ package ch.nokillswit
 import ch.nokillswit.adrs.AdrFilterDocument
 import ch.nokillswit.adrs.AdrRole
 import ch.nokillswit.adrs.AdrStatus
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.lenses.LensPageResponse
 import ch.nokillswit.lenses.LensRequest
 import ch.nokillswit.lenses.LensService
@@ -193,7 +194,9 @@ class LensTest {
 
         val crowd = adrActor("lens-cap")
         repeat(MAX_LENSES_PER_USER) { crowd.client.save(request(name = "Lens number $it")) }
-        assertEquals(HttpStatusCode.Conflict, crowd.client.postJson(path, request(name = "One too many")).status)
+        val overLimit = crowd.client.postJson(path, request(name = "One too many"))
+        assertEquals(HttpStatusCode.Conflict, overLimit.status)
+        assertEquals(ProblemTypes.LENS_LIMIT, overLimit.body<ProblemDetail>().type)
         // A deleted lens frees both its name and its place.
         val first = crowd.client.lenses("mine=true").items.first()
         assertEquals(HttpStatusCode.NoContent, crowd.client.delete("$path/${first.id}").status)

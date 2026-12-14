@@ -62,6 +62,7 @@ class AdrExportTest {
         val response = cast.stranger.client.get("/api/v1/adrs/${adr.id}/export")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("text/markdown; charset=utf-8", response.headers[HttpHeaders.ContentType]?.lowercase())
+        assertEquals("no-store", response.headers[HttpHeaders.CacheControl], "a per-user download is never cached (C-SEC-8e)")
         val disposition = response.headers[HttpHeaders.ContentDisposition].orEmpty()
         val fileName = Regex("""^attachment; filename="(ADR-\d{4}-zolw-[a-z0-9-]+\.md)"$""").matchEntire(disposition)?.groupValues?.get(1)
         assertNotNull(fileName, disposition)
@@ -179,6 +180,7 @@ class AdrExportTest {
         val response = cast.stranger.client.get("/api/v1/adrs/export?q=${encoded(tag)}")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("application/zip", response.headers[HttpHeaders.ContentType])
+        assertEquals("no-store", response.headers[HttpHeaders.CacheControl], "a per-user download is never cached (C-SEC-8e)")
         assertEquals("""attachment; filename="adr-export-${today()}.zip"""", response.headers[HttpHeaders.ContentDisposition])
         val files = response.zip()
         fun file(adr: AdrResponse) = Regex("${adr.key}-[a-z0-9-]+\\.md").matchEntire(files.keys.first { it.startsWith(adr.key) })!!.value

@@ -146,12 +146,15 @@ describe("AdrWaiverDecisionModal", () => {
     expect(screen.getByRole("dialog", { name: "Approve the waiver" })).toBeInTheDocument();
   });
 
-  test("the plain 409 of the 1000 cap and the size cap says to revoke one first", async () => {
-    stubFetch((r) => (r.method === "PUT" ? problem(409) : null));
+  test.each([
+    ["waiver-in-force-limit", "already has 1,000 waivers in force. Revoke one, or wait for one to end"],
+    ["waiver-set-too-large", "would outgrow what Toadie accepts: the total length of their texts is limited. Revoke a waiver first."],
+  ])("the typed %s 409 of an approval says what to revoke, with no reload", async (name, words) => {
+    stubFetch((r) => (r.method === "PUT" ? problem(409, `urn:hammurabi:problem:${name}`) : null));
     const { submit } = setup("APPROVED");
     await submit("Approve");
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("at most 1,000 in force, and a limit on their total text. Revoke one first.");
+    expect(alert).toHaveTextContent(words);
     expect(within(alert).queryByRole("button", { name: "Reload the ADR" })).not.toBeInTheDocument();
   });
 

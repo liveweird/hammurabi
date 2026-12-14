@@ -117,7 +117,7 @@ describe("Tags page", () => {
     const reads = stub.count("GET", "/api/v1/tag-categories");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByText(/Another administrator changed this category after you opened it/)).toBeInTheDocument();
-    expect(within(dialog).queryByText("The category name or one of its tags is already in use")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("The category name is already in use")).not.toBeInTheDocument();
     await waitFor(() => expect(stub.count("GET", "/api/v1/tag-categories")).toBeGreaterThan(reads));
   });
 
@@ -130,8 +130,21 @@ describe("Tags page", () => {
     await user.type(within(dialog).getByLabelText("Name"), "Domain");
     await user.type(within(dialog).getByRole("combobox", { name: "Tags" }), "data{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await within(dialog).findByText("The category name or one of its tags is already in use")).toBeInTheDocument();
+    expect(await within(dialog).findByText("The category name is already in use")).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  test("a tag another category holds is said in its own words, apart from a taken name", async () => {
+    serve(REGISTRY.items, { post: () => problem(409, "urn:hammurabi:problem:tag-owned") });
+    const user = userEvent.setup();
+    renderWithProviders(<Tags />);
+    await user.click(await screen.findByRole("button", { name: "New category" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Name"), "Domain");
+    await user.type(within(dialog).getByRole("combobox", { name: "Tags" }), "data{Enter}");
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+    expect(await within(dialog).findByText(/already belongs to another category/)).toBeInTheDocument();
+    expect(within(dialog).queryByText("The category name is already in use")).not.toBeInTheDocument();
   });
 
   test("deleting asks first, says what happens to the tags and then DELETEs", async () => {

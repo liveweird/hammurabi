@@ -457,8 +457,12 @@ class AdrSuccessorAcceptTest {
         )
         val strays = listOf("main/kotlin", "test/kotlin").flatMap { dir ->
             File(root, dir).walkTopDown().filter { it.isFile && it.extension == "kt" }
-                // The two tests below spell the columns in raw SQL on purpose (a scratch schema; a deliberately bad UPDATE).
-                .filter { it.name !in setOf("AdrLinkWrites.kt", "AdrSuccessorAcceptTest.kt", "SuccessorAcceptanceMigrationTest.kt") }
+                // The tests below spell the columns in raw SQL on purpose (a scratch schema; a deliberately bad UPDATE).
+                .filter {
+                    it.name !in setOf(
+                        "AdrLinkWrites.kt", "AdrSuccessorAcceptTest.kt", "SuccessorAcceptanceMigrationTest.kt", "PopulatedUpgradeTest.kt",
+                    )
+                }
                 .filter { writes.containsMatchIn(it.readText()) }
                 .map { it.name }.toList()
         }

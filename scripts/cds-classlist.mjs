@@ -1,13 +1,18 @@
 // Regenerates server/cds/classlist.txt, the class list the Dockerfile dumps its AppCDS archive from
 // (the archive cuts the JVM's cold start, build-times.md). The list is what a REAL run of the image loads: this script boots the image against a throwaway
 // compose project (own containers, volume and ports), drives a representative workload
-// through the API (login, MFA-free admin lists, users and teams, feature flags, language, telemetry, password reset mail),
+// through the API (login, MFA-free admin lists, users and teams, feature flags, language, telemetry, password reset mail, and the ADR
+// domain: an ADR raised, edited, tagged, discussed and taken through the lifecycle by its Driver and Approver, a successor link, lenses,
+// the list/search/overview/my-work reads, the bell and its switches, both exports),
 // waits for the telemetry sampler's first aligned tick after the workload (polls the ADMIN read API for a fresh sample, up to 120 s, else fails: a ~10 s run would otherwise drop ~35 telemetry classes),
 // stops the app gracefully and keeps the JVM's `-XX:DumpLoadedClassList` output in canonical form (sorted, deduplicated, no ids).
 // Classes missing from the list are simply loaded from the jars at runtime, so a stale list only costs startup time and
 // ~metaspace, never correctness; regenerate when CdsClassListTest warns, before a release, or after a big dependency/code move.
 //
 //   node scripts/cds-classlist.mjs [--image <tag>] [--keep]
+//
+// A new feature area (`server/src/main/kotlin/<area>/`) needs its routes in the workload below: CdsClassListTest fails a list with no class of a
+// package. The Toadie integration is off in the training stack, so `toadie/` is represented by what the boot and the sweeps load, not by a run of the client.
 //
 // By default it BUILDS the image itself from the working tree under its own project (`docker compose -p hammurabi-cds-train build app`, the
 // image `hammurabi-cds-train-app`, removed again with the project), so the list can never be trained on a stale image. The build needs a
@@ -72,17 +77,26 @@ const fail = (m) => {
 };
 
 let token = "";
-const call = async (method, path, body) => {
+const tokens = new Map(); // the ADR workload's people, by email; `token` stays the administrator's
+// `opts.as` calls as that person (default: the administrator), `opts.revision` sends X-Expected-Revision, `opts.raw` skips the JSON parse.
+const call = async (method, path, body, opts = {}) => {
+  const bearer = opts.as ? tokens.get(opts.as) : token;
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+      ...(opts.revision === undefined ? {} : { "x-expected-revision": String(opts.revision) }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000), // a hung connection must not block past the bound (an abort throws: loud, except in the telemetry polls)
   });
-  const text = await res.text();
+  const text = opts.raw ? Buffer.from(await res.arrayBuffer()).toString("latin1") : await res.text();
   let json = null;
-  try { json = JSON.parse(text); } catch { /* HTML or empty body */ }
-  return { status: res.status, json };
+  if (!opts.raw) {
+    try { json = JSON.parse(text); } catch { /* HTML or empty body */ }
+  }
+  return { status: res.status, json, text };
 };
 const must = (res, what) => {
   if (res.status >= 300) throw new Error(`${what} answered ${res.status}: ${JSON.stringify(res.json)?.slice(0, 300)}`);
@@ -120,6 +134,91 @@ try {
   must(await call("PUT", `/api/v1/users/${user}/language`, { language: "pl" }), "setting the language");
   must(await call("PUT", `/api/v1/users/${user}`, { name: "CDS Training 2", email: "cds-training@hammurabi.local", roles: ["USER"] }), "updating the user");
   await call("POST", "/api/v1/password-reset", { email: "cds-training@hammurabi.local" }); // renders and sends the mail (Mailpit)
+
+  log("workload: the ADR domain (tags, ADRs, lifecycle, discussion, successor, lenses, search, exports, the bell)");
+  const PASSWORD = "cds-training-pass-1";
+  const people = {};
+  for (const key of ["driver", "approver", "contributor", "informed"]) {
+    const email = `cds-${key}@hammurabi.local`;
+    const created = must(await call("POST", "/api/v1/users", { name: `CDS ${key}`, email, password: PASSWORD, roles: [], language: "en" }), `creating ${key}`);
+    const login = must(await call("POST", "/api/v1/login", { email, password: PASSWORD }), `${key} login`);
+    tokens.set(email, login.token);
+    people[key] = { id: created.id, email };
+  }
+  const driver = people.driver.email;
+  const approver = people.approver.email;
+  const contributor = people.contributor.email;
+  const category = must(await call("POST", "/api/v1/tag-categories", { name: "CDS training", description: "trained", tags: ["cds-one", "cds-two"] }), "creating the tag category");
+  must(await call("PUT", `/api/v1/tag-categories/${category.id}`, { name: "CDS training", description: "renamed", tags: ["cds-one", "cds-two", "cds-three"] }, { revision: category.revision }), "updating the tag category");
+  const doc = (name) => ({ name, problem: "Where do the tortoises live?", context: "The reserve is full.", decision: "Move them to the north pasture.", consequences: "The north pasture needs a fence." });
+  const adrRead = async (id, as = driver) => must(await call("GET", `/api/v1/adrs/${id}`, undefined, { as }), `reading ADR ${id}`);
+  const move = async (id, as, to, reason) =>
+    must(await call("POST", `/api/v1/adrs/${id}/transitions`, reason ? { to, reason } : { to }, { as, revision: (await adrRead(id, as)).revision }), `moving ADR ${id} to ${to}`);
+  const participants = [{ userId: people.approver.id, role: "APPROVER" }, { userId: people.contributor.id, role: "CONTRIBUTOR" }];
+  const first = must(await call("POST", "/api/v1/adrs", { ...doc("Zolw CDS training ADR"), participants }, { as: driver }), "creating the ADR");
+  must(await call("PUT", `/api/v1/adrs/${first.id}/tags`, { tags: ["cds-one", "cds-two"] }, { as: driver, revision: (await adrRead(first.id)).revision }), "tagging the ADR");
+  const current = await adrRead(first.id);
+  must(await call("PUT", `/api/v1/adrs/${first.id}`, { ...doc("Zolw CDS training ADR"), consequences: "The fence is cheap.", expiresOn: "2099-01-01" }, { as: driver, revision: current.revision }), "editing the ADR");
+  const standing = await adrRead(first.id);
+  must(
+    await call(
+      "PUT",
+      `/api/v1/adrs/${first.id}/participants`,
+      { participants: [...standing.participants.map(({ userId, role }) => ({ userId, role })), { userId: people.informed.id, role: "INFORMED" }] },
+      { as: driver, revision: standing.revision },
+    ),
+    "replacing the participants",
+  );
+  await move(first.id, driver, "SOLUTION_DRAFT");
+  await move(first.id, driver, "IN_REVIEW");
+  await move(first.id, approver, "SOLUTION_DRAFT", "Needs another look."); // send back
+  await move(first.id, driver, "IN_REVIEW");
+  const question = must(await call("POST", `/api/v1/adrs/${first.id}/discussion`, { kind: "QUESTION", body: "Who pays for the fence?" }, { as: contributor }), "posting the question");
+  must(await call("PUT", `/api/v1/adrs/${first.id}/discussion/${question.id}`, { body: "Who pays for the north fence?" }, { as: contributor }), "editing the question");
+  must(await call("PUT", `/api/v1/adrs/${first.id}/discussion/${question.id}/state`, { state: "ANSWERED" }, { as: driver }), "answering the question");
+  must(await call("POST", `/api/v1/adrs/${first.id}/discussion`, { kind: "COMMENT", body: "Looks fine to me." }, { as: contributor }), "posting the comment");
+  await move(first.id, approver, "ACTIVE");
+  const issue = must(await call("POST", `/api/v1/adrs/${first.id}/discussion`, { kind: "ISSUE", body: "The fence rots." }, { as: contributor }), "posting the issue");
+  must(await call("PUT", `/api/v1/adrs/${first.id}/discussion/${issue.id}/state`, { state: "RESOLVED", resolution: "Treated timber." }, { as: driver }), "resolving the issue");
+  const successor = must(await call("POST", "/api/v1/adrs", { ...doc("The successor of the CDS training ADR"), participants }, { as: driver }), "creating the successor");
+  must(await call("PUT", `/api/v1/adrs/${successor.id}/supersedes`, { supersedesId: first.id }, { as: driver, revision: (await adrRead(successor.id)).revision }), "linking the predecessor");
+  await move(successor.id, driver, "SOLUTION_DRAFT");
+  await move(successor.id, driver, "IN_REVIEW");
+  must(await call("POST", `/api/v1/adrs/${first.id}/successor/accept`, { successorId: successor.id }, { as: approver }), "accepting the successor");
+  await move(successor.id, approver, "ACTIVE"); // supersedes the predecessor
+  const cancelled = must(await call("POST", "/api/v1/adrs", doc("A CDS training ADR to cancel"), { as: driver }), "creating the ADR to cancel");
+  await move(cancelled.id, driver, "CANCELLED");
+  const lens = must(await call("POST", "/api/v1/lenses", { name: "cds lens", visibility: "PRIVATE", filters: { status: ["ACTIVE"], tag: ["cds-one"] } }, { as: driver }), "creating the lens");
+  must(await call("POST", "/api/v1/lenses", { name: "cds public lens", visibility: "PUBLIC", filters: { hasOpenIssues: false } }, { as: approver }), "creating the public lens");
+  must(await call("PUT", `/api/v1/lenses/${lens.id}`, { name: "cds lens renamed", visibility: "PRIVATE", filters: { status: ["ACTIVE", "IN_REVIEW"] } }, { as: driver }), "updating the lens");
+  const adrReads = [
+    "/api/v1/adrs", "/api/v1/adrs?status=ACTIVE&status=IN_REVIEW&sort=-number", "/api/v1/adrs?sort=status,-updatedAt&pageSize=5", "/api/v1/adrs?tag=cds-one&q=zolw",
+    "/api/v1/adrs?text=zolw&sort=relevance", `/api/v1/adrs?participantId=${people.approver.id}&participantRole=APPROVER`, "/api/v1/adrs?hasSuccessor=true&hasOpenIssues=false",
+    "/api/v1/adrs?expiresBefore=2100-01-01", "/api/v1/adrs/overview", "/api/v1/adrs/my-work", `/api/v1/adrs/${first.id}/events`, `/api/v1/adrs/${first.id}/discussion?kind=QUESTION&state=ANSWERED`,
+    "/api/v1/lenses", `/api/v1/lenses/${lens.id}`, "/api/v1/lenses?mine=true", "/api/v1/tag-categories", "/api/v1/users/directory?q=cds", "/api/v1/notifications", "/api/v1/notifications?seen=false",
+    `/api/v1/users/${people.approver.id}/notification-preferences`,
+  ];
+  const adrStatuses = {};
+  for (const as of [driver, approver, contributor]) {
+    for (const p of adrReads) {
+      const { status } = await call("GET", p, undefined, { as });
+      adrStatuses[status] = (adrStatuses[status] ?? 0) + 1;
+    }
+  }
+  log(`ADR reads answered ${JSON.stringify(adrStatuses)}`);
+  const adrAnswered = Object.values(adrStatuses).reduce((a, b) => a + b, 0);
+  const adrGood = Object.entries(adrStatuses).filter(([code]) => code.startsWith("2")).reduce((a, [, n]) => a + n, 0);
+  if (adrGood / adrAnswered < MIN_READ_SUCCESS) fail(`only ${adrGood} of ${adrAnswered} ADR reads answered 2xx (need ${MIN_READ_SUCCESS * 100} %): ${JSON.stringify(adrStatuses)}`);
+  const bell = must(await call("GET", "/api/v1/notifications", undefined, { as: approver }), "reading the approver's bell");
+  if (!(bell.items?.length > 0)) throw new Error("the approver's bell is empty: the workload made no notice");
+  must(await call("POST", `/api/v1/notifications/${bell.items[0].id}/seen`, undefined, { as: approver }), "marking one notice seen");
+  must(await call("POST", "/api/v1/notifications/seen-all", undefined, { as: approver }), "marking every notice seen");
+  const prefs = must(await call("GET", `/api/v1/users/${people.approver.id}/notification-preferences`, undefined, { as: approver }), "reading the switches");
+  must(await call("PUT", `/api/v1/users/${people.approver.id}/notification-preferences`, { kinds: prefs.kinds }, { as: approver }), "saving the switches");
+  const single = await call("GET", `/api/v1/adrs/${first.id}/export`, undefined, { as: driver, raw: true });
+  const bulk = await call("GET", "/api/v1/adrs/export?status=ACTIVE", undefined, { as: driver, raw: true });
+  if (single.status !== 200 || bulk.status !== 200 || !bulk.text.startsWith("PK")) throw new Error(`the exports answered ${single.status} / ${bulk.status}`);
+  must(await call("DELETE", `/api/v1/lenses/${lens.id}`, undefined, { as: driver }), "deleting the lens");
 
   log("workload: reads");
   const paths = [

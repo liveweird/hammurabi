@@ -11,6 +11,8 @@ import kotlin.test.assertTrue
  * costs startup and the metaspace the archive would have saved, so this is a tripwire for gross drift: the file keeps
  * the canonical shape `scripts/cds-classlist.mjs` writes, and most of the application classes it names still exist.
  * Falling below [MIN_APP_CLASSES_STILL_PRESENT] means a rename/refactor wave: rerun the script (its header says how).
+ * The list is only as good as the workload the script trained it on (checkup C-ARCH-3: it once held no class of the ADR, notification,
+ * lens or tag packages, so those features started cold), so it also names at least one class of EVERY main package.
  */
 class CdsClassListTest {
     private val lines: List<String> = locate("cds/classlist.txt", "server/cds/classlist.txt").readLines()
@@ -59,10 +61,24 @@ class CdsClassListTest {
         )
     }
 
+    @Test
+    fun `every main package has at least one listed class`() {
+        val sources = locate("src/main/kotlin", "server/src/main/kotlin")
+        val areas = sources.listFiles { f -> f.isDirectory }.orEmpty().map { it.name }.sorted()
+        assertTrue(areas.size >= MIN_AREAS, "found only $areas under ${sources.path}: is the source layout still flat per area?")
+        val unlisted = areas.filter { area -> classes.none { it.startsWith("ch/nokillswit/$area/") } }
+        assertTrue(
+            unlisted.isEmpty(),
+            "no class of the package(s) $unlisted is in server/cds/classlist.txt: the training workload of `scripts/cds-classlist.mjs` " +
+                "never reaches them (extend it, then regenerate the list with `node scripts/cds-classlist.mjs`)",
+        )
+    }
+
     private companion object {
         val CLASS_NAME = Regex("\\S+")
         const val MIN_CLASSES = 5_000
         const val MIN_APP_CLASSES = 300
+        const val MIN_AREAS = 10
         const val MIN_APP_CLASSES_STILL_PRESENT = 0.85
     }
 }

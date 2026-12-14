@@ -4,11 +4,14 @@ import { BASE_URL } from "../playwright.config";
 import {
   accountMenu,
   apiAsAdmin,
+  axeViolations,
   createUserViaApi,
   deleteViaApi,
   expect,
+  expectScheme,
   login,
   loginViaForm,
+  type Scheme,
   signOut,
   test,
 } from "./helpers";
@@ -16,6 +19,8 @@ import {
 // The optional Okta sign-in (1.9.0), against the stub identity provider of the isolated SSO overlay (`e2e/compose.sso.yaml`,
 // `e2e/README.md` "Okta sign-in journey"). The default stack has the sign-in off, so `playwright.config.ts` leaves this file out
 // unless E2E_SSO=1. Owns: its throwaway users (created through the admin API, deleted in the teardown) and their identity links.
+// The axe scans at the end (login page with the provider button, the ADMIN's Single sign-on panel Active and Inactive, light and dark)
+// follow `accessibility.spec.ts`: the same tag set (`axeViolations`), no rule waived, a finding is fixed at the token level.
 
 const PROVIDER_HEADING = "Stub identity provider";
 const CALLBACK_PATH = "/api/v1/login/sso/callback";
@@ -337,4 +342,67 @@ test("password sign-in still works while the provider button is offered", async 
   } finally {
     await api.dispose();
   }
+});
+
+/** The login page of the SSO stack, with the provider button on it, scanned in `scheme`. */
+async function scanLoginPage(page: Page, scheme: Scheme) {
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with Okta" })).toBeVisible();
+  await expectScheme(page, scheme);
+  expect(await axeViolations(page)).toEqual([]);
+}
+
+/**
+ * The edit page of a linked account as an ADMIN, scanned in `scheme` once the panel shows `state`: Active for a regular account, Inactive
+ * (with its reason sentence) for one that became an administrator. The whole page is scanned: the panel has no landmark of its own.
+ */
+async function scanSsoPanel(page: Page, scheme: Scheme, state: "Active" | "Inactive") {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    if (state === "Inactive") {
+      const updated = await api.put(`/api/v1/users/${user.id}`, { data: { name: user.name, email: user.email, roles: ["ADMIN"] } });
+      expect(updated.status(), await updated.text()).toBe(204);
+    }
+    await login(page);
+    await page.goto(`/users/${user.id}/edit`);
+    await expect(page.getByText("Single sign-on", { exact: true })).toBeVisible();
+    await expect(page.getByText(user.subject, { exact: true })).toBeVisible();
+    await expect(page.getByText(state, { exact: true })).toBeVisible();
+    if (state === "Inactive") await expect(page.getByText(/This account is an administrator\./)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove identity" })).toBeVisible();
+    await expectScheme(page, scheme);
+    expect(await axeViolations(page)).toEqual([]);
+  } finally {
+    await api.dispose();
+  }
+}
+
+test("the login page with the Okta button has no WCAG A/AA violations", async ({ page }) => {
+  await scanLoginPage(page, "light");
+});
+
+test("the Single sign-on panel of a linked user, Active, has no WCAG A/AA violations", async ({ page }) => {
+  await scanSsoPanel(page, "light", "Active");
+});
+
+test("the Single sign-on panel of a linked administrator, Inactive, has no WCAG A/AA violations", async ({ page }) => {
+  await scanSsoPanel(page, "light", "Inactive");
+});
+
+test.describe("dark scheme", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("the login page with the Okta button has no WCAG A/AA violations in the dark scheme", async ({ page }) => {
+    await scanLoginPage(page, "dark");
+  });
+
+  test("the Single sign-on panel of a linked user, Active, has no WCAG A/AA violations in the dark scheme", async ({ page }) => {
+    await scanSsoPanel(page, "dark", "Active");
+  });
+
+  test("the Single sign-on panel of a linked administrator, Inactive, has no WCAG A/AA violations in the dark scheme", async ({ page }) => {
+    await scanSsoPanel(page, "dark", "Inactive");
+  });
 });

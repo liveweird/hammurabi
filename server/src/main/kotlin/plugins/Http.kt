@@ -212,7 +212,7 @@ fun Application.configureHttp() {
     // vocabulary of a wrong media type). `Compression` below is response-only for the same reason.
     intercept(ApplicationCallPipeline.Setup) {
         if (hasEncodedBody(call.request.headers.getAll(HttpHeaders.ContentEncoding))) {
-            // Setup ends before SecurityHeaders' Plugins-phase interceptor, so this early answer sets them itself.
+            // This Setup interceptor runs before SecurityHeaders' (module order) and finishes the call, so it sets them itself.
             call.appendSecurityHeaders()
             call.respondProblem(HttpStatusCode.UnsupportedMediaType, "Request bodies must not be encoded (Content-Encoding)")
             finish()

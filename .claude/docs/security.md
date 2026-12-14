@@ -508,7 +508,7 @@ by `PayloadValidationTest`. **Hidden formatting characters** (`isHiddenFormattin
 **CORS is off by default** (`plugins/Http.kt`): the plugin is installed only when
 `http.corsHosts` (`$CORS_ALLOWED_HOSTS`, comma-separated hosts) is non-empty. Production is
 single-origin (Ktor serves the SPA) and dev goes through the Vite proxy, so no cross-origin caller
-exists by default — no `anyHost()`. **A bare `*` entry is refused at startup in every mode**, naming `http.corsHosts` (Ktor turns it into `anyHost()` and ignores the scheme list), and so is a `*` anywhere but a leading `*.`; a wildcard SUBDOMAIN entry (`*.example.com`) is accepted. **Production admits `https` origins only** (checkup C-SEC-8: an `http` page can be rewritten in transit,
+exists by default — no `anyHost()`. **A bare `*` entry is refused at startup in every mode**, naming `http.corsHosts` (Ktor turns it into `anyHost()` and ignores the scheme list), and so is a `*` anywhere but a leading `*.`; a wildcard SUBDOMAIN entry (`*.example.com`) is accepted (never give a public suffix such as `*.com` or `*.co.uk`: it admits every site under it). **Production admits `https` origins only** (checkup C-SEC-8: an `http` page can be rewritten in transit,
 and with it the token it holds): a host entry carries no scheme (Ktor refuses `://` in one at startup), the scheme list is `https` alone in
 production and `http` and `https` in development, so an `http` origin of a listed host is a `403` there (`CrossOriginPolicyTest`).
 **Reverse proxy**: set `HTTP_BEHIND_PROXY=true` (config

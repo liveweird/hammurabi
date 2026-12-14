@@ -2,14 +2,11 @@ import { useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/http";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { transitionAdr, type AdrResponse, type AdrStatus } from "../api/adrs";
 import { missingForReview } from "../utils/adrAccess";
-import { invalidateConformanceSummary } from "../utils/conformance";
 import { CONFIRMED_MOVES, ENDING_MOVES, isConfirmedMove, isTerminal, moveOf, type AdrMove, type ConfirmedMove } from "../utils/adrStatus";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrReviewScopeNotice from "./AdrReviewScopeNotice";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrTransitionModal from "./AdrTransitionModal";
@@ -40,17 +37,13 @@ type Move = { id: number; revision: number; to: AdrStatus; kind: AdrMove; reason
  */
 export default function AdrStatusControl({ adr, onOpenAppliesTo }: { adr: AdrResponse; onOpenAppliesTo?: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<(Move & { kind: ConfirmedMove }) | null>(null);
-  const move = useMutation({
+  const move = useAdrWrite({
     mutationFn: ({ id, revision, to, reason }: Move) => transitionAdr(id, revision, to, reason),
-    onSuccess: async (_adr, { kind, id }) => {
-      setConfirming(null);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      // A move to ACTIVE, a withdrawal or a supersede changes what Toadie holds: the conformance panel must not keep its older answer.
-      void invalidateConformanceSummary(queryClient, id);
-      showSuccessToast(movedToast(kind, t));
-    },
+    successMessage: (_adr, { kind }) => movedToast(kind, t),
+    beforeRefresh: () => setConfirming(null),
+    // A move to ACTIVE, a withdrawal or a supersede changes what Toadie holds: the conformance panel must not keep its older answer.
+    conformanceOf: (_adr, { id }) => id,
     // A failed ending reports in the section, not inside the modal - except a 400, which for a confirmed move is the reason: the modal
     // stays open with the reason in it.
     onError: (error) => {

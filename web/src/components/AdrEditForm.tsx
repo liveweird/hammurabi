@@ -2,12 +2,10 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Group, Paper, Stack, Title } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateAdr, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { adrFormValidation, adrFormValues, toUpdateBody, type AdrFormValues } from "../utils/adrForm";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrContentFields from "./AdrContentFields";
 import AdrContentSections from "./AdrContentSections";
 import AdrWriteError from "./AdrWriteError";
@@ -19,21 +17,17 @@ import AdrWriteError from "./AdrWriteError";
  */
 export default function AdrEditForm({ adr, onClose }: { adr: AdrResponse; onClose: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const titleId = useId();
   const form = useForm<AdrFormValues>({ initialValues: adrFormValues(adr), validate: adrFormValidation(t, { nameRequired: true }) });
   const dirty = form.isDirty();
   const { markSaved, requestDiscard } = useDraftGuard(dirty);
   // The draft started from the document at this revision: send it, not whatever a later refetch made of the prop.
   const [openedAtRevision] = useState(adr.revision);
-  const save = useMutation({
+  const save = useAdrWrite({
     mutationFn: (values: AdrFormValues) => updateAdr(adr.id, openedAtRevision, toUpdateBody(values, adr.expiresOn)),
-    onSuccess: async () => {
-      markSaved();
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.toast.saved"));
-      onClose();
-    },
+    successMessage: t("adrs.toast.saved"),
+    beforeRefresh: markSaved,
+    afterToast: onClose,
   });
 
   // Editing frozen under a clean form: leave edit mode for good, so the editor does not come back by itself if editing opens up again.

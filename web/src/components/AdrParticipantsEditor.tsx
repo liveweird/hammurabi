@@ -1,13 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Group, Stack } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrParticipants, type AdrResponse } from "../api/adrs";
 import { getUserId } from "../api/session";
 import { useAdmin } from "../auth";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { participantsRequest, participantsState, type ParticipantsState } from "../utils/adrParticipants";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrParticipantsFields from "./AdrParticipantsFields";
 import AdrWriteError from "./AdrWriteError";
 
@@ -17,7 +15,6 @@ import AdrWriteError from "./AdrWriteError";
  */
 export default function AdrParticipantsEditor({ adr, onClose }: { adr: AdrResponse; onClose: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [state, setState] = useState<ParticipantsState>(() => participantsState(adr.participants));
   const [driverMissing, setDriverMissing] = useState(false);
   // The set above was read at this revision: send it, not whatever a later refetch made of the prop.
@@ -26,13 +23,10 @@ export default function AdrParticipantsEditor({ adr, onClose }: { adr: AdrRespon
   const me = getUserId();
   const admin = useAdmin();
   const withheld = me === null || admin ? [] : [String(me)];
-  const save = useMutation({
+  const save = useAdrWrite({
     mutationFn: () => replaceAdrParticipants(adr.id, openedAtRevision, participantsRequest(state)),
-    onSuccess: async () => {
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.toast.participantsSaved"));
-      onClose();
-    },
+    successMessage: t("adrs.toast.participantsSaved"),
+    afterToast: onClose,
   });
 
   function submit() {

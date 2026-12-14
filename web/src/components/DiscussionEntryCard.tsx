@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionIcon, Button, Group, Paper, Stack, Text } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconPencil, IconTrash } from "@tabler/icons-react";
 import { deleteDiscussionEntry, setDiscussionEntryState, type DiscussionEntry, type DiscussionState } from "../api/adrDiscussion";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { browserTimeZone, formatDate, formatDateTime } from "../utils/formatDate";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrWriteError from "./AdrWriteError";
 import ConfirmActionModal from "./ConfirmActionModal";
 import DiscussionEntryEditor from "./DiscussionEntryEditor";
@@ -23,27 +21,19 @@ import MarkdownView from "./MarkdownView";
  */
 export default function DiscussionEntryCard({ entry }: { entry: DiscussionEntry }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [deleteRevision, setDeleteRevision] = useState<number | null>(null);
   const [resolveRevision, setResolveRevision] = useState<number | null>(null);
-  const refresh = () => refreshQueriesAfterMutation(queryClient, ["adrs"]);
-  const remove = useMutation({
+  const remove = useAdrWrite({
     mutationFn: (revision: number) => deleteDiscussionEntry(entry.adrId, entry.id, revision),
-    onSuccess: async () => {
-      setDeleteRevision(null);
-      await refresh();
-      showSuccessToast(t("adrs.discussion.toast.deleted"));
-    },
+    successMessage: t("adrs.discussion.toast.deleted"),
+    beforeRefresh: () => setDeleteRevision(null),
     onError: () => setDeleteRevision(null),
   });
-  const move = useMutation({
+  const move = useAdrWrite({
     mutationFn: (input: { revision: number; state: DiscussionState; note?: string }) => setDiscussionEntryState(entry.adrId, entry.id, input.revision, input.state, input.note),
-    onSuccess: async (_entry, input) => {
-      setResolveRevision(null);
-      await refresh();
-      showSuccessToast(t(`adrs.discussion.toast.${input.state}`));
-    },
+    successMessage: (_entry, input) => t(`adrs.discussion.toast.${input.state}`),
+    beforeRefresh: () => setResolveRevision(null),
     // A failed resolve keeps the dialog and the note open (the error shows inside it); only a success closes it.
   });
 

@@ -3,12 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import { Anchor, Button, Group, Stack, Text } from "@mantine/core";
 import { IconLink, IconLinkOff } from "@tabler/icons-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { listAdrs, setAdrSupersedes, type AdrRef, type AdrResponse, type AdrStatus } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { adrPath } from "../utils/adrLinks";
 import { isPreActive, isTerminal } from "../utils/adrStatus";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrWriteError from "./AdrWriteError";
 import SearchPicker, { type PickedOption } from "./SearchPicker";
@@ -67,15 +65,11 @@ function AcceptanceLine({ adr }: { adr: AdrResponse }) {
  */
 export default function AdrSuccessorPanel({ adr }: { adr: AdrResponse }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [picked, setPicked] = useState<PickedOption | null>(null);
-  const write = useMutation({
+  const write = useAdrWrite({
     mutationFn: (target: number | null) => setAdrSupersedes(adr.id, adr.revision, target),
-    onSuccess: async (_result, target) => {
-      setPicked(null);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(target === null ? t("adrs.toast.unlinked") : t("adrs.toast.linked"));
-    },
+    successMessage: (_result, target) => (target === null ? t("adrs.toast.unlinked") : t("adrs.toast.linked")),
+    beforeRefresh: () => setPicked(null),
   });
 
   return (

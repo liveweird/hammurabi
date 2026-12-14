@@ -1,14 +1,12 @@
 import { useRef, useState, type SubmitEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Group, Stack, TextInput } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateAdr, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { adrFormValues, toUpdateBody } from "../utils/adrForm";
 import { adrConflict } from "../utils/adrErrors";
 import { addDays, isValidIsoDate } from "../utils/isoDate";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrWriteError from "./AdrWriteError";
 import FormErrorAlert from "./FormErrorAlert";
 
@@ -20,7 +18,6 @@ export default function AdrExpiryEditor({ original, extending, canSave, onClose 
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const initialValue = extending ? "" : (original.expiresOn ?? "");
   const [value, setValue] = useState(initialValue);
   const [attempted, setAttempted] = useState(false);
@@ -29,17 +26,13 @@ export default function AdrExpiryEditor({ original, extending, canSave, onClose 
   const dayAfter = extending && oldDay ? addDays(oldDay, 1) : "";
   const invalidDate = extending && (!isValidIsoDate(value) || value <= oldDay);
   const { markSaved, requestDiscard } = useDraftGuard(value !== initialValue);
-  const save = useMutation({
+  const save = useAdrWrite({
     mutationFn: (date: string) => updateAdr(original.id, original.revision, toUpdateBody(adrFormValues(original), date || null)),
-    onSuccess: async (_result, date) => {
-      markSaved();
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(extending ? t("adrs.validity.extended", { date }) : t("adrs.toast.expirySaved"));
-      onClose();
-    },
-    onError: async (error) => {
-      if (extending && adrConflict(error) === "frozen") await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-    },
+    successMessage: (_result, date) => (extending ? t("adrs.validity.extended", { date }) : t("adrs.toast.expirySaved")),
+    beforeRefresh: markSaved,
+    afterToast: onClose,
+    // Extending an ADR that froze meanwhile: the page shows a stale record, so refresh it before the notice reads.
+    refreshOnError: (error) => extending && adrConflict(error) === "frozen",
   });
 
   function submit(event: SubmitEvent<HTMLFormElement>) {

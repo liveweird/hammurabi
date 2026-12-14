@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Group, SegmentedControl, Stack, Text } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { postDiscussionEntry, type DiscussionKind } from "../api/adrDiscussion";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { DISCUSSION_BODY_MAX } from "../utils/adrDiscussion";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrWriteError from "./AdrWriteError";
 import MarkdownField from "./MarkdownField";
 
@@ -30,18 +28,14 @@ export default function DiscussionComposer({
   onPosted: () => void;
 }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [kind, setKind] = useState<DiscussionKind>(kinds[0]);
   const [body, setBody] = useState("");
   useDraftGuard(body !== "");
-  const post = useMutation({
+  const post = useAdrWrite({
     mutationFn: () => postDiscussionEntry(adrId, kind, body.trim()),
-    onSuccess: async () => {
-      setBody("");
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.discussion.toast.posted"));
-      onPosted();
-    },
+    successMessage: t("adrs.discussion.toast.posted"),
+    beforeRefresh: () => setBody(""),
+    afterToast: onPosted,
   });
   const tooLong = body.length > DISCUSSION_BODY_MAX;
   if (!canPost && body === "") return null;

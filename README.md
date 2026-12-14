@@ -128,7 +128,7 @@ name is a placeholder. An existing installation already has the namespace and Se
 
 The manifests are hardened: no ServiceAccount token in any pod, non-root/seccomp/`drop: [ALL]` on the
 app and postgres containers, and `k8s/network-policies.yaml` — default-deny plus only
-app → postgres:5432, DNS and public egress on 443 / 587, 465, 25 (SMTP), and 8090 into
+app → postgres:5432, DNS and public egress on 443 (the one deliberately open egress: Toadie and the Okta issuer) / 587, 465, 25 (SMTP), and 8090 into
 the app from the ingress-nginx controller only. NetworkPolicy is enforced only by a CNI that implements it (OrbStack's cluster does). Details
 in `.claude/docs/security.md` ("Kubernetes pod and network hardening"). CI validates every manifest and
 the `apply-local.sh` render with `kubeconform` (`k8s-static` job).
@@ -299,7 +299,7 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `MFA_MAX_TRACKED` | `10000` | Maximum pending email-MFA challenges; new issuance receives 429 at capacity. |
 | `DATA_ENCRYPTION_KEY` | *(dev key, burned)* | AES-256-GCM key (64 hex) for stored credentials (none stored yet; reserved for the first stored credential) — the dev default is burned, production refuses it. Back it up apart from the database. |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | *(blank)* | Decrypt-only fallback during a key rotation (boot once, then remove). |
-| `SECURITY_CSRF_ENABLED` | `false` | CSRF plugin gate — off (bearer JWT, no cookies). |
+| `SECURITY_CSRF_ENABLED` | `false` | CSRF plugin gate — off (bearer JWT, no cookies). A strict boolean (blank = `false`). |
 | `JWT_SECRET` | `secret` | HMAC key for the access/refresh pair — production requires a private 64-hex key (`openssl rand -hex 32`); the placeholders and compose demo key are burned. |
 | `JWT_ISSUER` | `http://0.0.0.0:8090/` | The `iss` claim the verifier requires. |
 | `JWT_AUDIENCE` | `hammurabi-api` | The `aud` claim the verifier requires. |
@@ -307,10 +307,10 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `JWT_ACCESS_EXPIRES_IN_SECONDS` | `900` | Access-token lifetime (the API bearer). |
 | `JWT_REFRESH_EXPIRES_IN_SECONDS` | `3600` | Refresh-token lifetime — the idle-session window. |
 | `ADMIN_INITIAL_PASSWORD` | *(blank)* | Rotates the V3 seed admin's `changeme` at startup while it still carries the seed hash; production rejects known placeholders and passwords outside the ordinary account limits. |
-| `HTTP_BEHIND_PROXY` | `false` | Honour `X-Forwarded-*` from a TLS-terminating proxy (rate-limit keys, HTTPS redirect). |
+| `HTTP_BEHIND_PROXY` | `false` | Honour `X-Forwarded-*` from a TLS-terminating proxy (rate-limit keys, HTTPS redirect). A strict boolean (blank = `false`): a typo such as `True` or `yes` now refuses startup instead of reading as `false`. |
 | `HTTP_PROXY_HOPS` | `1` | Trusted proxies in front of the app when `HTTP_BEHIND_PROXY=true`; `X-Forwarded-For` is trusted from the END of the list (1 = the last proxy's value). |
-| `CORS_ALLOWED_HOSTS` | *(blank)* | Comma-separated cross-origin hosts; blank = CORS not installed. |
-| `HTTP_EXPOSE_OPENAPI` | *(blank)* | Serve Swagger UI + the spec at `/openapi`; blank follows the mode. |
+| `CORS_ALLOWED_HOSTS` | *(blank)* | Comma-separated cross-origin hosts (no scheme); blank = CORS not installed. Production admits `https` origins of these hosts only; development also `http`. |
+| `HTTP_EXPOSE_OPENAPI` | *(blank)* | Serve Swagger UI + the spec at `/openapi`; blank follows the mode. Otherwise a strict boolean (`true`/`false`; anything else refuses startup). |
 | `METRICS_REPORT_INTERVAL_SECONDS` | `300` | How often the Dropwizard metrics registry is dumped to the `metrics` logger: `0` = off, otherwise 30..3600 seconds (`.claude/docs/observability.md`). |
 | `TELEMETRY_ENABLED` | `true` | The per-process telemetry sampler (JVM, container memory and connection-pool figures into the `ops` schema, 7 days raw and 90 days hourly): `false` starts none (`.claude/docs/observability.md` "Telemetry"). |
 | `TELEMETRY_SAMPLE_INTERVAL_SECONDS` | `300` | How often a process samples itself, 60..1800 and a divisor of 3600. |
@@ -336,7 +336,8 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `SMTP_PORT` | `587` | SMTP port. |
 | `SMTP_USER` | *(blank)* | SMTP user (optional). |
 | `SMTP_PASSWORD` | *(blank)* | SMTP password (optional). |
-| `SMTP_STARTTLS` | `true` | STARTTLS on the SMTP connection. |
+| `SMTP_STARTTLS` | `true` | STARTTLS on the SMTP connection (port 587). A strict boolean: anything but `true`/`false` refuses startup. Production refuses `smtp` with this and `SMTP_SSL` both `false` (a plaintext session would carry MFA codes and reset links); development, and the compose demo's Mailpit, still allow it. The certificate's name is always checked against `SMTP_HOST` when TLS is on. |
+| `SMTP_SSL` | `false` | Implicit TLS from the first byte (port 465; a warning at startup if paired with 587 or 25); wins over `SMTP_STARTTLS` when both are `true`. A strict boolean. |
 | `MAIL_FROM` | `hammurabi@localhost` | Sender address of every outbound email. |
 | `MAIL_APP_URL` | *(blank)* | The deployment's public **origin** (`https://host[:port]` in production — `http` only in development; no path, query or credentials) — the self-service password reset emails a link built from it. A malformed value refuses startup; blank = the reset answers 503. |
 | `TOADIE_ENABLED` | `false` | The Toadie conformance integration (`toadie/`; 1.4.0): off keeps every Toadie call answering unavailable and sends nothing. When `true`, `TOADIE_BASE_URL` and `TOADIE_API_KEY` are required and `MAIL_APP_URL` must be set, or startup is refused. |

@@ -48,7 +48,8 @@ Gradle-generated launcher script (`bin/server`) assembles the JVM command line a
 in `docker-compose.yaml` (one process). **`JvmMemoryFlagsTest` pins all of this** (a file-parsing test, no
 Docker): every compose service and k8s container has a memory limit; the effective `-Xmx` plus 256 MiB fits the limit;
 `-XX:+ExitOnOutOfMemoryError` is on and `-XX:+DisableExplicitGC` set nowhere; the Dockerfile has `MALLOC_ARENA_MAX=2` and the
-only `SERVER_OPTS`; `terminationGracePeriodSeconds` (45 s) outlasts the shutdown budget. So "raise `-Xmx` and the limit
+only `SERVER_OPTS`; `terminationGracePeriodSeconds` (50 s) outlasts the `preStop` sleep (5 s) plus the shutdown budget; `-XX:MaxDirectMemorySize` is
+baked and heap + non-heap + direct fits every limit with 32 MiB to spare. So "raise `-Xmx` and the limit
 together" fails the build otherwise.
 
 ## One process

@@ -88,7 +88,6 @@ class SsoBootTest {
     @Test
     fun `disabled reads as null whatever else is set, and enabled is a strict boolean`() {
         assertNull(read("sso.enabled" to "false", "sso.issuer" to "not a url", "sso.clientSecret" to ""))
-        assertNull(read("sso.enabled" to " false "))
         assertNull(readSsoConfig(MapApplicationConfig("sso.enabled" to "false"), false, null))
         for (bad in listOf("yes", "1", "TRUE ish", "", "on")) {
             val message = refusal("sso.enabled" to bad)
@@ -96,7 +95,8 @@ class SsoBootTest {
         }
         val absent = assertFailsWith<IllegalStateException> { readSsoConfig(MapApplicationConfig(), false, null) }
         assertTrue("sso.enabled" in absent.message.orEmpty())
-        assertNotNull(read("sso.enabled" to " true "), "spaces around true are ignored")
+        assertTrue("sso.enabled" in refusal("sso.enabled" to " true "), "no trimming: exactly true or false (requireConfigBoolean)")
+        assertTrue("sso.enabled" in refusal("sso.enabled" to " false "), "no trimming: exactly true or false (requireConfigBoolean)")
         assertTrue("sso.enabled" in refusal("sso.enabled" to "TRUE"), "strict: only true and false, in lower case")
     }
 

@@ -24,6 +24,16 @@ private const val APP_CSP =
     "form-action 'self'; " +
     "frame-ancestors 'none'"
 
+// Cross-origin isolation, on EVERY answer (the early ones, the SPA shell, Swagger UI and the API alike). Nothing of Hammurabi is meant
+// to be embedded or opened by another site, and the SPA loads every resource (script, style, fonts, the logo) from its own origin, so
+// both are `same-origin`:
+// - Cross-Origin-Opener-Policy: a page of another origin that opens Hammurabi in a window (or is opened by it) gets no `window` handle
+//   to it. The SPA opens no popup (its `_blank` links are `noopener`; the Okta sign-in is a full-page redirect) and Swagger UI uses none.
+// - Cross-Origin-Resource-Policy: a no-cors embed from another origin (<img>, <script>, <link>) is refused. A CORS-mode `fetch` (the
+//   `http.corsHosts` callers) is NOT subject to it, so the allow-list keeps working; neither are the exports (a same-origin `fetch`).
+// Pinned by CrossOriginPolicyTest.
+private const val CROSS_ORIGIN_POLICY = "same-origin"
+
 // Defense-in-depth security response headers. The code is already XSS-safe (React escaping +
 // react-markdown with no raw HTML); these headers contain the blast radius of any future
 // regression and harden against clickjacking / MIME sniffing / referrer leakage.
@@ -32,21 +42,29 @@ fun Application.configureSecurityHeaders() {
     // UI is not actually mounted.
     val swaggerMounted by lazy { exposesOpenApi() }
     intercept(ApplicationCallPipeline.Plugins) {
-        val headers = call.response.headers
-        if (headers["X-Content-Type-Options"] == null) { // set once per call
-            headers.append("X-Content-Type-Options", "nosniff")
-            headers.append("X-Frame-Options", "DENY")
-            headers.append("Referrer-Policy", "no-referrer")
-            headers.append("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()")
-            // Swagger UI bootstraps with inline script/style, so it is exempt from the strict CSP — but ONLY
-            // where it is actually mounted (exposeOpenApi on) and only for /openapi itself or its subtree.
-            // Anywhere else `/openapi…` is an ordinary path (in production the SPA catch-all answers it with
-            // index.html), and it must carry the full CSP.
-            val path = call.request.path()
-            val swaggerPath = path == "/openapi" || path.startsWith("/openapi/")
-            if (!(swaggerMounted && swaggerPath)) {
-                headers.append("Content-Security-Policy", APP_CSP)
-            }
-        }
+        // Swagger UI bootstraps with inline script/style, so it is exempt from the strict CSP - but ONLY
+        // where it is actually mounted (exposeOpenApi on) and only for /openapi itself or its subtree.
+        // Anywhere else `/openapi...` is an ordinary path (in production the SPA catch-all answers it with
+        // index.html), and it must carry the full CSP.
+        val path = call.request.path()
+        val swaggerPath = path == "/openapi" || path.startsWith("/openapi/")
+        call.appendSecurityHeaders(strictCsp = !(swaggerMounted && swaggerPath))
     }
+}
+
+/**
+ * The security headers, once per call (a second call is a no-op). Normally the Plugins-phase interceptor above runs it; the early
+ * answer `configureHttp` gives in the Setup phase (the 415 for an encoded body) ends the pipeline BEFORE that interceptor, so it calls
+ * this itself: no answer the app writes leaves without them.
+ */
+internal fun ApplicationCall.appendSecurityHeaders(strictCsp: Boolean = true) {
+    val headers = response.headers
+    if (headers["X-Content-Type-Options"] != null) return // set once per call
+    headers.append("X-Content-Type-Options", "nosniff")
+    headers.append("X-Frame-Options", "DENY")
+    headers.append("Referrer-Policy", "no-referrer")
+    headers.append("Permissions-Policy", "geolocation=(), camera=(), microphone=(), payment=()")
+    headers.append("Cross-Origin-Opener-Policy", CROSS_ORIGIN_POLICY)
+    headers.append("Cross-Origin-Resource-Policy", CROSS_ORIGIN_POLICY)
+    if (strictCsp) headers.append("Content-Security-Policy", APP_CSP)
 }

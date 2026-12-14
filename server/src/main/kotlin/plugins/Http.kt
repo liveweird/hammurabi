@@ -16,6 +16,7 @@ import io.ktor.server.plugins.httpsredirect.*
 import io.ktor.server.routing.*
 import io.ktor.server.plugins.bodylimit.*
 import io.ktor.server.plugins.mutableOriginConnectionPoint
+import ch.nokillswit.infra.config.optionalConfigBoolean
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.revision.EXPECTED_REVISION_HEADER
 
@@ -161,9 +162,7 @@ internal fun requestBodyLimit(call: ApplicationCall): Long {
  * (`SecurityHeaders.kt`) — the exemption must never apply where the UI is not actually mounted.
  */
 internal fun Application.exposesOpenApi(): Boolean =
-    environment.config.propertyOrNull("http.exposeOpenApi")?.getString()
-        ?.takeIf { it.isNotBlank() }?.toBoolean()
-        ?: developmentMode
+    optionalConfigBoolean(environment.config, "http.exposeOpenApi") ?: developmentMode
 
 fun Application.configureHttp() {
     install(RequestBodyLimit) {
@@ -213,6 +212,8 @@ fun Application.configureHttp() {
     // vocabulary of a wrong media type). `Compression` below is response-only for the same reason.
     intercept(ApplicationCallPipeline.Setup) {
         if (hasEncodedBody(call.request.headers.getAll(HttpHeaders.ContentEncoding))) {
+            // Setup ends before SecurityHeaders' Plugins-phase interceptor, so this early answer sets them itself.
+            call.appendSecurityHeaders()
             call.respondProblem(HttpStatusCode.UnsupportedMediaType, "Request bodies must not be encoded (Content-Encoding)")
             finish()
         }
@@ -225,6 +226,9 @@ fun Application.configureHttp() {
         ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
         .orEmpty()
     if (corsHosts.isNotEmpty()) {
+        // Production admits https origins only: an http page can be rewritten in transit, and with it the token it holds. A host entry
+        // carries no scheme (Ktor refuses `://` in one), so the scheme is this list; development keeps http for a local second origin.
+        val corsSchemes = if (developmentMode) listOf("http", "https") else listOf("https")
         install(CORS) {
             allowMethod(HttpMethod.Options)
             allowMethod(HttpMethod.Put)
@@ -233,13 +237,13 @@ fun Application.configureHttp() {
             allowHeader(HttpHeaders.Authorization)
             allowHeader(HttpHeaders.ContentType)
             allowHeader(EXPECTED_REVISION_HEADER)
-            corsHosts.forEach { allowHost(it, schemes = listOf("http", "https")) }
+            corsHosts.forEach { allowHost(it, schemes = corsSchemes) }
         }
     }
     // Behind a TLS-terminating reverse proxy / ingress, trust X-Forwarded-* so the client IP
     // (rate-limit buckets) and scheme (HTTPS redirect) are the real client's, not the proxy's.
     // Off by default: honoring these headers from direct clients would let them spoof both.
-    if (environment.config.propertyOrNull("http.behindProxy")?.getString()?.toBoolean() == true) {
+    if (optionalConfigBoolean(environment.config, "http.behindProxy") == true) {
         val proxyHops = requireConfigInt(environment.config, "http.proxyHops", min = 1)
         // HAProxy's `option forwardedfor` APPENDS a fresh X-Forwarded-For header LINE instead of
         // merging into a line the client already sent, so the request can carry the client's own

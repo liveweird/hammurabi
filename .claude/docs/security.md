@@ -24,10 +24,20 @@ checks**:
   (`TestEnvironment.kt`).
 - **Mail transport** (`infra/mail/Mail.kt`): `mail.transport=log` writes outbound email (including
   password-reset links and MFA codes) into the application log — permitted with a warning in development,
-  **refuse to start** in production; `smtp` with a blank host refuses to start in **any** mode.
+  **refuse to start** in production; `smtp` with a blank host refuses to start in **any** mode; and in production `smtp` with
+  `SMTP_STARTTLS=false` and `SMTP_SSL=false` (a plaintext session: MFA codes, reset links and the relay login in the clear) refuses to
+  start too (the message names the keys, never a value; development and the compose Mailpit keep plaintext). `SMTP_SSL=true` is implicit TLS
+  (port 465; a warning at boot when paired with 587 or 25) and wins over STARTTLS; whenever TLS is on the certificate's name is checked
+  (`mail.smtp.ssl.checkserveridentity=true`, written explicitly and never `false`). Both switches are strict booleans.
   A non-blank `mail.appUrl` that is not the deployment's `https` origin (`http` only in development; no
   path, query, fragment or userinfo) refuses to start in **any** mode (blank is allowed: the reset answers 503
   and boot warns). See "Outbound email" below.
+- **Boolean switches** (`infra/config/Config.kt`, checkup C-DRY-2): every on/off setting is read by `requireConfigBoolean` (exactly `true` or
+  `false`: no trimming, no case folding, no `yes`/`1`) or, where blank is a documented default, `optionalConfigBoolean` (`http.exposeOpenApi`
+  follows the mode, `http.behindProxy` and `security.csrf.enabled` are `false`; anything non-blank must still be exactly `true`/`false`), so
+  a typo (`True`, `yes`) refuses startup in EVERY mode naming the key, never the value, instead of reading as `false`. The sites: `mail.smtp.startTls`,
+  `mail.smtp.ssl`, `http.behindProxy`, `http.exposeOpenApi`, `security.csrf.enabled`, `sso.enabled`, `toadie.enabled`,
+  `toadie.outbox.enabled`, `adrs.expiry.enabled`, `notifications.sweepEnabled`, `telemetry.enabled`; a source pin is `RequireConfigBooleanTest`.
 - **Data-encryption key** (`infra/crypto/Crypto.kt`, module `configureCrypto`, right after
   `configureMail` and BEFORE `configureDatabase`): blank or the burned repo-committed dev default
   → warn in development, **refuse to start** in production; a malformed key (not 64 hex chars —
@@ -140,7 +150,11 @@ also ends at the refresh TTL. The cost is one `revoked_tokens` row per refresh (
 `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'` — the whole string is pinned
 verbatim in `ServerTest`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, `Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()`
-(also pinned verbatim), and — production mode only, `plugins/Http.kt` — `Strict-Transport-Security`
+(also pinned verbatim), `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin` (checkup C-SEC-8; nothing
+of Hammurabi is embedded or opened by another site, the SPA loads every resource from its own origin and opens no popup; a CORS-mode
+`fetch` from a `http.corsHosts` caller is not subject to CORP; `CrossOriginPolicyTest`), all appended by one function
+(`appendSecurityHeaders`) that the Plugins-phase interceptor runs for every answer and the early Setup-phase 415 (an encoded request body,
+`plugins/Http.kt`) calls itself, so no answer the app writes leaves without them, and — production mode only, `plugins/Http.kt` — `Strict-Transport-Security`
 (`max-age=31536000; includeSubDomains`, pinned by `ServerTest`'s production-mode boot behind
 `http.behindProxy` with `X-Forwarded-Proto: https`; absent in development). Every `/api/` JSON and problem+json answer additionally carries
 `Cache-Control: no-store` (`plugins/Http.kt`'s `CachingHeaders`, pinned by `ServerTest` together
@@ -490,7 +504,10 @@ by `PayloadValidationTest`. **Hidden formatting characters** (`isHiddenFormattin
 **CORS is off by default** (`plugins/Http.kt`): the plugin is installed only when
 `http.corsHosts` (`$CORS_ALLOWED_HOSTS`, comma-separated hosts) is non-empty. Production is
 single-origin (Ktor serves the SPA) and dev goes through the Vite proxy, so no cross-origin caller
-exists by default — no `anyHost()`. **Reverse proxy**: set `HTTP_BEHIND_PROXY=true` (config
+exists by default — no `anyHost()`. **Production admits `https` origins only** (checkup C-SEC-8: an `http` page can be rewritten in transit,
+and with it the token it holds): a host entry carries no scheme (Ktor refuses `://` in one at startup), the scheme list is `https` alone in
+production and `http` and `https` in development, so an `http` origin of a listed host is a `403` there (`CrossOriginPolicyTest`).
+**Reverse proxy**: set `HTTP_BEHIND_PROXY=true` (config
 `http.behindProxy`) when TLS terminates at an ingress/proxy — it installs `XForwardedHeaders`,
 configured to honour ONLY the canonical `X-Forwarded-Host`/`X-Forwarded-Proto` (Ktor's defaults
 also read `X-Forwarded-Server`/`X-Forwarded-Protocol`/`X-Forwarded-SSL`/`Front-End-Https`, which a
@@ -569,7 +586,11 @@ job — `kubeconform -strict` over the raw manifests and over what `k8s/apply-lo
   `app` may egress to `postgres:5432`, to cluster DNS (kube-system `k8s-app=kube-dns`, 53
   UDP/TCP) and to public addresses on 443, 587/465/25 (SMTP) — RFC 1918,
   link-local (cloud metadata `169.254.169.254`) and CGNAT ranges excluded, so a compromised pod cannot
-  reach other namespaces or cluster services. Things that need their own extra policy:
+  reach other namespaces or cluster services. **Egress 443 is the one deliberately open egress** (checkup C-SEC-8f, the owner's decision
+  of 2026-12-13: keep it open, document it; Adder closed its own because it has no HTTPS client): Toadie (`TOADIE_BASE_URL`) and, with
+  `SSO_ENABLED`, the Okta issuer (`SSO_ISSUER`) are reached over 443 at hosts an operator chooses and the rule cannot name by address,
+  and the in-process guard (`infra/outbound`: the one allowed host, blocked ranges, `outbound.blocked`) is what bounds them. The server
+  has no other outbound HTTP client, so a deployment with both integrations off may delete the 443 port from the rule. Things that need their own extra policy:
   an in-cluster/private SMTP relay, an OTLP collector (`OTEL_*_EXPORTER=otlp`; the default is console),
   any private upstream. **Cluster assumptions:** DNS is
   matched as pods labelled `k8s-app: kube-dns` in the `kube-system` namespace (stock CoreDNS); a

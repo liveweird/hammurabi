@@ -1,14 +1,23 @@
 package ch.nokillswit
 
+import ch.nokillswit.infra.config.optionalConfigBoolean
 import ch.nokillswit.infra.config.requireConfigBoolean
 import io.ktor.server.config.MapApplicationConfig
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** `requireConfigBoolean` (`infra/config/Config.kt`): exactly `true` or `false`, a refusal that names the key and never the value. */
+/**
+ * `requireConfigBoolean` and `optionalConfigBoolean` (`infra/config/Config.kt`): exactly `true` or `false`, a refusal that names the key
+ * and never the value; and a source pin that no other config site parses a boolean by hand (checkup C-DRY-2).
+ */
 class RequireConfigBooleanTest {
+    private val repoRoot = File(System.getProperty("repo.root") ?: "..")
+
     private fun read(value: String) = requireConfigBoolean(MapApplicationConfig("some.switch" to value), "some.switch")
 
     @Test
@@ -25,5 +34,43 @@ class RequireConfigBooleanTest {
             assertTrue("Config \"some.switch\"" in message, message)
             assertFalse("s3cr3t" in message, message)
         }
+    }
+
+    @Test
+    fun `an absent key is the same refusal, not a different exception`() {
+        val failure = assertFailsWith<IllegalStateException> { requireConfigBoolean(MapApplicationConfig(), "some.switch") }
+        assertTrue("Config \"some.switch\"" in failure.message.orEmpty(), failure.message)
+    }
+
+    @Test
+    fun `the optional reader takes blank or absent as none and is strict about everything else`() {
+        assertNull(optionalConfigBoolean(MapApplicationConfig(), "some.switch"))
+        assertNull(optionalConfigBoolean(MapApplicationConfig("some.switch" to ""), "some.switch"))
+        assertNull(optionalConfigBoolean(MapApplicationConfig("some.switch" to "  "), "some.switch"))
+        assertEquals(true, optionalConfigBoolean(MapApplicationConfig("some.switch" to "true"), "some.switch"))
+        assertEquals(false, optionalConfigBoolean(MapApplicationConfig("some.switch" to "false"), "some.switch"))
+        for (value in listOf("True", "yes", "0", " true", "s3cr3t-looking-value")) {
+            val failure = assertFailsWith<IllegalStateException>("value \"$value\"") {
+                optionalConfigBoolean(MapApplicationConfig("some.switch" to value), "some.switch")
+            }
+            assertTrue("Config \"some.switch\"" in failure.message.orEmpty(), failure.message)
+            assertFalse("s3cr3t" in failure.message.orEmpty(), failure.message)
+        }
+    }
+
+    /** A hand-written boolean parse on a config value is how `SMTP_STARTTLS=False` once meant "off" without a word. */
+    @Test
+    fun `no main source parses a config boolean by hand`() {
+        // QueryParams reads the query string, not config.
+        val allowed = setOf("infra/config/Config.kt", "infra/paging/QueryParams.kt")
+        val parse = Regex("""\.toBoolean\(\)|\.toBooleanStrict(OrNull)?\(\)""")
+        val sources = File(repoRoot, "server/src/main/kotlin")
+        val offenders = sources.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.relativeTo(sources).invariantSeparatorsPath !in allowed }
+            .flatMap { file ->
+                file.readLines().withIndex().filter { (_, line) -> parse.containsMatchIn(line) }.map { "${file.name}:${it.index + 1}" }
+            }
+            .toList()
+        assertEquals(emptyList(), offenders, "config booleans go through requireConfigBoolean / optionalConfigBoolean")
     }
 }

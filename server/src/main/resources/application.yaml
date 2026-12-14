@@ -384,7 +384,11 @@ mail:
     port: "$SMTP_PORT:587"
     user: "$SMTP_USER:"
     password: "$SMTP_PASSWORD:"
+    # STARTTLS on the connection (port 587). Both switches are strict booleans (anything but true/false refuses startup). Production refuses
+    # `smtp` with `startTls` and `ssl` both false: a plaintext session would carry MFA codes and reset links.
     startTls: "$SMTP_STARTTLS:true"
+    # Implicit TLS from the first byte (port 465); wins over `startTls` when both are true.
+    ssl: "$SMTP_SSL:false"
   from: "$MAIL_FROM:hammurabi@localhost"
   # The deployment's public ORIGIN (e.g. https://hammurabi.example.com): the self-service password reset
   # builds its emailed link from it - configured, never derived from the request Host header. A

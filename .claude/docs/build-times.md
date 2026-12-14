@@ -92,7 +92,7 @@ orients you):
 | CI `k8s-static` | 20 s | 45 s |
 | CI `e2e` (nightly; re-baselined 2026-12-13, Hammurabi WHY 1) | 11 min | 20 min |
 | CI `e2e` step `Run E2E` (`ci-steps`; WHY 1) | 5 min | 10 min |
-| CI `e2e` Okta steps: start the isolated SSO stack / run the Okta journeys (`ci-steps`, measured 2026-12-12 over 16 runs) | 25 s / 30 s | 60 s / 60 s |
+| CI `e2e` Okta steps: start the isolated SSO stack / run the Okta journeys (`ci-steps`, measured 2026-12-12 over 16 runs; the journeys re-measured 2026-12-14 at 46-54 s with the six axe scans) | 25 s / 60 s | 60 s / 120 s |
 | local `server-build` (`cleanTest check :server:installDist -Pforks=2`) | 75 s | 2.5 min |
 | local `server-test` | 1 min | 2.5 min |
 | local `web-gates` | 20 s | 1 min |

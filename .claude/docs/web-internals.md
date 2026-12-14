@@ -206,6 +206,10 @@ listener is attached only while the registry has drafts. Saves release their reg
 only the changes they would discard. Discussion paging and the open-only filter protect entry edits and resolution notes while keeping
 the composer mounted. If a refetch closes editing or posting, changed document and composer drafts stay available to copy or discard.
 
+## ADR writes (`hooks/useAdrWrite.ts`)
+
+Every ADR write's success path is one hook (the checkup's C-DRY-4; no donor had one): `useAdrWrite({ mutationFn, successMessage, beforeRefresh?, conformanceOf?, afterToast?, onError?, refreshOnError? })` returns the plain mutation. On success it runs `beforeRefresh` (close the confirmation, clear the draft, `markSaved()`), `refreshQueriesAfterMutation(["adrs"])`, `invalidateConformanceSummary` for `conformanceOf`'s ADR, the success toast, `afterToast` (leave the editor); on failure it refreshes nothing and toasts nothing, calls `onError`, and refreshes the prefix first when `refreshOnError` says the page is stale (the expiry extension meeting a frozen ADR). The failure renders in the caller through `AdrWriteError` from the returned `error`. Not on it by design: `CreateAdr` (a swallowed refresh failure, a field error on the name clash) and the detail page's delete (`useDeleteConfirm`).
+
 ## Not yet ported (port, don't reinvent)
 
 When a feature needs one of these, port the sibling's `web/` implementation and its

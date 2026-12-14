@@ -1,13 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Group, Modal, Stack, Text, TextInput } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { requestWaiver } from "../api/waivers";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { charCountDescription } from "../utils/charCount";
 import { clampText } from "../utils/conformance";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import {
   REFUSED_BY_SERVER,
   usableEntityTitle,
@@ -34,7 +32,6 @@ export type WaiverRequestEntity = { blueprint: string; identifier: string; title
  */
 export default function AdrWaiverRequestModal({ adrId, entity, onClose }: { adrId: number; entity?: WaiverRequestEntity; onClose: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [blueprint, setBlueprint] = useState(entity?.blueprint ?? "");
   const [identifier, setIdentifier] = useState(entity?.identifier ?? "");
   const [entityTitle, setEntityTitle] = useState(usableEntityTitle(entity?.title));
@@ -47,14 +44,11 @@ export default function AdrWaiverRequestModal({ adrId, entity, onClose }: { adrI
   const values = { blueprint, identifier, entityTitle, reason, requestedUntil };
   const problems = waiverRequestProblems(values, today);
 
-  const send = useMutation({
+  const send = useAdrWrite({
     mutationFn: () => requestWaiver(adrId, waiverRequestBody(values)),
-    onSuccess: async () => {
-      markSaved();
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("conformance.waivers.toast.requested"));
-      onClose();
-    },
+    successMessage: t("conformance.waivers.toast.requested"),
+    beforeRefresh: markSaved,
+    afterToast: onClose,
   });
   // A 400 the mirror did not catch is shown beside the field the server named; one that names none stays the alert below.
   const refusedField = send.isError ? waiverProblemField(send.error) : null;

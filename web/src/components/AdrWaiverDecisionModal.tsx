@@ -2,12 +2,10 @@ import { useState, type FormEvent } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button, Group, Modal, Stack, Text, Textarea, TextInput } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { decideWaiver, extendWaiver, type Waiver } from "../api/waivers";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
 import { charCountDescription } from "../utils/charCount";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import {
   approvalBounds,
   approvalDayProblem,
@@ -88,7 +86,6 @@ export default function AdrWaiverDecisionModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const today = utcToday();
   const extending = decision === "EXTENDED";
   const picksDay = decision === "APPROVED" || extending;
@@ -101,17 +98,14 @@ export default function AdrWaiverDecisionModal({
   const untilProblem = picksDay ? rules.problem(until) : undefined;
   const noteIssue = noteProblem(note);
 
-  const send = useMutation({
+  const send = useAdrWrite({
     mutationFn: () => {
       const noteBody = note.trim() === "" ? {} : { note };
       return extending ? extendWaiver(waiver.adrId, waiver.id, { until, ...noteBody }) : decideWaiver(waiver.adrId, waiver.id, { state: decision, ...(picksDay ? { until } : {}), ...noteBody });
     },
-    onSuccess: async () => {
-      markSaved();
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t(TOAST[decision]));
-      onClose();
-    },
+    successMessage: t(TOAST[decision]),
+    beforeRefresh: markSaved,
+    afterToast: onClose,
   });
   const refusedField = send.isError ? waiverProblemField(send.error) : null;
   // Only the fields the dialog draws carry a refusal: the day (approving or extending only) and the note; any other 400 is the alert.

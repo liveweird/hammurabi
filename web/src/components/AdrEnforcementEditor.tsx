@@ -2,10 +2,10 @@ import { useState, type SubmitEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { ParseKeys } from "i18next";
 import { Alert, Button, Group, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrEnforcement, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useDraftGuard } from "../hooks/useDraftGuard";
-import { invalidateConformanceSummary, MAX_SCOPE_QUERY_LENGTH } from "../utils/conformance";
+import { MAX_SCOPE_QUERY_LENGTH } from "../utils/conformance";
 import {
   addOverride,
   ENFORCEMENT_LIMITS,
@@ -15,8 +15,6 @@ import {
   type EnforcementField,
   type EnforcementFormValues,
 } from "../utils/enforcementForm";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrEnforcementFields from "./AdrEnforcementFields";
 import AdrOverridesEditor from "./AdrOverridesEditor";
 import AdrScopePreview from "./AdrScopePreview";
@@ -32,7 +30,6 @@ import { INK } from "../utils/inks";
  */
 export default function AdrEnforcementEditor({ adr, onClose }: { adr: AdrResponse; onClose: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   // The document this form edits: what it was opened on, whatever a later refetch makes of the prop.
   const [opened] = useState(adr);
   const [initial] = useState(() => enforcementFormValues(adr));
@@ -41,16 +38,13 @@ export default function AdrEnforcementEditor({ adr, onClose }: { adr: AdrRespons
   const [pickProblem, setPickProblem] = useState<ParseKeys>();
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
   const { markSaved, requestDiscard } = useDraftGuard(dirty);
-  const save = useMutation({
+  const save = useAdrWrite({
     mutationFn: () => replaceAdrEnforcement(opened.id, opened.revision, toEnforcementRequest(values, opened)),
-    onSuccess: async () => {
-      markSaved();
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      // The rule Toadie holds may have changed under the panel: mark it stale (the server's own cache answers cheaply).
-      void invalidateConformanceSummary(queryClient, opened.id);
-      showSuccessToast(t("conformance.toast.saved"));
-      onClose();
-    },
+    successMessage: t("conformance.toast.saved"),
+    beforeRefresh: markSaved,
+    // The rule Toadie holds may have changed under the panel: mark it stale (the server's own cache answers cheaply).
+    conformanceOf: () => opened.id,
+    afterToast: onClose,
   });
   const problems = enforcementProblems(values, opened);
   const change = <K extends EnforcementField>(field: K, value: EnforcementFormValues[K]) => setValues((current) => ({ ...current, [field]: value }));

@@ -2,12 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Stack, Text, Title } from "@mantine/core";
 import { IconPencil, IconTrash } from "@tabler/icons-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrEnforcement, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { ADR_APPLIES_TO_ID } from "../utils/adrLinks";
 import { enforcementModes } from "../utils/conformance";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import classes from "../theme.module.css";
 import AdrConformancePanel from "./AdrConformancePanel";
 import AdrEnforcementEditor from "./AdrEnforcementEditor";
@@ -23,15 +21,11 @@ import ConfirmActionModal from "./ConfirmActionModal";
  */
 function RemoveScope({ adr }: { adr: AdrResponse }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<number | null>(null);
-  const remove = useMutation({
+  const remove = useAdrWrite({
     mutationFn: (revision: number) => replaceAdrEnforcement(adr.id, revision, { scopeQuery: null, enforcement: adr.enforcement, overrides: adr.overrides }),
-    onSuccess: async () => {
-      setConfirming(null);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("conformance.toast.removed"));
-    },
+    successMessage: t("conformance.toast.removed"),
+    beforeRefresh: () => setConfirming(null),
     onError: () => setConfirming(null),
   });
   if (adr.status === "ACTIVE") return <Text size="sm" c="dimmed">{t("conformance.appliesTo.removeActive")}</Text>;

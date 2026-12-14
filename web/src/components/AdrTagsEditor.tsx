@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Group, MultiSelect, Stack } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { replaceAdrTags, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { useTagCategories } from "../hooks/useTagCategories";
 import { hasRetiredTag, liveTagNames, MAX_ADR_TAGS, tagOptionGroups } from "../utils/adrTags";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrWriteError from "./AdrWriteError";
 import ErrorAlert from "./ErrorAlert";
 
@@ -17,18 +15,14 @@ import ErrorAlert from "./ErrorAlert";
  */
 export default function AdrTagsEditor({ adr, onClose }: { adr: AdrResponse; onClose: () => void }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const categories = useTagCategories();
   const [value, setValue] = useState<string[]>(() => liveTagNames(adr.tags));
   // The tags above were read at this revision: send it, not whatever a later refetch made of the prop.
   const [openedAtRevision] = useState(adr.revision);
-  const save = useMutation({
+  const save = useAdrWrite({
     mutationFn: () => replaceAdrTags(adr.id, openedAtRevision, value),
-    onSuccess: async () => {
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.toast.tagsSaved"));
-      onClose();
-    },
+    successMessage: t("adrs.toast.tagsSaved"),
+    afterToast: onClose,
   });
   const data = tagOptionGroups(categories.data ?? []);
 

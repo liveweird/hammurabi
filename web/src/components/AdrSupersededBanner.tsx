@@ -3,12 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import { Alert, Anchor, Button, Group, Stack } from "@mantine/core";
 import { IconArrowForwardUp, IconCheck, IconLinkOff } from "@tabler/icons-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { acceptAdrSuccessor, detachAdrSuccessor, type AdrRef, type AdrResponse } from "../api/adrs";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { adrPath } from "../utils/adrLinks";
 import { isPreActive } from "../utils/adrStatus";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import AdrStatusBadge from "./AdrStatusBadge";
 import AdrWriteError from "./AdrWriteError";
 import ConfirmActionModal from "./ConfirmActionModal";
@@ -26,25 +24,18 @@ import ConfirmActionModal from "./ConfirmActionModal";
  */
 export default function AdrSupersededBanner({ adr }: { adr: AdrResponse }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState<AdrRef | null>(null);
   const [accepting, setAccepting] = useState(false);
-  const accept = useMutation({
+  const accept = useAdrWrite({
     mutationFn: (successorId: number) => acceptAdrSuccessor(adr.id, successorId),
-    onSuccess: async () => {
-      setAccepting(false);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.toast.accepted"));
-    },
+    successMessage: t("adrs.toast.accepted"),
+    beforeRefresh: () => setAccepting(false),
     onError: () => setAccepting(false),
   });
-  const detach = useMutation({
+  const detach = useAdrWrite({
     mutationFn: (successorId: number) => detachAdrSuccessor(adr.id, successorId),
-    onSuccess: async () => {
-      setConfirming(null);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("adrs.toast.detached"));
-    },
+    successMessage: t("adrs.toast.detached"),
+    beforeRefresh: () => setConfirming(null),
     onError: () => setConfirming(null),
   });
   const by = adr.supersededBy;

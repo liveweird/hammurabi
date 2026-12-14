@@ -1,11 +1,9 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, Button, Group, Paper, Stack, Text } from "@mantine/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { withdrawWaiver, type Waiver } from "../api/waivers";
+import { useAdrWrite } from "../hooks/useAdrWrite";
 import { browserTimeZone, formatDateTime } from "../utils/formatDate";
-import { refreshQueriesAfterMutation } from "../utils/queryRefresh";
-import { showSuccessToast } from "../utils/toast";
 import classes from "../theme.module.css";
 import AdrWaiverDecisionModal, { type WaiverDecision } from "./AdrWaiverDecisionModal";
 import AdrWriteError from "./AdrWriteError";
@@ -26,19 +24,15 @@ function usePersonName() {
  */
 export default function AdrWaiverCard({ waiver, adrExpiresOn }: { waiver: Waiver; adrExpiresOn: string | null }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const person = usePersonName();
   const nameId = useId();
   const ids = { approve: useId(), reject: useId(), revoke: useId(), extend: useId(), withdraw: useId() };
   const [deciding, setDeciding] = useState<WaiverDecision | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
-  const withdraw = useMutation({
+  const withdraw = useAdrWrite({
     mutationFn: () => withdrawWaiver(waiver.adrId, waiver.id),
-    onSuccess: async () => {
-      setWithdrawing(false);
-      await refreshQueriesAfterMutation(queryClient, ["adrs"]);
-      showSuccessToast(t("conformance.waivers.toast.withdrawn"));
-    },
+    successMessage: t("conformance.waivers.toast.withdrawn"),
+    beforeRefresh: () => setWithdrawing(false),
     onError: () => setWithdrawing(false),
   });
   const zone = browserTimeZone();

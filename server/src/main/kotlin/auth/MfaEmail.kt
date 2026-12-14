@@ -2,6 +2,7 @@ package ch.nokillswit.auth
 
 import ch.nokillswit.audit.audit
 import ch.nokillswit.authz.TooManyRequestsException
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.infra.mail.LocalizedText
 import ch.nokillswit.infra.mail.Mailer
 import ch.nokillswit.infra.mail.respondMailUnavailable
@@ -9,7 +10,6 @@ import ch.nokillswit.users.User
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.log
 import io.ktor.server.response.respond
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -80,24 +80,28 @@ internal suspend fun issueMfaChallenge(
     // only the delivery is fire-and-forget, like the password-reset email.
     val app = call.application
     app.launch {
+        var delivered = false
         try {
-            challengeMailer.send(
-                to = user.email,
-                subject = MFA_EMAIL_SUBJECT.of(user.language),
-                body = mfaEmailBody(user.name, challenge.code, codeTtlMinutes, user.language),
-            )
-        } catch (e: CancellationException) {
-            challenges.discard(challenge.challengeId)
-            throw e
-        } catch (e: Exception) {
-            challenges.discard(challenge.challengeId)
-            // errorType only — the class name, never e.message — the same rule the logout
-            // debug lines follow (auth/AuthRoutes.kt): a mail transport's exception message may
-            // embed server/recipient detail that does not belong in the audit trail.
-            audit("login.mfa_send_failed", "email" to user.email, "errorType" to e.javaClass.simpleName)
-            // The same shape as the password-reset helper's line (auth/PasswordResetEmail.kt): the account by id and the class name,
-            // never the address, and never the throwable (a transport's refusal may echo the recipient and server detail).
-            app.log.error("MFA code email delivery failed (userId={}, errorType={})", userId.toLong(), e.javaClass.simpleName)
+            catchingFailures({
+                challengeMailer.send(
+                    to = user.email,
+                    subject = MFA_EMAIL_SUBJECT.of(user.language),
+                    body = mfaEmailBody(user.name, challenge.code, codeTtlMinutes, user.language),
+                )
+                delivered = true
+            }) { e ->
+                // errorType only — the class name, never e.message — the same rule the logout
+                // debug lines follow (auth/AuthRoutes.kt): a mail transport's exception message may
+                // embed server/recipient detail that does not belong in the audit trail. (Not `scrubbedSummary()`: that keeps the
+                // message of a failure that is not a database one, which is exactly what a refused recipient is.)
+                audit("login.mfa_send_failed", "email" to user.email, "errorType" to e.javaClass.simpleName)
+                // The same shape as the password-reset helper's line (auth/PasswordResetEmail.kt): the account by id and the class name,
+                // never the address, and never the throwable (a transport's refusal may echo the recipient and server detail).
+                app.log.error("MFA code email delivery failed (userId={}, errorType={})", userId.toLong(), e.javaClass.simpleName)
+            }
+        } finally {
+            // A failed delivery, and a cancelled one (the application stopping), leave no live challenge behind for a code nobody got.
+            if (!delivered) challenges.discard(challenge.challengeId)
         }
     }
     call.respond(

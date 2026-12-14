@@ -40,6 +40,10 @@ class RawForwardedForLinesTest {
                 "-P:security.csrf.enabled=false",
                 // Without this a live telemetry sampler would run against the SHARED container (TestEnvironment.configureApp sets it too).
                 "-P:telemetry.enabled=false",
+                // The suite's sweep switches (TestEnvironment.configureApp): no live loop against the SHARED container.
+                "-P:adrs.expiry.enabled=false",
+                "-P:notifications.sweepEnabled=false",
+                "-P:toadie.outbox.enabled=false",
                 "-P:http.behindProxy=true",
                 "-P:security.rateLimit.loginPerMinute=10",
             ),

@@ -8,8 +8,6 @@ import ch.nokillswit.users.Feature
 import ch.nokillswit.users.UserFeaturesUpdateRequest
 import ch.nokillswit.users.UserRole
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.classic.spi.ThrowableProxyUtil
 import io.ktor.client.HttpClient
 import com.auth0.jwt.JWT
 import io.ktor.client.call.body
@@ -81,57 +79,6 @@ class MfaLoginTest {
         }
 
         fun awaitDelivery(): Boolean = delivered.await(5, TimeUnit.SECONDS)
-
-        override fun close() {
-            server.close()
-            executor.shutdownNow()
-        }
-    }
-
-    /** An SMTP server that refuses every recipient and, like real servers, echoes the address in the refusal. */
-    private class RefusingSmtp(port: Int) : AutoCloseable {
-        private val server = ServerSocket(port)
-        private val executor = Executors.newSingleThreadExecutor()
-
-        /** Set once the server has refused a RCPT, so the test proves the failure it scans for really happened. */
-        @Volatile var refusedRecipient = false
-
-        init {
-            executor.submit {
-                while (!server.isClosed) {
-                    val socket = try {
-                        server.accept()
-                    } catch (_: java.io.IOException) {
-                        break
-                    }
-                    socket.use { serve(it) }
-                }
-            }
-        }
-
-        private fun serve(socket: java.net.Socket) {
-            val reader = socket.getInputStream().bufferedReader()
-            val writer = socket.getOutputStream().bufferedWriter()
-            fun reply(line: String) {
-                writer.write("$line\r\n")
-                writer.flush()
-            }
-            reply("220 localhost")
-            while (true) {
-                val line = reader.readLine() ?: break
-                when {
-                    line.startsWith("RCPT TO:") -> {
-                        refusedRecipient = true
-                        reply("550 5.1.1 ${line.removePrefix("RCPT TO:")} recipient refused")
-                    }
-                    line.startsWith("QUIT") -> {
-                        reply("221 bye")
-                        break
-                    }
-                    else -> reply("250 ok")
-                }
-            }
-        }
 
         override fun close() {
             server.close()
@@ -390,14 +337,6 @@ class MfaLoginTest {
         } finally {
             everything.detach()
         }
-    }
-
-    /** Everything a log event can carry, as one string (the live-ticket test's rendering). */
-    private fun ILoggingEvent.renderedForLeakCheck(): String = buildString {
-        append(formattedMessage).append(' ').append(message)
-        argumentArray?.forEach { append(' ').append(it) }
-        keyValuePairs?.forEach { append(' ').append(it.key).append('=').append(it.value) }
-        throwableProxy?.let { append(' ').append(ThrowableProxyUtil.asString(it)) }
     }
 
     @Test

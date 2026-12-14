@@ -1,12 +1,12 @@
 package ch.nokillswit.auth
 
 import ch.nokillswit.audit.audit
+import ch.nokillswit.infra.catchingFailures
 import ch.nokillswit.users.UserService
 import ch.nokillswit.infra.mail.LocalizedText
 import ch.nokillswit.infra.mail.Mailer
 import io.ktor.server.application.Application
 import io.ktor.server.application.log
-import kotlinx.coroutines.CancellationException
 
 /**
  * How a password-reset line names an address that is only what a caller typed: by its fixed-size keyed digest ([AuditDigest]), never in
@@ -70,7 +70,7 @@ internal suspend fun processPasswordReset(
     var token: String? = null
     // Until the lookup finds an account the address is only what was typed: it is named by its digest.
     var identity = resetAuditIdentity(app, email)
-    try {
+    catchingFailures({
         val (userId, user) = users.findWithIdByEmail(email) ?: run {
             audit("password_reset.unknown_email", resetAuditIdentity(app, email))
             return
@@ -95,11 +95,10 @@ internal suspend fun processPasswordReset(
             body = passwordResetEmailBody(user.name, token, appUrl, resets.ttlMillis, user.language),
         )
         audit("password_reset.link_sent", "userId" to userId.toLong(), "email" to user.email)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
+    }) { e ->
         token?.let { resets.revoke(it) }
-        // errorType only - the class name, never e.message or the cause (a mail provider's exception may embed the message body).
+        // errorType only - the class name, never e.message or the cause (a mail provider's exception may embed the message body), so
+        // not `scrubbedSummary()`, which keeps the message of a failure that is not a database one.
         audit("password_reset.send_failed", identity, "errorType" to e.javaClass.simpleName)
         app.log.error("Password reset delivery failed ({})", e.javaClass.simpleName)
     }
@@ -107,12 +106,10 @@ internal suspend fun processPasswordReset(
 
 /** A notification failure cannot undo a confirmed password change or turn its 204 into a 500. */
 internal suspend fun notifyPasswordReset(app: Application, users: UserService, mailer: Mailer, userId: UInt) {
-    try {
+    catchingFailures({
         val user = users.read(userId) ?: return
         mailer.send(user.email, PASSWORD_RESET_COMPLETED_SUBJECT.of(user.language), PASSWORD_RESET_COMPLETED_BODY.of(user.language))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
+    }) { e ->
         audit("password_reset.notification_failed", "userId" to userId.toLong(), "errorType" to e.javaClass.simpleName)
         app.log.error("Password reset notification failed ({})", e.javaClass.simpleName)
     }

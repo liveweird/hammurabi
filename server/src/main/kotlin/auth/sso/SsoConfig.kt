@@ -1,5 +1,6 @@
 package ch.nokillswit.auth.sso
 
+import ch.nokillswit.infra.config.requireConfigBoolean
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.mail.mailAppUrl
 import ch.nokillswit.infra.maskedSecret
@@ -89,7 +90,7 @@ class SsoConfig internal constructor(
  */
 fun readSsoConfig(config: ApplicationConfig, development: Boolean, mailAppUrl: String?): SsoConfig? {
     fun read(key: String) = config.propertyOrNull("sso.$key")?.getString().orEmpty()
-    val enabled = read("enabled").trim().toBooleanStrictOrNull() ?: error("Config \"sso.enabled\" must be true or false")
+    val enabled = requireConfigBoolean(config, "sso.enabled")
     if (!enabled) return null
     val label = read("label").trim().ifEmpty { DEFAULT_LABEL }
     val issuer = read("issuer")

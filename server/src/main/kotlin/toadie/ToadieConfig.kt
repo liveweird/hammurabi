@@ -1,5 +1,6 @@
 package ch.nokillswit.toadie
 
+import ch.nokillswit.infra.config.requireConfigBoolean
 import ch.nokillswit.infra.config.requireConfigInt
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.mail.validatedAppUrlOrigin
@@ -93,15 +94,13 @@ class ToadieConfig(
  * The host is exactly the base URL's host; `toadie.allowedCidrs` is parsed with it (the private ranges that host may resolve to).
  */
 fun readToadieConfig(config: ApplicationConfig, developmentMode: Boolean, mailAppUrl: String?): ToadieConfig {
-    val enabled = config.property("toadie.enabled").getString().trim().toBooleanStrictOrNull()
-        ?: error("Config \"toadie.enabled\" must be true or false")
+    val enabled = requireConfigBoolean(config, "toadie.enabled")
     val resync = requireConfigLong(config, "toadie.resyncIntervalSeconds", MIN_RESYNC_SECONDS, MAX_RESYNC_SECONDS)
     val outboxInterval = requireConfigInt(
         config, "toadie.outbox.intervalSeconds",
         if (developmentMode) MIN_OUTBOX_INTERVAL_SECONDS_DEVELOPMENT else MIN_OUTBOX_INTERVAL_SECONDS, MAX_OUTBOX_INTERVAL_SECONDS,
     )
-    val outboxEnabled = config.property("toadie.outbox.enabled").getString().trim().toBooleanStrictOrNull()
-        ?: error("Config \"toadie.outbox.enabled\" must be true or false")
+    val outboxEnabled = requireConfigBoolean(config, "toadie.outbox.enabled")
     val baseUrl = validatedAppUrlOrigin(
         config.property("toadie.baseUrl").getString().trim(), developmentMode, key = "toadie.baseUrl", owner = "Toadie's",
     )

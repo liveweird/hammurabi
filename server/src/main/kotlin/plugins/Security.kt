@@ -6,6 +6,7 @@ import ch.nokillswit.auth.TOKEN_TYPE_ACCESS
 import ch.nokillswit.auth.TokenBlocklistServiceKey
 import ch.nokillswit.auth.strictLongClaim
 import ch.nokillswit.infra.catchingFailures
+import ch.nokillswit.infra.config.optionalConfigBoolean
 import ch.nokillswit.infra.config.requireConfigLong
 import ch.nokillswit.infra.maskedSecret
 import ch.nokillswit.infra.time.MILLIS_PER_HOUR
@@ -70,8 +71,7 @@ private const val MAX_TOKEN_LIFETIME_SECONDS = 365L * 24 * 3600
 fun Application.configureSecurity() {
     // Fail closed like the sibling gates (http.exposeOpenApi, http.behindProxy): a missing or
     // blank property means the documented default — OFF — never an accidental install.
-    val csrfEnabled = environment.config.propertyOrNull("security.csrf.enabled")?.getString()
-        ?.takeIf { it.isNotBlank() }?.toBoolean() ?: false
+    val csrfEnabled = optionalConfigBoolean(environment.config, "security.csrf.enabled") ?: false
     if (csrfEnabled) {
         install(CSRF) {
             allowOrigin("http://localhost:8090")

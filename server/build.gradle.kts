@@ -76,6 +76,21 @@ application {
     //                          core of the node (k8s sets no CPU limit): 98 -> 38 threads at 18 visible cores. The cost is
     //                          Dispatchers.Default = 2, i.e. at most two bcrypt hashes at a time (login is rare, the rest of
     //                          the work is I/O). Raise it if login latency ever shows queueing.
+    //   - MaxDirectMemorySize=48m : the cap on off-heap buffers (checkup C-ARCH-4, Adder's 48m). Left unset, the JDK allows as much direct
+    //                          memory as the max HEAP (256 MiB here) and Netty derives its own ceiling from the same value, so heap (256)
+    //                          + non-heap (~175) + direct (up to 256) could pass the 512 MiB container limit and the kernel would
+    //                          OOM-kill the pod with no Java exception to show for it. Netty reads this flag, so it needs no
+    //                          `-Dio.netty.maxDirectMemory`. MEASURED on the production image (2026-12-14, a throwaway compose project,
+    //                          `-XX:NativeMemoryTracking=summary`, `jcmd VM.native_memory summary` from a JDK container sharing the
+    //                          pid namespace and /tmp): 100 ADRs with ~90 KB of text each, then 24 concurrent clients for 45 s
+    //                          (~7,000 requests: the 100-row list, the search, one-ADR exports, the bulk ZIP, document PUTs of ~100 KB
+    //                          at the 384 KiB ceiling). NMT "Other" (where direct buffers are counted) was 2.1 MiB idle and never above
+    //                          2.6 MiB under load, sampled every 3-5 s; a second run with `-XX:MaxDirectMemorySize=8m` produced no
+    //                          `OutOfDirectMemoryError` and no ERROR line. Worst case at the cap: 256 + 175 (the ~180 non-heap budget
+    //                          less its ~5 of direct) + 48 = 479 MiB of 512 (33 MiB spare), so 48 is about 18 times the measured peak
+    //                          and the sum still fits; at the cap Netty/the JDK throws OutOfMemoryError "Direct buffer memory" into the
+    //                          one request or connection that asked, a failed call instead of a dead pod. Raise it only with a
+    //                          measurement (and the container limit; JvmMemoryFlagsTest pins the sum).
     //   Not set on purpose: -Xss. The default 1 MiB stack stays (CanonicalJsonTest pins the margin canonicalJson/toString
     //                          can store for a deeply nested payload).
     //   AppCDS is NOT a flag here: the Docker image dumps a class-data-sharing archive and enables it through `ENV SERVER_OPTS`
@@ -96,6 +111,7 @@ application {
         "-XX:MaxHeapFreeRatio=30",
         "-XX:-ShrinkHeapInSteps",
         "-XX:ActiveProcessorCount=2",
+        "-XX:MaxDirectMemorySize=48m",
     )
 }
 

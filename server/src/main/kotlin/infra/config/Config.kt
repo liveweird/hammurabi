@@ -35,7 +35,15 @@ fun requireConfigLong(config: ApplicationConfig, key: String, min: Long, max: Lo
  * else refuses startup in EVERY mode, naming the key and never echoing the value.
  */
 fun requireConfigBoolean(config: ApplicationConfig, key: String): Boolean =
-    config.property(key).getString().toBooleanStrictOrNull() ?: error("Config \"$key\" must be true or false (the value is not echoed)")
+    config.propertyOrNull(key)?.getString()?.toBooleanStrictOrNull()
+        ?: error("Config \"$key\" must be true or false (the value is not echoed)")
+
+/**
+ * The [requireConfigBoolean] sibling for a switch whose documented default is "none": an absent or blank value is `null` (the caller
+ * applies its default, e.g. `http.exposeOpenApi` follows the mode), anything else must be exactly `true` or `false`.
+ */
+fun optionalConfigBoolean(config: ApplicationConfig, key: String): Boolean? =
+    if (config.propertyOrNull(key)?.getString().isNullOrBlank()) null else requireConfigBoolean(config, key)
 
 private fun bounds(min: Long, max: Long, unbounded: Long): String =
     if (max == unbounded) ">= $min" else "between $min and $max"

@@ -17,12 +17,22 @@ function setup() {
   return { wrapper, cancel, invalidate };
 }
 
+/** A promise the test settles by hand, to hold a refresh open and look at what has (not) happened meanwhile. */
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 const adrsPrefix = { queryKey: ["adrs"] };
 const revisionConflict = new ApiError(409, { type: "urn:hammurabi:problem:revision-conflict", status: 409 });
 
 describe("useAdrWrite", () => {
   afterEach(() => {
-    vi.clearAllMocks();
+    // Reset, not just clear: an implementation one test gave the shared toast mock must not leak into the next.
+    vi.resetAllMocks();
   });
 
   test("a success settles local state, refreshes the adrs prefix, marks the conformance summary stale, toasts, then runs afterToast - in that order", async () => {
@@ -50,6 +60,40 @@ describe("useAdrWrite", () => {
     expect(cancel).toHaveBeenCalledWith(adrsPrefix);
     expect(invalidate).toHaveBeenCalledWith(adrsPrefix);
     expect(showSuccessToast).toHaveBeenCalledWith("Saved");
+  });
+
+  test("the toast, afterToast and the success state wait for the refresh to finish", async () => {
+    const { wrapper, invalidate } = setup();
+    const refresh = deferred();
+    invalidate.mockReturnValue(refresh.promise);
+    const afterToast = vi.fn();
+    const { result } = renderHook(() => useAdrWrite({ mutationFn: async () => "ok", successMessage: "Saved", afterToast }), { wrapper });
+
+    act(() => result.current.mutate());
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(adrsPrefix));
+    expect(showSuccessToast).not.toHaveBeenCalled();
+    expect(afterToast).not.toHaveBeenCalled();
+    expect(result.current.isSuccess).toBe(false);
+
+    await act(async () => refresh.resolve());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(showSuccessToast).toHaveBeenCalledWith("Saved");
+    expect(afterToast).toHaveBeenCalledTimes(1);
+  });
+
+  test("conformanceOf marks stale exactly the summary of that ADR, never another's, the records or the ADR prefix", async () => {
+    const { wrapper, invalidate } = setup();
+    const { result } = renderHook(() => useAdrWrite({ mutationFn: async (id: number) => id, successMessage: "Saved", conformanceOf: (_data, id) => id }), { wrapper });
+
+    act(() => result.current.mutate(7));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const summary = invalidate.mock.calls.map(([filters]) => filters).find((filters) => filters?.predicate);
+    const matches = (queryKey: unknown[]) => summary?.predicate?.({ queryKey } as never);
+    expect(matches(["conformance", 7])).toBe(true);
+    expect(matches(["conformance", 8])).toBe(false);
+    expect(matches(["conformance", 7, "records", 1, "ALL", ""])).toBe(false);
+    expect(matches(["adrs", 7])).toBe(false);
   });
 
   test("the success message may be picked from the result and the variables, and the extras are optional", async () => {
@@ -109,6 +153,7 @@ describe("useAdrWrite", () => {
 
   test("refreshOnError refreshes the adrs prefix before the mutation settles as failed - only when it says the page is stale", async () => {
     const { wrapper, invalidate } = setup();
+    const refresh = deferred();
     const { result } = renderHook(
       () => useAdrWrite({ mutationFn: (stale: boolean) => Promise.reject(stale ? revisionConflict : new Error("other")), successMessage: "Saved", refreshOnError: (error) => adrConflict(error, "save") === "revision" }),
       { wrapper },
@@ -118,9 +163,17 @@ describe("useAdrWrite", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(invalidate).not.toHaveBeenCalled();
 
+    act(() => result.current.reset());
+    invalidate.mockReturnValue(refresh.promise);
     act(() => result.current.mutate(true));
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith(adrsPrefix));
-    await waitFor(() => expect(result.current.error).toBe(revisionConflict));
+    // The failure is not shown until the page it shows to be stale has been re-read.
+    expect(result.current.isError).toBe(false);
+    expect(result.current.isPending).toBe(true);
+
+    await act(async () => refresh.resolve());
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBe(revisionConflict);
   });
 
   test("pending is true while the write runs, with its variables, and a reset clears a failure", async () => {

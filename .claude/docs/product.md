@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.5** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie, the `NOT_APPLICABLE` conformance status, an absolute limit on Okta sessions with a warning before it and re-authentication at it, and dormant identities shown as inactive; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.9.6** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie, the `NOT_APPLICABLE` conformance status, an absolute limit on Okta sessions with a warning before it and re-authentication at it, dormant identities shown as inactive, and the checkup's tier 2: per-user export and search shares, typed 409s and stricter settings; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -142,6 +142,10 @@ Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitl
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.9.6 — fairer limits, clearer conflicts, stricter settings (2026-12-14)
+
+The checkup's tier 2, batches 4 and 5 (the user accepted every proposal on 2026-12-13). C-SEC-9: one bulk export per user (on top of the process slots), an export deadline (`ADRS_EXPORT_DEADLINE_SECONDS`, default 300; `export.timeout`), half the full-text search capacity per user, a successor chain at most 100 deep, and `Cache-Control: no-store` on both exports. C-API-4: every remaining `409` is typed (nine new problem URNs, each with its own EN/PL sentence). Bounded name/email filters on users and teams (an over-long one is `400`). C-SEC-8: production refuses plaintext SMTP (new `SMTP_SSL` for implicit TLS), production CORS admits https only and a `*` host refuses startup, COOP/CORP on every answer (the headers move to the Setup phase, so the HTTPS redirect carries them). Strict booleans: every on/off setting is exactly `true`/`false`. C-ARCH-4: k8s `preStop` 5 s and grace 50, `-XX:MaxDirectMemorySize=48m`. C-ARCH-3: the AppCDS list is trained on the ADR routes. The backup drill re-run at V29; axe scans of the Okta screens. No migration.
 
 ### v1.9.5 — Okta sessions warn before they end (2026-12-14)
 

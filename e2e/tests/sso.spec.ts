@@ -367,6 +367,7 @@ async function scanSsoPanel(page: Page, scheme: Scheme, state: "Active" | "Inact
     }
     await login(page);
     await page.goto(`/users/${user.id}/edit`);
+    await expect(page.getByRole("heading", { name: "Edit user" })).toBeVisible();
     await expect(page.getByText("Single sign-on", { exact: true })).toBeVisible();
     await expect(page.getByText(user.subject, { exact: true })).toBeVisible();
     await expect(page.getByText(state, { exact: true })).toBeVisible();

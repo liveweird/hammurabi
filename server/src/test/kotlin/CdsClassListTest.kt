@@ -11,8 +11,10 @@ import kotlin.test.assertTrue
  * costs startup and the metaspace the archive would have saved, so this is a tripwire for gross drift: the file keeps
  * the canonical shape `scripts/cds-classlist.mjs` writes, and most of the application classes it names still exist.
  * Falling below [MIN_APP_CLASSES_STILL_PRESENT] means a rename/refactor wave: rerun the script (its header says how).
- * The list is only as good as the workload the script trained it on (checkup C-ARCH-3: it once held no class of the ADR, notification,
- * lens or tag packages, so those features started cold), so it also names at least one class of EVERY main package.
+ * The list is only as good as the workload `scripts/cds-classlist.mjs` trained it on (checkup C-ARCH-3: it once held no class of the ADR,
+ * notification, lens or tag packages, so those features started cold). Two guards: every main package names at least one class, and
+ * every feature area names one class only its ROUTES load ([WORKLOAD_ONLY_CLASSES]; boot already loads other classes of the same
+ * package, so the package floor alone would pass a list trained on no feature request at all).
  */
 class CdsClassListTest {
     private val lines: List<String> = locate("cds/classlist.txt", "server/cds/classlist.txt").readLines()
@@ -74,11 +76,30 @@ class CdsClassListTest {
         )
     }
 
+    @Test
+    fun `the classes only a feature request loads are listed`() {
+        val unlisted = WORKLOAD_ONLY_CLASSES.filterNot { it in classes }
+        assertTrue(
+            unlisted.isEmpty(),
+            "the training workload of `scripts/cds-classlist.mjs` no longer reaches $unlisted: a route it calls was removed or renamed, " +
+                "or the workload stopped exercising the feature; fix the workload and regenerate with `node scripts/cds-classlist.mjs`",
+        )
+    }
+
     private companion object {
         val CLASS_NAME = Regex("\\S+")
         const val MIN_CLASSES = 5_000
         const val MIN_APP_CLASSES = 300
         const val MIN_AREAS = 10
+
+        /** One service per feature area that is only constructed or called when a request of that feature is served. */
+        val WORKLOAD_ONLY_CLASSES = listOf(
+            "ch/nokillswit/adrs/AdrOverviewService",
+            "ch/nokillswit/adrs/AdrMyWorkService",
+            "ch/nokillswit/lenses/LensService",
+            "ch/nokillswit/notifications/NotificationService",
+            "ch/nokillswit/tags/TagCategoryService",
+        )
         const val MIN_APP_CLASSES_STILL_PRESENT = 0.85
     }
 }

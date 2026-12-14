@@ -81,6 +81,7 @@ const tokens = new Map(); // the ADR workload's people, by email; `token` stays 
 // `opts.as` calls as that person (default: the administrator), `opts.revision` sends X-Expected-Revision, `opts.raw` skips the JSON parse.
 const call = async (method, path, body, opts = {}) => {
   const bearer = opts.as ? tokens.get(opts.as) : token;
+  if (opts.as && !bearer) throw new Error(`no session for ${opts.as}: only the people who act in the ADR workload log in`);
   const res = await fetch(`${base}${path}`, {
     method,
     headers: {
@@ -138,11 +139,10 @@ try {
   log("workload: the ADR domain (tags, ADRs, lifecycle, discussion, successor, lenses, search, exports, the bell)");
   const PASSWORD = "cds-training-pass-1";
   const people = {};
-  for (const key of ["driver", "approver", "contributor", "informed"]) {
+  for (const key of ["driver", "approver", "contributor", "informed"]) { // the Informed person only receives: it never logs in
     const email = `cds-${key}@hammurabi.local`;
     const created = must(await call("POST", "/api/v1/users", { name: `CDS ${key}`, email, password: PASSWORD, roles: [], language: "en" }), `creating ${key}`);
-    const login = must(await call("POST", "/api/v1/login", { email, password: PASSWORD }), `${key} login`);
-    tokens.set(email, login.token);
+    if (key !== "informed") tokens.set(email, must(await call("POST", "/api/v1/login", { email, password: PASSWORD }), `${key} login`).token);
     people[key] = { id: created.id, email };
   }
   const driver = people.driver.email;
@@ -191,24 +191,26 @@ try {
   const lens = must(await call("POST", "/api/v1/lenses", { name: "cds lens", visibility: "PRIVATE", filters: { status: ["ACTIVE"], tag: ["cds-one"] } }, { as: driver }), "creating the lens");
   must(await call("POST", "/api/v1/lenses", { name: "cds public lens", visibility: "PUBLIC", filters: { hasOpenIssues: false } }, { as: approver }), "creating the public lens");
   must(await call("PUT", `/api/v1/lenses/${lens.id}`, { name: "cds lens renamed", visibility: "PRIVATE", filters: { status: ["ACTIVE", "IN_REVIEW"] } }, { as: driver }), "updating the lens");
+  // Every read of the sweep has its EXPECTED status (200, except the two refusals the people's roles make): any other answer fails the
+  // run, so a route broken for every user can never hide behind a share of 2xx. A private lens is its creator's alone (404 for the others),
+  // and the switches are the account's own (403 for the others).
   const adrReads = [
     "/api/v1/adrs", "/api/v1/adrs?status=ACTIVE&status=IN_REVIEW&sort=-number", "/api/v1/adrs?sort=status,-updatedAt&pageSize=5", "/api/v1/adrs?tag=cds-one&q=zolw",
     "/api/v1/adrs?text=zolw&sort=relevance", `/api/v1/adrs?participantId=${people.approver.id}&participantRole=APPROVER`, "/api/v1/adrs?hasSuccessor=true&hasOpenIssues=false",
     "/api/v1/adrs?expiresBefore=2100-01-01", "/api/v1/adrs/overview", "/api/v1/adrs/my-work", `/api/v1/adrs/${first.id}/events`, `/api/v1/adrs/${first.id}/discussion?kind=QUESTION&state=ANSWERED`,
-    "/api/v1/lenses", `/api/v1/lenses/${lens.id}`, "/api/v1/lenses?mine=true", "/api/v1/tag-categories", "/api/v1/users/directory?q=cds", "/api/v1/notifications", "/api/v1/notifications?seen=false",
-    `/api/v1/users/${people.approver.id}/notification-preferences`,
-  ];
-  const adrStatuses = {};
+    "/api/v1/lenses", ["GET", `/api/v1/lenses/${lens.id}`, { [approver]: 404, [contributor]: 404 }], "/api/v1/lenses?mine=true", "/api/v1/tag-categories", "/api/v1/users/directory?q=cds", "/api/v1/notifications", "/api/v1/notifications?seen=false",
+    ["GET", `/api/v1/users/${people.approver.id}/notification-preferences`, { [driver]: 403, [contributor]: 403 }],
+  ].map((r) => (typeof r === "string" ? ["GET", r, {}] : r));
+  const mismatches = [];
   for (const as of [driver, approver, contributor]) {
-    for (const p of adrReads) {
-      const { status } = await call("GET", p, undefined, { as });
-      adrStatuses[status] = (adrStatuses[status] ?? 0) + 1;
+    for (const [method, path, exceptions] of adrReads) {
+      const { status } = await call(method, path, undefined, { as });
+      const expected = exceptions[as] ?? 200;
+      if (status !== expected) mismatches.push(`${as} ${method} ${path} answered ${status}, expected ${expected}`);
     }
   }
-  log(`ADR reads answered ${JSON.stringify(adrStatuses)}`);
-  const adrAnswered = Object.values(adrStatuses).reduce((a, b) => a + b, 0);
-  const adrGood = Object.entries(adrStatuses).filter(([code]) => code.startsWith("2")).reduce((a, [, n]) => a + n, 0);
-  if (adrGood / adrAnswered < MIN_READ_SUCCESS) fail(`only ${adrGood} of ${adrAnswered} ADR reads answered 2xx (need ${MIN_READ_SUCCESS * 100} %): ${JSON.stringify(adrStatuses)}`);
+  if (mismatches.length > 0) fail(`${mismatches.length} of ${adrReads.length * 3} ADR reads answered otherwise than expected:\n${mismatches.join("\n")}`);
+  log(`all ${adrReads.length * 3} ADR reads answered as expected`);
   const bell = must(await call("GET", "/api/v1/notifications", undefined, { as: approver }), "reading the approver's bell");
   if (!(bell.items?.length > 0)) throw new Error("the approver's bell is empty: the workload made no notice");
   must(await call("POST", `/api/v1/notifications/${bell.items[0].id}/seen`, undefined, { as: approver }), "marking one notice seen");

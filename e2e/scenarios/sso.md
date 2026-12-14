@@ -90,6 +90,42 @@
 2. The user signs out and the seed administrator (never linkable) signs in with the password.
    - *Expected*: the provider button is still offered on the login page and the administrator is signed in.
 
+## Scenario: the login page with the Okta button has no WCAG A/AA violations
+
+1. A visitor opens `/login` on the SSO stack, where **Sign in with Okta** sits beside the password form (light scheme).
+   - *Expected*: both buttons are visible, the page renders in the light scheme, and an axe scan (WCAG 2.0/2.1 A and AA, `color-contrast`
+     included, no rule waived: the same tags as `accessibility.spec.ts`) finds no violation.
+
+## Scenario: the Single sign-on panel of a linked user, Active, has no WCAG A/AA violations
+
+1. In the light scheme the administrator opens the Edit user page of a throwaway account whose identity is linked.
+   - *Expected*: the Single sign-on panel shows the subject, the **Active** badge and **Remove identity**; the page renders in the light scheme.
+   - *Expected*: an axe scan of the whole page (the panel has no landmark of its own) finds no violation.
+
+## Scenario: the Single sign-on panel of a linked administrator, Inactive, has no WCAG A/AA violations
+
+1. The account is made an administrator first. In the light scheme the administrator opens its Edit user page; the identity is linked.
+   - *Expected*: the Single sign-on panel shows the subject, the **Inactive** badge, the sentence "This account is an administrator.", and **Remove identity**; the page renders in the light scheme.
+   - *Expected*: an axe scan of the whole page (the panel has no landmark of its own) finds no violation.
+
+## Scenario: the login page with the Okta button has no WCAG A/AA violations in the dark scheme
+
+1. A visitor opens `/login` on the SSO stack, where **Sign in with Okta** sits beside the password form (dark scheme).
+   - *Expected*: both buttons are visible, the page renders in the dark scheme, and an axe scan (WCAG 2.0/2.1 A and AA, `color-contrast`
+     included, no rule waived: the same tags as `accessibility.spec.ts`) finds no violation.
+
+## Scenario: the Single sign-on panel of a linked user, Active, has no WCAG A/AA violations in the dark scheme
+
+1. In the dark scheme the administrator opens the Edit user page of a throwaway account whose identity is linked.
+   - *Expected*: the Single sign-on panel shows the subject, the **Active** badge and **Remove identity**; the page renders in the dark scheme.
+   - *Expected*: an axe scan of the whole page (the panel has no landmark of its own) finds no violation.
+
+## Scenario: the Single sign-on panel of a linked administrator, Inactive, has no WCAG A/AA violations in the dark scheme
+
+1. The account is made an administrator first. In the dark scheme the administrator opens its Edit user page; the identity is linked.
+   - *Expected*: the Single sign-on panel shows the subject, the **Inactive** badge, the sentence "This account is an administrator.", and **Remove identity**; the page renders in the dark scheme.
+   - *Expected*: an axe scan of the whole page (the panel has no landmark of its own) finds no violation.
+
 ## Not covered here (and why)
 
 - **The provider's own pages** (a real Okta tenant, its MFA, its session): the stub trusts what is typed; the protocol's edges (state,

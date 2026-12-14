@@ -462,14 +462,18 @@ default `hammurabi`/`hammurabi`; the value is word-split on purpose):
   (`hammurabi-backup-drill`, own containers and volume, ports 8592 / 5943 / 8536, the pattern of `scripts/cds-classlist.mjs`; it never touches
   the default project: one `compose()` helper hard-codes `-p`, and each script call asserts the drill's `HAMMURABI_PG_EXEC` and the container's
   compose label first). It seeds through the API (users, a team, a tag category, an accented-name ADR taken to `ACTIVE` with participants, a
-  comment, a lens), fingerprints the database (row counts per table, the Flyway maximum, md5 of the ordered `users`, `adrs`, `adr_events`),
-  backs up (mode `0600`, a second run to the same path refuses), proves the restore refuses while the app runs and over a non-empty database,
-  drops the volume, restores into a fresh Postgres (the fingerprint is equal, taken before the app starts because telemetry writes at boot),
-  starts the app (`Flyway applied 0 migration(s)`, both logins, `GET /adrs?text=zolw` finds the accented ADR, a duplicate name is `409`, a new
-  ADR takes the next number), runs `--replace` over a database AHEAD of the dump (an extra table with a foreign key into `adrs`, an extra ADR, a fake
-  higher Flyway row: afterwards exactly the dump), and a forward migration from V21 after removing the V22 column in the drill database.
-  The boot applies V22, the original comment starts at revision 1, and a guarded delete advances it to revision 2. A notice-making
-  ADR write also succeeds. The drill exits non-zero at the first failed assertion and takes
+  comment, a lens, and, in SQL because the drill stack has neither Okta nor Toadie on, an SSO identity on a user (V29), a scope, enforcement and
+  override on the ADR (V23) and an approved, extended waiver with its reminder marker (V26-V28)), fingerprints the database (row counts per table,
+  the Flyway maximum, md5 of the ordered `users`, `adrs`, `adr_events`, `adr_waivers`), backs up (mode `0600`, a second run to the same path refuses),
+  proves the restore refuses while the app runs and over a non-empty database, drops the volume, restores into a fresh Postgres (the fingerprint is
+  equal, taken before the app starts because telemetry writes at boot; the identity, the scope and enforcement, the waiver with its decision,
+  extension and marker, and the constraints and unique indexes of V26 and V29 are asserted back), starts the app (`Flyway applied 0 migration(s)`,
+  both logins, `GET /users/{id}/sso` serves the identity, the restored pair CHECK and unique identity index still refuse a bad row,
+  `GET /adrs?text=zolw` finds the accented ADR, a duplicate name is `409`, a new ADR takes the next number), runs `--replace` over a database AHEAD
+  of the dump (an extra table with a foreign key into `adrs`, an extra ADR, a fake higher Flyway row: afterwards exactly the dump), and a forward
+  migration from the NEWEST migration's predecessor (V28 since 2026-12-14: V29's columns, CHECK and index are undone by hand in the drill database,
+  the dump restored, and the boot logs `Flyway applied 1 migration(s)`, recreates them, leaves every account unlinked and keeps the waiver). A
+  notice-making ADR write also succeeds. The drill exits non-zero at the first failed assertion and takes
   the project down (`down -v`; an image the drill built itself goes with it, one passed with `--image` is yours and stays), also on Ctrl-C or SIGTERM. In a git worktree build the image from a scratch clone and pass `--image`. Repeat the
   drill after a migration that adds a schema or an extension, and repoint its forward step (`FORWARD` in the script) at the newest migration.
 - **Drilled** 2026-11-21, on the 1.2.0 tree (V1-V21, image built from a scratch clone of the commit before this one): `node scripts/db-drill.mjs` exited 0 with 32
@@ -479,3 +483,10 @@ default `hammurabi`/`hammurabi`; the value is word-split on purpose):
   leftover extension, `--replace`; the namespace is gone). Append a dated entry on every repeat; a failing drill is a failing backup.
 - **Drilled** 2026-11-21 on the review follow-up tree (V1–V22). `node scripts/db-drill.mjs` passed 34 assertions on the disposable
   Compose stack, including restoring a populated V21 database, applying V22 and deleting the backfilled entry with its revision.
+- **Drilled** 2026-12-14 (checkup tier 2, after 1.9.5) on the V1-V29 tree, image built from a scratch copy of the working tree:
+  `node scripts/db-drill.mjs --image hammurabi-cds-after:t` exited 0 with 44 assertions, steps 1 to 9, compose path only. New since the
+  1.2.0 entries: the drill's forward step was repointed from V26 to V29 (it had been repointed to V26 without a record here; the forward step
+  goes stale with every migration, which is the case for the nightly drill filed in `BACKLOG.md`), and the seed and the restore assertions now
+  cover the newest tables and columns: the SSO identity (`users.sso_issuer`/`sso_subject`, `ck_users_sso_identity_pair`,
+  `uq_users_sso_identity`), the "Applies to" scope, enforcement and overrides, and the waiver with its extension and reminder marker
+  (`adr_waivers`, `adr_waiver_reminders`, `adrs.waiver_revision`), with `md5` of `adr_waivers` in the fingerprint. The Kubernetes path was not run again.

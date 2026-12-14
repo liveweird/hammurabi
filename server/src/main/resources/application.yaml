@@ -260,10 +260,13 @@ adrs:
     reminderDays: "$ADRS_WAIVERS_REMINDER_DAYS:7"
   # The Markdown export (adrs/AdrExportRoutes.kt, `.claude/docs/adr-model.md` "Export"). `maxAdrs` is the most ADRs one bulk export holds (a
   # filter matching more is a 400, never a truncation), 1..5000; `maxConcurrent` is how many bulk exports one process streams at once (the
-  # next one is a 429 `export-busy`: a slow reader holds a blocking IO thread), 1..16.
+  # next one is a 429 `export-busy`: a slow reader holds a blocking IO thread), 1..16; one user holds at most ONE of the slots (a second export
+  # of the same account is the same 429). `deadlineSeconds` is how long one archive may stream (1..3600): past it a watchdog cancels the
+  # stream, audits `export.timeout` and frees the slots, so a reader that stopped reading cannot hold one for ever.
   export:
     maxAdrs: "$ADRS_EXPORT_MAX_ADRS:500"
     maxConcurrent: "$ADRS_EXPORT_MAX_CONCURRENT:2"
+    deadlineSeconds: "$ADRS_EXPORT_DEADLINE_SECONDS:300"
   # The decision log (adrs/AdrOverviewRoutes.kt, `adr-model.md` "Overview"): "expiring soon" lists the ACTIVE ADRs whose last day in force
   # is within this many days of today (UTC), overdue ones included; 1..365.
   overview:

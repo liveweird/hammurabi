@@ -25,7 +25,8 @@
     "tagsDuplicate": "Tags must not repeat"
   },
   "saveForbidden": "Only administrators can edit tag categories",
-  "saveConflict": "The category name or one of its tags is already in use",
+  "saveConflict": "The category name is already in use",
+  "saveTagOwned": "One of these tags already belongs to another category. A tag lives in one category only: take it out of the other category first.",
   "saveInvalid": "One or more fields are invalid",
   "saveStale": "Another administrator changed this category after you opened it. Your edit was not saved: close this dialog and open the category again to see the latest version.",
   "saveGone": "This category no longer exists — reload the page",

@@ -4,14 +4,18 @@
 //
 //   node scripts/db-drill.mjs [--image <tag>] [--keep]
 //
-// Steps: (1) up, seed (users, a team, a tag category, an accented-name ADR taken to ACTIVE with participants, a comment, a lens);
-// (2) fingerprint (row counts of every public and ops table, the Flyway maximum, md5 of ordered users/adrs/adr_events);
+// Steps: (1) up, seed (users, a team, a tag category, an accented-name ADR taken to ACTIVE with participants, a comment, a lens, and,
+// straight in SQL because the drill stack has neither Okta nor Toadie on: an SSO identity on a user (V29), an "Applies to" scope, enforcement
+// and override on the ADR (V23), an approved and extended waiver with its reminder marker (V26-V28));
+// (2) fingerprint (row counts of every public and ops table, the Flyway maximum, md5 of ordered users/adrs/adr_events/adr_waivers);
 // (3) backup: mode 0600, a second run to the same path refuses; (4) restore refuses while the app runs, and refuses a non-empty
 // database, changing nothing; (5) `down -v`, Postgres only, restore, the fingerprint is equal (taken before the app starts: the app
-// writes telemetry at boot); (6) start the app: "Flyway applied 0 migration(s)", both logins work, the accented ADR is found by
-// `text=zolw`, a duplicate name is 409, a new ADR takes the next number, a live backup works; (7) `--replace` over a database AHEAD of
-// the dump (an extra table with a foreign key into adrs, a fake higher Flyway row, an extra ADR): afterwards exactly the dump;
-// (8) the forward migration: a V25-shaped database (V26's waiver table and `adrs.waiver_revision` dropped), dump, restore, start: one migration applied;
+// writes telemetry at boot) and the newest shapes came back whole (the SSO identity with its pair CHECK and unique index, the waiver with
+// its extension and reminder marker, the scope, enforcement and overrides); (6) start the app: "Flyway applied 0 migration(s)", both logins
+// work, the identity is served, the accented ADR is found by `text=zolw`, a duplicate name is 409, a new ADR takes the next number, a live
+// backup works; (7) `--replace` over a database AHEAD of the dump (an extra table with a foreign key into adrs, a fake higher Flyway row,
+// an extra ADR): afterwards exactly the dump; (8) the forward migration: a V28-shaped database (V29's identity columns, CHECK and index
+// dropped), dump, restore, start: one migration applied, the columns back and empty;
 // (9) tear down.
 //
 // By default it BUILDS the image from the working tree under its own project (`docker compose -p hammurabi-backup-drill build app`).
@@ -49,16 +53,22 @@ const override = join(work, "compose.override.yaml");
 const PASSWORD = "hammurabi-drill-1";
 const ACCENTED_NAME = "Żółw jako wzorzec trwałości";
 // The forward-migration step (8) models the newest migration as "not yet applied": it undoes this one by hand. When a newer migration
-// lands, repoint the shape and version at it (the step asserts the migration directory ends exactly at this version). V26 is a whole new
-// table PLUS a column on `adrs`, so undoing it is dropping the table and then the column (`undoExtra`, `adrs.waiver_revision` with its
-// CHECK); `columns` is the table shape the migration must restore, and the column must come back as 0 on every restored ADR.
+// lands, repoint the shape and version at it (the step asserts the migration directory ends exactly at this version). V29 adds two
+// nullable columns to `users`, a pair CHECK and a partial unique index, so undoing it is dropping the index and then the constraint and the
+// columns (`undo`); `columns` are the columns the migration must restore and `constraints`/`indexes` the objects it must recreate.
 const FORWARD = {
-  version: 26,
-  table: "adr_waivers",
-  columns: "id,adr_id,blueprint,identifier,entity_key,entity_title,reason,requested_until,state,requested_by,requested_at,decided_by,decided_at,decision_note,until,marked_as_deleted,deleted_at",
-  undoExtra: "ALTER TABLE adrs DROP COLUMN waiver_revision;",
-  extraColumn: { table: "adrs", name: "waiver_revision" },
+  version: 29,
+  table: "users",
+  columns: ["sso_issuer", "sso_subject"],
+  constraints: ["ck_users_sso_identity_pair"],
+  indexes: ["uq_users_sso_identity"],
+  undo: "DROP INDEX uq_users_sso_identity; ALTER TABLE users DROP CONSTRAINT ck_users_sso_identity_pair, DROP COLUMN sso_issuer, DROP COLUMN sso_subject;",
 };
+const SSO_ISSUER = "https://drill.example.com/oauth2/default";
+const SSO_SUBJECT = "drill-okta-subject";
+const SCOPE_QUERY = 'blueprint = "service"';
+const ENFORCEMENT = '{"mode":"MANUAL","manual":{"cadenceDays":30,"instructions":"Check the north fence."}}';
+const OVERRIDES = '[{"entity":{"blueprint":"service","identifier":"checkout"},"mode":"MANUAL","manual":{"cadenceDays":14,"instructions":"By hand."}}]';
 
 writeFileSync(
   override,
@@ -120,6 +130,7 @@ FROM information_schema.tables WHERE table_schema IN (${schemas.map((s) => `'${s
 SELECT 'md5:users=' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY id)), '') FROM users t;
 SELECT 'md5:adrs=' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY id)), '') FROM adrs t;
 SELECT 'md5:adr_events=' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY id)), '') FROM adr_events t;
+SELECT 'md5:adr_waivers=' || coalesce(md5(string_agg(t::text, E'\\n' ORDER BY id)), '') FROM adr_waivers t;
 `);
 
 let tokens = new Map();
@@ -240,6 +251,18 @@ try {
   await move(users.approver.email, first.id, "ACTIVE");
   must(await call(driver, "POST", "/lenses", { name: "drill lens", visibility: "PRIVATE", filters: { status: ["ACTIVE"] } }), "creating the lens");
   check((await adr(driver, first.id)).status === "ACTIVE", `step 1: the seeded ADR ${first.key} is ACTIVE with two participants, a tag, a comment and a lens beside it`);
+  // The newest shapes (V23, V26-V29), written in SQL: this stack has no Okta (assigning an identity answers 409) and no Toadie (a waiver
+  // request and an enforcement need it), and what the drill proves is that the rows survive a dump, not how they were made.
+  psql(`
+UPDATE users SET sso_issuer = '${SSO_ISSUER}', sso_subject = '${SSO_SUBJECT}' WHERE id = ${users.driver.id};
+UPDATE adrs SET scope_query = '${SCOPE_QUERY}', enforcement = '${ENFORCEMENT}', overrides = '${OVERRIDES}', waiver_revision = 2 WHERE id = ${first.id};
+INSERT INTO adr_waivers (adr_id, blueprint, identifier, entity_key, entity_title, reason, requested_until, state, requested_by, requested_at,
+    decided_by, decided_at, decision_note, until, extended_by, extended_at, extension_note)
+  VALUES (${first.id}, 'service', 'checkout', 'service checkout', 'Checkout service', 'Migrating off the old fence.', '2099-06-30', 'APPROVED', ${users.contributor.id}, 1700000000000,
+    ${users.approver.id}, 1700000100000, 'Fine until summer.', '2099-06-30', ${users.approver.id}, 1700000200000, 'One more month.');
+INSERT INTO adr_waiver_reminders (waiver_id, until, sent_at) SELECT id, until, 1700000300000 FROM adr_waivers WHERE adr_id = ${first.id};
+`);
+  check(psql(`SELECT count(*) FROM adr_waivers WHERE adr_id = ${first.id} AND state = 'APPROVED'`) === "1", "step 1: an approved, extended waiver with its reminder marker, an SSO identity and an enforcement are seeded");
 
   // ---- 2. fingerprint (app stopped: nothing writes between the fingerprint and the dump)
   log("step 2: fingerprint");
@@ -283,7 +306,26 @@ try {
   compose("up", "-d", "--wait", "postgres");
   const r3 = script("db-restore.sh", [dump]);
   check(r3.status === 0 && r3.out.includes(`schema at Flyway version ${latest}`), `step 5: db-restore.sh restored into the empty database (Flyway ${latest})`);
-  check(fingerprint(["public", "ops"]) === before, "step 5: the restored fingerprint equals the original (counts, Flyway version, md5 of users, adrs, adr_events)");
+  check(fingerprint(["public", "ops"]) === before, "step 5: the restored fingerprint equals the original (counts, Flyway version, md5 of users, adrs, adr_events, adr_waivers)");
+  check(
+    psql(`SELECT sso_issuer || '|' || sso_subject FROM users WHERE id = ${users.driver.id}`) === `${SSO_ISSUER}|${SSO_SUBJECT}` &&
+      psql("SELECT count(*) FROM users WHERE sso_subject IS NOT NULL") === "1",
+    "step 5: the SSO identity of the one linked user came back (issuer and subject; nobody else is linked)",
+  );
+  check(
+    psql(`SELECT scope_query = '${SCOPE_QUERY}' AND enforcement = '${ENFORCEMENT}' AND overrides = '${OVERRIDES}' AND waiver_revision = 2 FROM adrs WHERE id = ${first.id}`) === "t",
+    "step 5: the ADR's scope, enforcement, overrides and waiver revision came back whole",
+  );
+  check(
+    psql(`SELECT w.state = 'APPROVED' AND w.until = '2099-06-30' AND w.extension_note = 'One more month.' AND w.extended_by = ${users.approver.id}
+      AND w.decided_by = ${users.approver.id} AND r.until = w.until AND r.sent_at = 1700000300000
+      FROM adr_waivers w JOIN adr_waiver_reminders r ON r.waiver_id = w.id WHERE w.adr_id = ${first.id}`) === "t",
+    "step 5: the approved waiver came back with its decision, its extension and its reminder marker",
+  );
+  const hasConstraint = (name) => psql(`SELECT count(*) FROM pg_constraint WHERE conname = '${name}'`) === "1";
+  const hasIndex = (name) => psql(`SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = '${name}'`) === "1";
+  check(hasConstraint("ck_users_sso_identity_pair") && hasIndex("uq_users_sso_identity") && hasConstraint("ck_adr_waivers_extension") && hasIndex("uq_adr_waivers_requested"),
+    "step 5: the SSO pair CHECK, the unique identity index and the waiver table's extension CHECK and pending-request index are in the restored schema");
 
   // ---- 6. the app on the restored database
   log("step 6: start the app on the restored database");
@@ -300,6 +342,25 @@ try {
   const live = join(work, "live.dump");
   const b3 = script("db-backup.sh", [live]);
   check(b3.status === 0 && mode(live) === "600", "step 6: a live backup (the app running) works");
+  const identity = must(await call("admin@hammurabi.local", "GET", `/users/${users.driver.id}/sso`), "reading the SSO identity");
+  check(
+    identity.identity?.subject === SSO_SUBJECT && identity.identity?.issuer === SSO_ISSUER && identity.identity?.inactiveReasons?.includes("SSO_DISABLED"),
+    "step 6: GET /users/{id}/sso serves the restored identity, Inactive because this stack has no Okta",
+  );
+  // The restored constraints still refuse what they must (psql throws on a refused statement; nothing changes).
+  const refused = (sql, constraint) => {
+    try {
+      psql(sql);
+      return false;
+    } catch (e) {
+      return String(e.message).includes(constraint);
+    }
+  };
+  check(refused(`UPDATE users SET sso_issuer = 'https://other.example.com' WHERE id = ${users.approver.id}`, "ck_users_sso_identity_pair"), "step 6: an issuer without a subject is refused by the restored pair CHECK");
+  check(
+    refused(`UPDATE users SET sso_issuer = '${SSO_ISSUER}', sso_subject = '${SSO_SUBJECT}' WHERE id = ${users.approver.id}`, "uq_users_sso_identity"),
+    "step 6: the same identity on a second account is refused by the restored unique index",
+  );
 
   // ---- 7. --replace over a database AHEAD of the dump
   log("step 7: --replace over a database ahead of the dump");
@@ -318,19 +379,20 @@ INSERT INTO flyway_schema_history (installed_rank, version, description, type, s
   await startApp();
   check(appLog().includes("Flyway applied 0 migration(s)"), "step 7: the app boots on the replaced database, applying 0 migrations");
 
-  // ---- 8. forward migration: a V25-shaped database restored into a newer app
+  // ---- 8. forward migration: a V28-shaped database restored into a newer app
   log(`step 8: forward migration (V${FORWARD.version} undone by hand, then applied on boot)`);
   check(latest === FORWARD.version, `step 8: the newest migration is V${latest}, the one this step models (a newer one: repoint FORWARD at it)`);
   stopApp();
-  psql(`DROP TABLE ${FORWARD.table}; ${FORWARD.undoExtra} DELETE FROM flyway_schema_history WHERE version = '${FORWARD.version}';`);
-  const hasExtraColumn = () =>
-    psql(`SELECT EXISTS (SELECT FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = '${FORWARD.extraColumn.table}' AND column_name = '${FORWARD.extraColumn.name}')`) === "t";
+  psql(`${FORWARD.undo} DELETE FROM flyway_schema_history WHERE version = '${FORWARD.version}';`);
+  const columnsOf = () =>
+    psql(`SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '') FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = '${FORWARD.table}' AND column_name IN (${FORWARD.columns.map((c) => `'${c}'`).join(",")})`);
   check(
-    psql(`SELECT to_regclass('public.${FORWARD.table}') IS NULL`) === "t" &&
-      !hasExtraColumn() &&
+    columnsOf() === "" &&
+      FORWARD.constraints.every((c) => !hasConstraint(c)) &&
+      FORWARD.indexes.every((i) => !hasIndex(i)) &&
       psql(`SELECT count(*) = 0 FROM flyway_schema_history WHERE version = '${FORWARD.version}'`) === "t",
-    `step 8: the older shape has no ${FORWARD.table}, no ${FORWARD.extraColumn.table}.${FORWARD.extraColumn.name} and no Flyway row for V${FORWARD.version}`,
+    `step 8: the older shape has none of ${FORWARD.columns.map((c) => `${FORWARD.table}.${c}`).join(", ")}, ${FORWARD.constraints.join(", ")}, ${FORWARD.indexes.join(", ")} and no Flyway row for V${FORWARD.version}`,
   );
   const old = join(work, "old.dump");
   check(script("db-backup.sh", [old]).status === 0, "step 8: dumped the older-shaped database");
@@ -341,16 +403,12 @@ INSERT INTO flyway_schema_history (installed_rank, version, description, type, s
   await startApp();
   check(appLog().includes(`Flyway applied 1 migration(s); schema at version ${latest}`), `step 8: the app log says 'Flyway applied 1 migration(s); schema at version ${latest}'`);
   check(
-    psql(`SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = '${FORWARD.table}'`) === FORWARD.columns,
-    `step 8: V${FORWARD.version} created ${FORWARD.table} (${FORWARD.columns})`,
+    columnsOf() === [...FORWARD.columns].sort().join(",") && FORWARD.constraints.every(hasConstraint) && FORWARD.indexes.every(hasIndex),
+    `step 8: V${FORWARD.version} created ${FORWARD.columns.map((c) => `${FORWARD.table}.${c}`).join(", ")}, ${FORWARD.constraints.join(", ")} and ${FORWARD.indexes.join(", ")}`,
   );
-  // The table is additive: nothing is in it (no one asked for a waiver). The new column came back on the restored ADRs at its default 0.
-  check(psql(`SELECT count(*) = 0 FROM ${FORWARD.table}`) === "t", `step 8: ${FORWARD.table} starts empty`);
-  check(
-    hasExtraColumn() && psql(`SELECT count(*) > 0 AND bool_and(${FORWARD.extraColumn.name} = 0) FROM ${FORWARD.extraColumn.table}`) === "t",
-    `step 8: V${FORWARD.version} restored ${FORWARD.extraColumn.table}.${FORWARD.extraColumn.name} as 0 on every restored ADR`,
-  );
+  // The columns are nullable and additive: every restored account reads as not linked.
+  check(psql(`SELECT count(*) > 0 AND bool_and(sso_issuer IS NULL AND sso_subject IS NULL) FROM ${FORWARD.table}`) === "t", `step 8: V${FORWARD.version} left every restored account unlinked (both identity columns NULL)`);
+  check(psql("SELECT count(*) FROM adr_waivers WHERE state = 'APPROVED'") === "1", "step 8: the waiver the older dump held (V26-V28) is untouched by the migration");
   must(await login(users.contributor.email, PASSWORD), "contributor login after the forward migration");
   const kept = await call(users.contributor.email, "GET", `/adrs/${first.id}`);
   check(kept.status === 200, `step 8: an ADR restored from the older dump reads after the migration (was ${kept.status})`);

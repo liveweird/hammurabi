@@ -1,6 +1,7 @@
 package ch.nokillswit.tags
 
 import ch.nokillswit.authz.ConflictException
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.db.SoftDeletable
 import ch.nokillswit.infra.db.active
 import ch.nokillswit.infra.db.lockingTransaction
@@ -87,7 +88,7 @@ class TagCategoryService(private val database: R2dbcDatabase) {
                 }
                 !row[tags.markedAsDeleted] && row[tags.categoryId].value != categoryId -> {
                     val owner = categories.selectAll().where { categories.id eq row[tags.categoryId] }.toList().single()[categories.name]
-                    throw ConflictException("Tag '$name' already belongs to category '$owner'")
+                    throw ConflictException("Tag '$name' already belongs to category '$owner'", ProblemTypes.TAG_OWNED)
                 }
                 row[tags.markedAsDeleted] || row[tags.categoryId].value != categoryId -> tags.update({ tags.id eq row[tags.id] }) {
                     it[tags.categoryId] = categoryId

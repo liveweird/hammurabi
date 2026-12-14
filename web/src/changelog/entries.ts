@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.9.5",
+    date: "2026-12-14",
+    en: `**Hammurabi 1.9.5 — Okta sessions warn before they end.**
+
+- **A warning before an Okta session ends.** A session started with Okta still ends 12 hours after you signed in. Five minutes before that, an orange notice at the top of every page says when, so you can save your work; once the time has passed it says the session has ended. The sign-in page that follows says your session reached its time limit, in every tab you had open.
+- **At the limit, Okta asks for your credentials again.** Hammurabi now asks Okta for a sign-in no older than the session limit and refuses an older one, so an Okta browser session that has been open all day can no longer sign you straight back in.
+- **For administrators:** an Okta link that cannot be used right now (Okta sign-in is off, the provider changed, the account is an administrator or uses email two-step sign-in) stays on the account and shows as **Inactive** in the *Single sign-on* panel, with the reason. It works again when the reason goes away; remove it if that should not happen.
+- **Easier to read:** filled buttons and coloured status text meet the WCAG AA contrast ratio in the light and the dark theme.
+- **For operators:** no migration. The Okta ID token must now carry \`auth_time\` (Okta's does). After upgrading, try one Okta sign-in: if it fails and the audit log shows \`login.sso_failure\` with \`reason=auth_time_missing\`, your provider omits the claim; \`auth_time_too_old\` means it ignores \`max_age\`. Until that is fixed, people sign in with their password.`,
+    pl: `**Hammurabi 1.9.5 — sesje Okta ostrzegają przed końcem.**
+
+- **Ostrzeżenie przed końcem sesji Okta.** Sesja rozpoczęta przez Okta nadal kończy się 12 godzin po zalogowaniu. Pięć minut wcześniej pomarańczowy komunikat u góry każdej strony podaje godzinę końca, żebyś zdążył/a zapisać pracę; po tym czasie informuje, że sesja się skończyła. Strona logowania, która się potem pojawia, mówi, że sesja osiągnęła limit czasu, we wszystkich otwartych kartach.
+- **Po upływie limitu Okta znów pyta o dane logowania.** Hammurabi prosi teraz Okta o logowanie nie starsze niż limit sesji i odrzuca starsze, więc sesja Okta otwarta w przeglądarce przez cały dzień nie zaloguje Cię już ponownie bez pytania.
+- **Dla administratorów/ek:** powiązanie z Okta, z którego nie da się teraz skorzystać (logowanie przez Okta jest wyłączone, zmienił się dostawca, konto jest administratorskie albo używa dwuetapowego logowania e-mailem), zostaje na koncie i jest oznaczone jako **Nieaktywne** w panelu *Logowanie jednokrotne*, z podaniem powodu. Zacznie znów działać, gdy powód zniknie; usuń je, jeśli tak nie powinno być.
+- **Lepsza czytelność:** wypełnione przyciski i kolorowy tekst statusów spełniają wymóg kontrastu WCAG AA w motywie jasnym i ciemnym.
+- **Dla administratorów/ek wdrożenia:** bez migracji. Token ID z Okta musi teraz zawierać \`auth_time\` (token Okta go zawiera). Po aktualizacji spróbuj raz zalogować się przez Okta: jeśli się nie uda, a dziennik audytu pokazuje \`login.sso_failure\` z \`reason=auth_time_missing\`, dostawca pomija to pole; \`auth_time_too_old\` oznacza, że ignoruje \`max_age\`. Do czasu poprawki logujcie się hasłem.`,
+  },
+  {
     version: "1.9.4",
     date: "2026-12-13",
     en: `**Hammurabi 1.9.4 — Okta sessions have a time limit.**

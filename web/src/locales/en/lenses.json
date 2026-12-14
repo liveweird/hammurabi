@@ -43,7 +43,8 @@
   },
   "error": {
     "forbidden": "Only the creator can change a shared lens.",
-    "conflict": "You already have a lens with this name, or you have reached the limit of 50 lenses.",
+    "conflict": "You already have a lens with this name.",
+    "limit": "You already keep 50 lenses: delete one before saving another.",
     "gone": "This lens no longer exists.",
     "invalid": "The lens could not be saved: check the name and the filters.",
     "failedStatus": "Saving the lens failed ({{status}})"

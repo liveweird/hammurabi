@@ -1,6 +1,7 @@
 package ch.nokillswit.adrs
 
 import ch.nokillswit.authz.ConflictException
+import ch.nokillswit.infra.ProblemTypes
 import ch.nokillswit.infra.db.active
 import io.ktor.server.plugins.BadRequestException
 import kotlinx.coroutines.flow.toList
@@ -216,13 +217,17 @@ class AdrSuccessorService(private val events: AdrEventService) {
         SuccessorGraph.cycleClosedBy(link, ::linkedPredecessorOf)?.let { cycle ->
             val keys = adrs.select(adrs.id, adrs.number).where { adrs.id inList cycle.distinct() }.toList()
                 .associate { it[adrs.id].value to adrKey(it[adrs.number]) }
-            throw ConflictException("This link would close a cycle: ${cycle.joinToString(" -> ") { keys.getValue(it) }}")
+            throw ConflictException(
+                "This link would close a cycle: ${cycle.joinToString(" -> ") { keys.getValue(it) }}", ProblemTypes.SUCCESSOR_CYCLE,
+            )
         }
         val rival = adrs.selectAll().where {
             (adrs.supersedesId eq predecessorId) and adrs.active() and (adrs.id neq record.id) and
                 (adrs.status notInList AdrStatus.entries.filter { it.terminal }.map { it.name })
         }.toList().firstOrNull()
-        if (rival != null) throw ConflictException("${predecessor.key} already has the successor ${rival.toRef().key}")
+        if (rival != null) {
+            throw ConflictException("${predecessor.key} already has the successor ${rival.toRef().key}", ProblemTypes.SUCCESSOR_RIVAL)
+        }
         return predecessor
     }
 }

@@ -13,5 +13,8 @@ const val MILLIS_PER_HOUR = 3_600_000L
 /** Milliseconds in a minute — for minute-denominated config (intervals, grace periods, relative JQL windows). */
 const val MILLIS_PER_MINUTE = 60_000L
 
-/** Milliseconds in a second — for converting epoch milliseconds to the epoch seconds a protocol speaks (JWT `auth_time`, `max_age`). */
-const val MILLIS_PER_SECOND = 1000L
+/**
+ * Milliseconds in a second - for second-denominated config read as a deadline or an interval, and for the epoch seconds
+ * a protocol speaks (JWT `auth_time`, `max_age`).
+ */
+const val MILLIS_PER_SECOND = 1_000L

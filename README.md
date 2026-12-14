@@ -7,7 +7,7 @@ the decision, the alternatives considered and the accepted consequences; every c
 they are active (comments and questions) and challenged after (issues and escalations). The name is Hammurabi of Babylon, whose stele carried one of the oldest written codes:
 decisions written down so that they bind and can be looked up.
 
-## What's here today (1.9.4 — Okta sign-in)
+## What's here today (1.9.5 — Okta sign-in)
 
 Hammurabi's repository started as an exact copy of [Flow](https://github.com/liveweird/flow) (1.57.1, `4e43e480`), trimmed to its generic foundation (0.1.0); 0.2.0 built the ADR core on it, 0.3.0 added the discussion, 0.4.0 the tags and successors, 0.5.0 the search, 0.6.0 the notifications, 0.7.0 the send back and the withdrawal of a decision, 0.8.0 the Markdown export, 0.9.0 the decision log page, 1.0.0 the checkup (the hardening, the frozen API names, a decision in force ends only by its Approver), 1.1.0 the visual Markdown editor and the Lifecycle diagram, 1.2.0 the safety net (the mail budget, the write bucket, backup and restore), 1.3.0 My work, the personal landing page, and 1.4.0 Applies to, the link to Toadie's conformance checks, 1.5.0 Manual conformance, the review of each asset and the weekly report, 1.6.0 Automated conformance, the results of CI checks and how long they stay fresh, 1.7.0 Waivers, an asset exempted from a decision for a while, 1.8.0 Waiver follow-ups, the requests in My work, extending a waiver and a reminder before one ends, and 1.9.0 Okta sign-in, signing in with Okta beside the password:
 
@@ -319,7 +319,8 @@ class-data-sharing (AppCDS) archive, and setting it drops the archive. Build-tim
 | `ADRS_EXPIRY_INTERVAL_SECONDS` | `3600` | How often the sweep runs, 1..86400 (validated on every boot). |
 | `ADRS_WAIVERS_REMINDER_DAYS` | `7` | A waiver in force whose last exempt day is this many days away or fewer tells its requester once per waiver and day (an extension re-arms it); `0` = off, 0..365, validated on every boot. Runs in the notification sweep and only with the Toadie integration on (`.claude/docs/adr-model.md` "Notifications"). |
 | `ADRS_EXPORT_MAX_ADRS` | `500` | The most ADRs one bulk export (`GET /api/v1/adrs/export`) holds; over it the export answers `400` before the first byte (`.claude/docs/adr-model.md` "Export"). |
-| `ADRS_EXPORT_MAX_CONCURRENT` | `2` | The most exports one process streams at once; past it the export answers a typed `429`. |
+| `ADRS_EXPORT_MAX_CONCURRENT` | `2` | The most exports one process streams at once (one user holds at most one of them); past it the export answers a typed `429`. |
+| `ADRS_EXPORT_DEADLINE_SECONDS` | `300` | How long one bulk export may stream (1..3600); past it the stream is cut (the download fails, the slot is freed) and `export.timeout` is audited. |
 | `NOTIFICATIONS_RETENTION_DAYS` | `90` | How long a notice is kept before the sweep deletes it, 1..3650. |
 | `NOTIFICATIONS_SWEEP_INTERVAL_SECONDS` | `60` | How often the notification sweep wakes (reminders, the digest, the purge), 10..3600. |
 | `NOTIFICATIONS_SWEEP_ENABLED` | `true` | `false` starts no notification sweep (the test harness); the keys are validated either way. |

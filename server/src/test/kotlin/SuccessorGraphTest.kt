@@ -1,10 +1,14 @@
 package ch.nokillswit
 
+import ch.nokillswit.adrs.MAX_SUCCESSOR_CHAIN_DEPTH
 import ch.nokillswit.adrs.SuccessorGraph
 import ch.nokillswit.adrs.SupersedesLink
+import ch.nokillswit.authz.ConflictException
+import ch.nokillswit.infra.ProblemTypes
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /** The pure cycle walk (Astrolabe's `cycleClosedBy`, reduced to a walk UP one chain of predecessors). */
@@ -50,6 +54,26 @@ class SuccessorGraphTest {
         chains.lookups = 0
         assertNull(cycle(chains, link(91u, 99u)))
         assertEquals(2, chains.lookups, "a short chain is a short walk")
+    }
+
+    @Test
+    fun `a chain of 100 predecessors above the link may be extended and one more is the typed too-deep 409`() {
+        // 2 replaces 1, 3 replaces 2, ...: ADR n has n - 1 predecessors above it.
+        fun chain(length: Int) = Chains(*(2..length).map { it.toUInt() to (it - 1).toUInt() }.toTypedArray())
+        val atTheLimit = chain(MAX_SUCCESSOR_CHAIN_DEPTH + 1)
+        assertNull(cycle(atTheLimit, link((MAX_SUCCESSOR_CHAIN_DEPTH + 1).toUInt(), 999u)), "100 above the predecessor is allowed")
+        val over = chain(MAX_SUCCESSOR_CHAIN_DEPTH + 2)
+        val refusal = assertFailsWith<ConflictException> { cycle(over, link((MAX_SUCCESSOR_CHAIN_DEPTH + 2).toUInt(), 999u)) }
+        assertEquals(ProblemTypes.SUCCESSOR_CHAIN_TOO_DEEP, refusal.problemType)
+        assertEquals(MAX_SUCCESSOR_CHAIN_DEPTH + 1, over.lookups, "the walk stops at the first step past the limit")
+    }
+
+    @Test
+    fun `a cycle found at the limit is still a cycle, and one far above the limit is the too-deep refusal`() {
+        val chains = Chains(*(2..102).map { it.toUInt() to (it - 1).toUInt() }.toTypedArray())
+        assertEquals(102, cycle(chains, link(102u, 1u))?.first()?.toInt(), "ADR 1 is the 101st above 102: found, so a cycle")
+        val deeper = Chains(*(2..103).map { it.toUInt() to (it - 1).toUInt() }.toTypedArray())
+        assertFailsWith<ConflictException> { cycle(deeper, link(103u, 1u)) }
     }
 
     @Test

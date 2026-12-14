@@ -686,7 +686,7 @@ export interface paths {
          * @description `ADMIN` only (guarded before the body decodes). A name (1-60 characters, single line, unique among active categories
          *     case-insensitively: a clash is `409`), an optional description (at most 500) and 1-100 tags. A tag name is trimmed, whitespace runs are
          *     collapsed and it is lower-cased; 1-40 characters of letters and digits with spaces and `. _ / + # : -` inside; each once (`400`
-         *     otherwise). A tag lives in exactly ONE category: one a live category already holds is `409` naming its owner; one retired earlier is
+         *     otherwise). A tag lives in exactly ONE category: one a live category already holds is `409` `urn:hammurabi:problem:tag-owned` naming its owner; one retired earlier is
          *     revived (the ADRs that kept it show it live again). At most 100 categories (`400`).
          */
         post: operations["createTagCategory"];
@@ -713,8 +713,8 @@ export interface paths {
          *     stale one is `409` `urn:hammurabi:problem:revision-conflict`, so two admins never silently overwrite each other's tag list). Every
          *     PUT bumps the revision. A tag dropped from the list is RETIRED, not erased: ADRs that carry it keep showing it as retired, and a write
          *     that still carries it is `400`. A missing category is `404` even when the payload claims a tag another category holds (existence
-         *     comes before the revision). Moving a tag to another category is two saves (drop it from the first, then add it to the second); a
-         *     name clash with another active category is `409`.
+         *     comes before the revision). Moving a tag to another category is two saves (drop it from the first, then add it to the second): a tag
+         *     a live category already holds is `409` `urn:hammurabi:problem:tag-owned`; a name clash with another active category is a plain `409`.
          */
         put: operations["updateTagCategory"];
         post?: never;
@@ -753,7 +753,7 @@ export interface paths {
          *         the alternatives and the consequences (C), case- and accent-insensitive ("zolw" finds "Zolw"), every word must match, a word of
          *         three characters or more matches as a prefix. 2 to 100 characters (code points) after trimming with at least one letter or digit
          *         (`400` otherwise; a blank value is no search). The rows then carry `match` (the name with its hits marked and a body snippet, as
-         *         plain-text segments - never markup). A search runs under a deadline (`search.timeoutSeconds`) and a process cap: `429` of type
+         *         plain-text segments - never markup). A search runs under a deadline (`search.timeoutSeconds`), a process cap and a per-user share of it (half the cap, at least one): `429` of type
          *         `urn:hammurabi:problem:search-timeout` or `urn:hammurabi:problem:search-busy`, both with `Retry-After`. `pageSize` is at most 20
          *         with `text`. The term is never logged.
          *       - `participantId` - a user id: the ADRs that user holds a role on; `participantRole` narrows it to one DACI role (`400` without `participantId`).
@@ -799,7 +799,9 @@ export interface paths {
          *     `expiresBefore`, `hasOpenIssues`, `hasPredecessor`, `hasSuccessor`; every one an AND); `text` is allowed and runs under the search's deadline
          *     and process cap like the list (`429`, `Retry-After`). It takes no `page`, `pageSize` or `sort` (the files are always in number order).
          *     A filter matching more than 500 ADRs (`adrs.export.maxAdrs`) is `400` - narrow it; nothing is truncated silently. At most
-         *     `adrs.export.maxConcurrent` (2) bulk exports stream per process: the next is `429` `urn:hammurabi:problem:export-busy` with `Retry-After`. `HEAD` is `405`. No match is a `200` archive holding only
+         *     `adrs.export.maxConcurrent` (2) bulk exports stream per process, and one user holds at most ONE of them: the next is `429`
+         *     `urn:hammurabi:problem:export-busy` with `Retry-After`. A stream that runs past `adrs.export.deadlineSeconds` (300) is cut like a failed one
+         *     and frees its slot. The download is `Cache-Control: no-store`, like the single-ADR export. `HEAD` is `405`. No match is a `200` archive holding only
          *     `index.md`. The archive is streamed: every refusal comes before the first byte, a failure after it aborts the connection (the client's
          *     download fails; it never receives a finished archive with files missing). Rate limit:
          *     the per-user `export` bucket, 20 per minute, shared with the single-ADR export. Audited as `adr.exported_bulk` (ids and count only).
@@ -1007,9 +1009,10 @@ export interface paths {
          *     Guard order: the ADR must exist (`404`); the caller must be the Driver, the Approver or `ADMIN`, else `403`, before the header and
          *     body are read; then the header (`400`) and the body (`400`, `to` is a status name). Under the lock: the caller's role for the
          *     MOVE (`403`), the lifecycle map (`409` `urn:hammurabi:problem:illegal-transition`), the stale revision (`409`
-         *     `urn:hammurabi:problem:revision-conflict`), a successor over a decision in force that its Approver has not accepted (`409`
-         *     `urn:hammurabi:problem:successor-not-accepted`: when the ADR replaces an `ACTIVE` one, `ADMIN` included, until
-         *     `POST /adrs/{id}/successor/accept` on that predecessor), then the `reason` (`400`: control characters, over 1000 code points) and the target's
+         *     `urn:hammurabi:problem:revision-conflict`), an activation whose predecessor link changed between the read and the lock (`409`
+         *     `urn:hammurabi:problem:predecessor-changed`: read the ADR again and retry), a successor over a decision in force that its
+         *     Approver has not accepted (`409` `urn:hammurabi:problem:successor-not-accepted`: when the ADR replaces an `ACTIVE` one, `ADMIN`
+         *     included, until `POST /adrs/{id}/successor/accept` on that predecessor), then the `reason` (`400`: control characters, over 1000 code points) and the target's
          *     requirements (`400` naming the missing fields): entering `IN_REVIEW` or
          *     `ACTIVE` needs `context`, `decision`, `consequences` and an Approver, and entering `ACTIVE` an expiry date not in the past and - when the
          *     ADR replaces another one (`supersedes`) - that predecessor being `ACTIVE` (else `400` naming it: unlink it first). An ADR with a
@@ -1243,7 +1246,10 @@ export interface paths {
          *     body are read. Under the lock, in order: a terminal ADR is `409` `urn:hammurabi:problem:adr-frozen`; a stale revision is `409`
          *     `urn:hammurabi:problem:revision-conflict`; an `ACTIVE` ADR is `409` `adr-frozen` (the link is set before the decision is in force);
          *     then the predecessor: it must be another live ADR (`400`), not terminal (`400`: only an `ACTIVE` or a pre-active ADR can be replaced),
-         *     must not close a cycle (`409`) and must have no other successor in play (`409`; a cancelled or withdrawn one does not count). A
+         *     must not close a cycle (`409` `urn:hammurabi:problem:successor-cycle`, naming the loop; a chain of more than 100 predecessors above
+         *     the chosen one is `409` `urn:hammurabi:problem:successor-chain-too-deep` - the walk runs under the lock every successor write
+         *     shares) and must have no other successor in play (`409` `urn:hammurabi:problem:successor-rival`; a cancelled or withdrawn one does
+         *     not count). A
          *     real change bumps the revision and records `SUCCESSOR_UNLINKED` (the old end) and `SUCCESSOR_LINKED` (the new one); the same link
          *     again is `204` and records nothing. A link is only a proposal until the predecessor's Approver accepts it
          *     (`POST /adrs/{id}/successor/accept`, needed to activate over an `ACTIVE` predecessor); any change of the link (a re-point, a removal)
@@ -1304,8 +1310,8 @@ export interface paths {
          *     successor's activation needs (`urn:hammurabi:problem:successor-not-accepted` otherwise). Who: the Approver or `ADMIN` of THIS ADR (the
          *     predecessor; the Driver's role does not count, and neither does any role on the successor), else `403` before the body is read.
          *     Order: the ADR must exist (`404`), the caller's role (`403`), the body (`400`), then under the link lock and both rows: a terminal
-         *     ADR is `409` `urn:hammurabi:problem:adr-frozen`; an ADR that is not yet `ACTIVE` is a plain `409` (nothing to accept before the
-         *     decision is in force); a pending successor that is not `successorId` (none, another, one already activated or cancelled) is `404`, so
+         *     ADR is `409` `urn:hammurabi:problem:adr-frozen`; an ADR that is not yet `ACTIVE` is `409`
+         *     `urn:hammurabi:problem:predecessor-not-in-force` (nothing to accept before the decision is in force); a pending successor that is not `successorId` (none, another, one already activated or cancelled) is `404`, so
          *     a link that was re-pointed since the caller looked is never accepted blind. A real acceptance is `204`, records
          *     `SUCCESSOR_ACCEPTED` on both ADRs and notifies the successor's Driver and Approver; accepting a link already accepted is `204` and
          *     records nothing. No revision moves, and the acceptance belongs to this link only: the successor's Driver re-pointing it, removing
@@ -1586,8 +1592,8 @@ export interface paths {
          *     `urn:hammurabi:problem:waiver-closed`; an ADR whose expiry date is already before today, the sweep not having run yet, is
          *     closed too), `until` against today, the requested day and the ADR's expiry date (`400`: not in the past,
          *     not after either), one waiver in force for the asset (`409` `urn:hammurabi:problem:waiver-duplicate`: an approval whose last day has
-         *     passed is not in force, whatever the sweep has done yet), at most 1,000 in force on the ADR (a plain `409`) and a set that still fits
-         *     what Toadie accepts (a plain `409`, "The ADR's waivers would exceed what Toadie accepts": the encoded set is ESTIMATED from the texts
+         *     passed is not in force, whatever the sweep has done yet), at most 1,000 in force on the ADR (`409` `urn:hammurabi:problem:waiver-in-force-limit`) and a set that still fits
+         *     what Toadie accepts (`409` `urn:hammurabi:problem:waiver-set-too-large`, "The ADR's waivers would exceed what Toadie accepts": the encoded set is ESTIMATED from the texts
          *     of the waivers in force and this one, each with a fixed overhead, and must stay under 4 MiB less a 256 KiB margin; revoke a waiver
          *     to make room). Records a
          *     `WAIVER_APPROVED`, `WAIVER_REJECTED` or `WAIVER_REVOKED` event (never the reason or the note); an approval, and a revocation while the
@@ -1662,7 +1668,7 @@ export interface paths {
          * Save a lens
          * @description Any authenticated user; the caller becomes the creator. A name (1-100 characters, single line) unique among the caller's own
          *     lenses case-insensitively (`409`), a visibility and the `filters` document, validated by the SAME rules as the list's query
-         *     parameters (`400`; a search term is never echoed). At most 50 lenses per user (`409`). Validated structurally only: a lens
+         *     parameters (`400`; a search term is never echoed). At most 50 lenses per user (`409` `urn:hammurabi:problem:lens-limit`). Validated structurally only: a lens
          *     holding a since-retired tag simply matches nothing.
          */
         post: operations["createLens"];
@@ -3194,8 +3200,8 @@ export interface components {
              *     - `urn:hammurabi:problem:successor-not-accepted` (409): a successor activated over a decision in force whose Approver has not accepted the link - `POST /adrs/{id}/successor/accept` on the predecessor first.
              *     - `urn:hammurabi:problem:last-administrator` (409): a demotion or deletion of a user that would leave no active administrator (`PUT` / `DELETE /users/{id}`); an email already in use is a plain 409.
              *     - `urn:hammurabi:problem:search-timeout` (429, `Retry-After`): a full-text search outran its deadline - narrow it.
-             *     - `urn:hammurabi:problem:search-busy` (429, `Retry-After`): the server already runs its maximum of searches - retry shortly.
-             *     - `urn:hammurabi:problem:export-busy` (429, `Retry-After`): the server already streams its maximum of bulk ADR exports - retry shortly.
+             *     - `urn:hammurabi:problem:search-busy` (429, `Retry-After`): the server already runs its maximum of searches, or the caller already holds its share of them (half the maximum, at least one) - retry shortly.
+             *     - `urn:hammurabi:problem:export-busy` (429, `Retry-After`): the server already streams its maximum of bulk ADR exports, or the caller already has one running (one per user) - retry shortly.
              *     - `urn:hammurabi:problem:toadie-unavailable` (503): the conformance service (Toadie) gave no answer a call needs - the move to `IN_REVIEW` of an ADR with a scope, an enforcement PUT with one, the scope preview and an ADR's conformance reads; the integration is off, or Toadie is unreachable, slow, failing or rejected this deployment's integration key.
              *     - `urn:hammurabi:problem:toadie-busy` (429, `Retry-After`): the call would spend more of the conformance service's shared limit than there is - Toadie's own `429`, this server's cap on calls to it, a busy Toadie, or the caller's `scope-check` budget (20 a minute). Our own `adr-write` and `conformance` buckets are plain `429`s.
              *     - `urn:hammurabi:problem:discussion-closed` (409): a discussion write the ADR's status does not take - a comment or question once `ACTIVE`, an issue or escalation before it (a post or an edit; a state change and a delete have no window).
@@ -3206,6 +3212,15 @@ export interface components {
              *     - `urn:hammurabi:problem:sso-disabled` (409): an Okta identity cannot be assigned while the deployment has the sign-in off (`PUT /users/{id}/sso`); removing one stays open.
              *     - `urn:hammurabi:problem:sso-ineligible` (409): the account cannot use the Okta sign-in - an administrator or an account with email MFA on keeps the password (`PUT /users/{id}/sso`).
              *     - `urn:hammurabi:problem:sso-identity-conflict` (409): another active account already holds this Okta identity (`PUT /users/{id}/sso`).
+             *     - `urn:hammurabi:problem:successor-cycle` (409): the successor link would close a loop (`PUT /adrs/{id}/supersedes`); the detail names the chain.
+             *     - `urn:hammurabi:problem:successor-rival` (409): the chosen predecessor already has another successor in play (`PUT /adrs/{id}/supersedes`).
+             *     - `urn:hammurabi:problem:successor-chain-too-deep` (409): more than 100 predecessors above the chosen one (`PUT /adrs/{id}/supersedes`); the chain is too long to link onto.
+             *     - `urn:hammurabi:problem:predecessor-not-in-force` (409): a successor cannot be accepted while its predecessor is not `ACTIVE` yet (`POST /adrs/{id}/successor/accept`).
+             *     - `urn:hammurabi:problem:predecessor-changed` (409): the ADR an activation replaces changed while the move was made (`POST /adrs/{id}/transitions`) - read the ADR again and retry.
+             *     - `urn:hammurabi:problem:waiver-in-force-limit` (409): the ADR already holds 1,000 waivers in force (`PUT /adrs/{id}/waivers/{waiverId}/state` approving) - revoke one first.
+             *     - `urn:hammurabi:problem:waiver-set-too-large` (409): the ADR's waivers would outgrow what the conformance service accepts (the same approval) - revoke one first.
+             *     - `urn:hammurabi:problem:lens-limit` (409): the caller already keeps 50 saved lenses (`POST /lenses`).
+             *     - `urn:hammurabi:problem:tag-owned` (409): a tag a category claims already belongs to another live category (`POST /tag-categories`, `PUT /tag-categories/{id}`); the detail names the owner.
              * @default about:blank
              */
             type: string;
@@ -3551,7 +3566,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetail"];
             };
         };
-        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 18 ADR, discussion and waiver writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
+        /** @description Throttled — either the per-IP rate-limit bucket is exhausted (generic detail), on a telemetry read (`/api/v1/telemetry/**`) the per-USER telemetry bucket is exhausted (30/min), on the user directory (`/api/v1/users/directory`) the per-USER directory bucket is exhausted (120/min), on My work (`/api/v1/adrs/my-work`) the per-USER my-work bucket is exhausted (120/min), on the notification routes the per-USER read-state bucket is exhausted (240/min), on the ADR exports the per-USER export bucket is exhausted (20/min), on a password change the per-USER password-change bucket is exhausted (5/min), on any of the 18 ADR, discussion and waiver writes the per-USER adr-write bucket is exhausted (120/min, checked before the ADR is looked up), or, on /login, the per-account lockout is active (account-specific detail), or, on the ADR list's full-text `text` search, the search ran past its deadline (`urn:hammurabi:problem:search-timeout`) or the process's concurrent-search cap, or the caller's share of it, is reached (`urn:hammurabi:problem:search-busy`; both with `Retry-After`), or the bulk ADR export's concurrency cap, or the caller's own running export, is reached (`urn:hammurabi:problem:export-busy`, `Retry-After`), or on the two conformance reads (`/api/v1/adrs/{id}/conformance` and `.../records`) the per-USER conformance bucket is exhausted (60/min; a plain 429), or - on the move to `IN_REVIEW`, the enforcement PUT and the scope preview - the caller's per-USER `scope-check` bucket is exhausted (20/min, charged only when a call to Toadie is about to be made) or the `toadie-read` budget (30/min) is, or the caller already has a call to Toadie in flight, or the conformance service (Toadie) is busy or rate-limiting, or this server's own cap on calls to it is reached: every one of those is the typed `urn:hammurabi:problem:toadie-busy` with `Retry-After` (at most 120 s: Toadie's value, else 60 s, or 5 s when its concurrency slots are taken). All carry a ProblemDetail body. */
         TooManyRequests: {
             headers: {
                 [name: string]: unknown;
@@ -4012,7 +4027,9 @@ export interface operations {
                  *     always appended as a deterministic tiebreaker.
                  */
                 sort?: components["parameters"]["Sort"];
+                /** @description Longer than 50 characters (UTF-16 units, as a stored name is counted) is `400`. */
                 name?: string;
+                /** @description Longer than 254 characters (UTF-16 units, as a stored email is counted) is `400`. */
                 email?: string;
                 role?: "ADMIN" | "USER";
                 /** @description Feature-flag state filter — must be paired with `featureEnabled` (400 otherwise). */
@@ -4461,6 +4478,7 @@ export interface operations {
                  *     always appended as a deterministic tiebreaker.
                  */
                 sort?: components["parameters"]["Sort"];
+                /** @description Longer than 100 characters (UTF-16 units, as a stored name is counted) is `400`. */
                 name?: string;
             };
             header?: never;
@@ -4782,7 +4800,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            /** @description A search (`text`) outran its deadline (`urn:hammurabi:problem:search-timeout`, `Retry-After` 2) or the process already runs its maximum of searches (`urn:hammurabi:problem:search-busy`, `Retry-After` 1). */
+            /** @description A search (`text`) outran its deadline (`urn:hammurabi:problem:search-timeout`, `Retry-After` 2) or the process already runs its maximum of searches, or the caller already holds its share of them - half the maximum, at least one (`urn:hammurabi:problem:search-busy`, `Retry-After` 1). */
             429: {
                 headers: {
                     "Retry-After"?: number;
@@ -4870,6 +4888,8 @@ export interface operations {
                 headers: {
                     /** @description `attachment; filename="adr-export-YYYY-MM-DD.zip"` */
                     "Content-Disposition"?: string;
+                    /** @description `no-store`: the download is per-user data */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4878,7 +4898,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            /** @description The per-user export bucket is empty, or the process already streams its maximum of bulk exports (`urn:hammurabi:problem:export-busy`, `Retry-After` 5), or a search (`text`) outran its deadline (`urn:hammurabi:problem:search-timeout`, `Retry-After` 2) or the process already runs its maximum of searches (`urn:hammurabi:problem:search-busy`, `Retry-After` 1). */
+            /** @description The per-user export bucket is empty, or the process already streams its maximum of bulk exports, or the caller already has one running (`urn:hammurabi:problem:export-busy`, `Retry-After` 5), or a search (`text`) outran its deadline (`urn:hammurabi:problem:search-timeout`, `Retry-After` 2) or the process already runs its maximum of searches, or the caller already holds its share of them (`urn:hammurabi:problem:search-busy`, `Retry-After` 1). */
             429: {
                 headers: {
                     "Retry-After"?: number;
@@ -5443,6 +5463,8 @@ export interface operations {
                 headers: {
                     /** @description `attachment; filename="ADR-0042-<slug>.md"` */
                     "Content-Disposition"?: string;
+                    /** @description `no-store`: the download is per-user data */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {

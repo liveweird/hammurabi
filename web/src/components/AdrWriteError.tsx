@@ -35,7 +35,7 @@ export default function AdrWriteError({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const message = adrWriteError(error, t, kind);
-  const conflict = adrConflict(error);
+  const conflict = adrConflict(error, kind);
   if (conflict === null) {
     // A Toadie that did not answer says why in ONE fixed server sentence (the key was rejected, the rule was lost): its own text node.
     const why = toadieUnavailableDetail(error);

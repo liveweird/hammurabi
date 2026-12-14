@@ -5,7 +5,10 @@ import org.flywaydb.core.api.MigrationVersion
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.util.UUID
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import org.postgresql.util.PSQLException
 
 /**
  * A database of its OWN on the fork's Testcontainers server, created empty (no migration applied) and dropped on [close]: the
@@ -40,19 +43,27 @@ class ScratchDatabase private constructor(val name: String) : AutoCloseable {
     /** The one number [sql] selects (a count, mostly). */
     fun count(sql: String): Long = query(sql) { it.getLong(1) }.single()
 
-    /** Asserts the database refuses [sql] (a constraint or an index), the statement leaving no trace. */
-    fun refuses(sql: String, why: String) {
+    /**
+     * Asserts the database refuses [sql] with an integrity violation (SQLSTATE class 23) naming [constraint] (a CHECK, or the unique
+     * index), so a probe cannot pass on some other failure. The statement leaves no trace.
+     */
+    fun refuses(sql: String, constraint: String, why: String) {
         PostgresTestSupport.connect(name).use { c ->
-            c.createStatement().use { st -> assertFailsWith<SQLException>(why) { st.executeUpdate(sql) } }
+            c.createStatement().use { st ->
+                val failure = assertFailsWith<SQLException>(why) { st.executeUpdate(sql) }
+                assertTrue(failure.sqlState?.startsWith("23") == true, "$why: SQLSTATE ${failure.sqlState}, not an integrity violation")
+                assertEquals(constraint, (failure as? PSQLException)?.serverErrorMessage?.constraint, why)
+            }
         }
     }
 
     override fun close() {
         // A failing drop must not mask the assertion error that is already propagating.
-        runCatching {
+        try {
             PostgresTestSupport.connect().use { c -> c.createStatement().use { it.execute("DROP DATABASE IF EXISTS $name WITH (FORCE)") } }
+        } catch (e: Exception) {
+            System.err.println("could not drop the scratch database $name: ${e.javaClass.simpleName}: ${e.message}")
         }
-            .onFailure { System.err.println("could not drop the scratch database $name: ${it.javaClass.simpleName}") }
     }
 
     companion object {

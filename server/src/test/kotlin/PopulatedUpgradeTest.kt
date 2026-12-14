@@ -22,6 +22,11 @@ import kotlin.test.assertTrue
  * the upgrade (the point), and its tables are covered by adding a script for the stop before it. The final stop migrates to the latest.
  */
 class PopulatedUpgradeTest {
+    /** The ADRs `after-v13.sql` inserts (ids 100-108). */
+    private companion object {
+        const val ADR_COUNT = 9L
+    }
+
     @Test
     fun `a populated database upgrades through every migration with its rows, backfills and constraints intact`() {
         ScratchDatabase.create("upgrade").use { db ->
@@ -47,7 +52,7 @@ class PopulatedUpgradeTest {
 
             db.upgradeTo("23")
             assertEquals(
-                7,
+                ADR_COUNT,
                 db.count("SELECT count(*) FROM adrs WHERE scope_query IS NULL AND enforcement IS NULL AND overrides = '[]'"),
                 "V23's columns start empty, the overrides at '[]'",
             )
@@ -60,12 +65,19 @@ class PopulatedUpgradeTest {
             db.upgradeTo("26")
             assertEquals(0, db.count("SELECT count(*) FROM adr_conformance_reports"), "V25's table starts empty")
             assertEquals(0, db.count("SELECT count(*) FROM adr_waivers"), "V26's table starts empty")
-            assertEquals(7, db.count("SELECT count(*) FROM adrs WHERE waiver_revision = 0"), "every old ADR starts at waiver revision 0")
+            assertEquals(
+                ADR_COUNT,
+                db.count("SELECT count(*) FROM adrs WHERE waiver_revision = 0"),
+                "every old ADR starts at waiver revision 0",
+            )
             db.script("after-v26")
             assertEquals(emptyList(), db.emptyTables(), "every table of V26 holds rows before the last step")
 
+            db.upgradeTo("29")
+            assertV27ToV29AcceptTheOldRows(db)
+
+            // The pure stop: whatever comes after V29 must still migrate, keep every digest and leave Flyway content.
             db.upgradeTo(null)
-            assertLatestSchemaAcceptsTheOldRows(db)
             assertFlywayAgrees(db)
         }
     }
@@ -90,8 +102,12 @@ class PopulatedUpgradeTest {
     }
 
     private fun assertSupersedesAndSearch(db: ScratchDatabase) {
-        assertEquals(7, db.count("SELECT count(*) FROM adrs WHERE supersedes_id IS NULL"), "V14's column starts empty")
-        assertEquals(7, db.count("SELECT count(*) FROM adrs WHERE search <> ''::tsvector"), "V15 generated the vector of every old row")
+        assertEquals(ADR_COUNT, db.count("SELECT count(*) FROM adrs WHERE supersedes_id IS NULL"), "V14's column starts empty")
+        assertEquals(
+            ADR_COUNT,
+            db.count("SELECT count(*) FROM adrs WHERE search <> ''::tsvector"),
+            "V15 generated the vector of every old row",
+        )
 
         fun matching(term: String) = db.query(
             "SELECT \"number\" FROM adrs WHERE search @@ plainto_tsquery('public.hammurabi_search', '$term') ORDER BY 1",
@@ -131,19 +147,22 @@ class PopulatedUpgradeTest {
     }
 
     private fun assertRuleBackfill(db: ScratchDatabase) {
+        // The ADRs with a scope: 100 ACTIVE, 102 SUPERSEDED, 106 EXPIRED, 103 a draft, 107 WITHDRAWN, 108 ACTIVE but soft-deleted.
         assertEquals(
-            listOf(100L to 1780000300000L, 102L to 1780000400000L, 106L to 1780000600000L),
+            listOf(100L to 1780000300000L, 102L to 1780000400000L, 106L to 1780000600000L, 108L to 1780000800000L),
             db.query("SELECT id, rule_activated_at FROM adrs WHERE rule_activated_at IS NOT NULL ORDER BY id") {
                 it.getLong(1) to it.getLong(2)
             },
-            "V24 stamps the ADRs with a scope that were in force (ACTIVE, EXPIRED, SUPERSEDED), not the draft",
+            "V24 stamps the ADRs with a scope that were in force (ACTIVE, EXPIRED, SUPERSEDED) with their status change; " +
+                "the draft and the WITHDRAWN one are not stamped (WITHDRAWN deliberately), " +
+                "and the soft-deleted ACTIVE one IS (the backfill does not read the flag)",
         )
         assertEquals(0, db.count("SELECT count(*) FROM adrs WHERE rule_delivered_revision IS NOT NULL"))
         assertEquals(0, db.count("SELECT count(*) FROM toadie_outbox"), "V24 queues nothing itself")
     }
 
-    /** V27-V29 on the old rows, and the constraints they (and V19, V14, V26) added: accept the data that was there, refuse the bad. */
-    private fun assertLatestSchemaAcceptsTheOldRows(db: ScratchDatabase) {
+    /** V27-V29 on the old rows, and the constraints they (and V14, V19, V26) added: accept the data that was there, refuse the bad. */
+    private fun assertV27ToV29AcceptTheOldRows(db: ScratchDatabase) {
         val noExtension = "extended_by IS NULL AND extended_at IS NULL AND extension_note IS NULL"
         assertEquals(3, db.count("SELECT count(*) FROM adr_waivers WHERE $noExtension"), "V27's columns start empty")
         assertEquals(0, db.count("SELECT count(*) FROM adr_waiver_reminders"), "V28's table starts empty")
@@ -157,14 +176,26 @@ class PopulatedUpgradeTest {
         db.execute("INSERT INTO adr_waiver_reminders (waiver_id, until, sent_at) VALUES (2, '2027-04-30', 1780000950000)")
         db.execute("UPDATE users SET $identity WHERE id = 10")
 
-        db.refuses("UPDATE adr_waivers SET extended_by = 12 WHERE id = 1", "an extension needs both its actor and its instant")
-        db.refuses("UPDATE users SET sso_issuer = 'https://upgrade.okta.test' WHERE id = 12", "an SSO identity is both parts or none")
-        db.refuses("UPDATE users SET $identity WHERE id = 12", "one identity, one active account")
+        db.refuses(
+            "UPDATE adr_waivers SET extended_by = 12 WHERE id = 1",
+            "ck_adr_waivers_extension",
+            "an extension needs both its actor and its instant",
+        )
+        db.refuses(
+            "UPDATE users SET sso_issuer = 'https://upgrade.okta.test' WHERE id = 12",
+            "ck_users_sso_identity_pair",
+            "an SSO identity is both parts or none",
+        )
+        db.refuses("UPDATE users SET $identity WHERE id = 12", "uq_users_sso_identity", "one identity, one active account")
         db.execute("UPDATE users SET $identity WHERE id = 11") // the soft-deleted account is outside the unique index
-        db.refuses("UPDATE adr_waivers SET reason = '' WHERE id = 1", "a live waiver keeps a reason")
-        db.refuses("UPDATE adrs SET supersedes_accepted_id = 101 WHERE id = 105", "an acceptance names the predecessor of the link")
-        db.refuses("UPDATE adrs SET supersedes_id = id WHERE id = 100", "an ADR cannot supersede itself")
-        db.refuses("UPDATE adrs SET supersedes_id = 101 WHERE id = 100", "one open successor per predecessor")
+        db.refuses("UPDATE adr_waivers SET reason = '' WHERE id = 1", "ck_adr_waivers_reason", "a live waiver keeps a reason")
+        db.refuses(
+            "UPDATE adrs SET supersedes_accepted_id = 101 WHERE id = 105",
+            "ck_adrs_supersedes_accepted",
+            "an acceptance names the predecessor of the link",
+        )
+        db.refuses("UPDATE adrs SET supersedes_id = id WHERE id = 100", "ck_adrs_supersedes_self", "an ADR cannot supersede itself")
+        db.refuses("UPDATE adrs SET supersedes_id = 101 WHERE id = 100", "uq_adrs_supersedes_open", "one open successor per predecessor")
     }
 
     private fun assertFlywayAgrees(db: ScratchDatabase) {
@@ -173,7 +204,9 @@ class PopulatedUpgradeTest {
         val info = flyway.info()
         assertTrue(info.pending().isEmpty(), "nothing pending")
         assertTrue(info.all().all { it.state == MigrationState.SUCCESS }, info.all().map { it.version to it.state }.toString())
-        assertEquals((1..info.all().size).toList(), info.applied().map { it.version.version.toInt() }, "every version applied, in order")
+        // Compared as versions, not as 1..N integers: a gap, a dotted or a repeatable version later needs no edit here.
+        assertEquals(info.all().map { it.version }, info.applied().map { it.version }, "every version applied")
+        assertTrue(info.applied().map { it.version }.zipWithNext().all { (earlier, later) -> earlier < later }, "applied in version order")
         assertEquals(info.all().last().version, info.current().version)
     }
 

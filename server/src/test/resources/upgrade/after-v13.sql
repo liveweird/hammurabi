@@ -16,7 +16,12 @@ INSERT INTO adrs (id, "number", "name", problem, context, decision, alternatives
      12, 1780000060000, 1780000500000, 1780000500000, FALSE),
     -- A 120-character name, and an ADR the expiry sweep moved on.
     (106, 7, repeat('N', 120), 'Old rule', '', 'decided', '', '', 'EXPIRED', '2026-02-28', 6,
-     10, 1780000070000, 1780000600000, 1780000600000, FALSE);
+     10, 1780000070000, 1780000600000, 1780000600000, FALSE),
+    -- A withdrawn ADR (V24 must not stamp it even with a scope) and a soft-deleted ACTIVE one (V24 does not look at the flag).
+    (107, 8, 'Withdrawn idea', 'Dropped', '', '', '', '', 'WITHDRAWN', NULL, 2,
+     10, 1780000080000, 1780000700000, 1780000700000, FALSE),
+    (108, 9, 'Deleted active decision', 'Gone', '', 'decided', '', '', 'ACTIVE', NULL, 3,
+     10, 1780000090000, 1780000800000, 1780000800000, TRUE);
 
 INSERT INTO adr_participants (adr_id, user_id, role, added_at, added_by) VALUES
     (100, 10, 'DRIVER', 1780000000000, 10), (100, 12, 'APPROVER', 1780000000000, 10),
@@ -25,7 +30,7 @@ INSERT INTO adr_participants (adr_id, user_id, role, added_at, added_by) VALUES
     (102, 10, 'DRIVER', 1780000020000, 10), (102, 12, 'APPROVER', 1780000020000, 10),
     (103, 10, 'DRIVER', 1780000030000, 10), (104, 10, 'DRIVER', 1780000040000, 10),
     (105, 12, 'DRIVER', 1780000060000, 12), (105, 10, 'APPROVER', 1780000060000, 12),
-    (106, 10, 'DRIVER', 1780000070000, 10);
+    (106, 10, 'DRIVER', 1780000070000, 10), (107, 10, 'DRIVER', 1780000080000, 10), (108, 10, 'DRIVER', 1780000090000, 10);
 
 INSERT INTO adr_events (id, adr_id, user_id, created_at, event_type, params) VALUES
     (1, 100, 10, 1780000000000, 'CREATED', '{"key":"ADR-0001","name":"Żółw jako wzorzec nazewnictwa"}'),

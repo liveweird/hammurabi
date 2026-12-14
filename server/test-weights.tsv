@@ -141,7 +141,7 @@ ch.nokillswit.PayloadValidationTest	2.9
 ch.nokillswit.PerUserSlotsTest	0.0
 ch.nokillswit.PoolStatsTest	0.1
 ch.nokillswit.PooledConnectionPinTest	0.4
-ch.nokillswit.PopulatedUpgradeTest	3.2
+ch.nokillswit.PopulatedUpgradeTest	6.4
 ch.nokillswit.PostgresImagePinTest	0.0
 ch.nokillswit.ProblemTypesTest	0.2
 ch.nokillswit.ProcessIdentityTest	0.0

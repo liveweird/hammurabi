@@ -30,7 +30,14 @@ internal const val SSO_TEST_CALLBACK = "/api/v1/login/sso/callback"
 // provider (`SsoFakeProvider.kt`) swapped in, a client that never follows redirects, and the one-line asserts on a redirect's headers.
 
 /** One sign-in attempt as the browser holds it: the cookie it was handed and what the authorization URL carried. */
-internal class Attempt(val cookie: String, val state: String, val nonce: String, val challenge: String)
+internal class Attempt(
+    val cookie: String,
+    val state: String,
+    val nonce: String,
+    val challenge: String,
+    /** The `max_age` the authorization URL carried (seconds, as sent), null when it carried none. */
+    val maxAge: String? = null,
+)
 
 internal class Linked(val id: UInt, val email: String, val subject: String)
 
@@ -68,6 +75,7 @@ internal class Rig(
             assertNotNull(location.parameters["state"]),
             assertNotNull(location.parameters["nonce"]),
             assertNotNull(location.parameters["code_challenge"]),
+            location.parameters["max_age"],
         )
     }
 

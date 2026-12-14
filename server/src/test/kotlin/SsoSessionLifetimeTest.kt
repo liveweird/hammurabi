@@ -64,6 +64,7 @@ class SsoSessionLifetimeTest {
             val pair = reply.body<LoginResponse>()
             assertEquals(signedInAt, JWT.decode(pair.token).getClaim("ssoAt").asLong(), "the access token carries the sign-in time")
             assertEquals(signedInAt, JWT.decode(pair.refreshToken).getClaim("ssoAt").asLong(), "so does the refresh token")
+            assertEquals(signedInAt + 12 * MILLIS_PER_HOUR, pair.sessionExpiresAt, "and the reported end never moves")
             refresh = pair.refreshToken
         }
     }
@@ -83,6 +84,7 @@ class SsoSessionLifetimeTest {
         assertEquals(signedInAt, JWT.decode(pair.refreshToken).getClaim("ssoAt").asLong())
         assertEquals(signedInAt + limit, pair.expiresAt)
         assertEquals(signedInAt + limit, pair.refreshExpiresAt)
+        assertEquals(signedInAt + limit, pair.sessionExpiresAt, "the grace re-mint reports the same end")
     }
 
     @Test
@@ -124,6 +126,8 @@ class SsoSessionLifetimeTest {
         val pair = reply.body<LoginResponse>()
         assertEquals(signedInAt + MILLIS_PER_HOUR, pair.expiresAt)
         assertEquals(signedInAt + MILLIS_PER_HOUR, pair.refreshExpiresAt)
+        // The reported end follows the limit in force at the refresh (one hour here), not the 12-hour default.
+        assertEquals(signedInAt + MILLIS_PER_HOUR, pair.sessionExpiresAt)
     }
 
     @Test
@@ -188,7 +192,9 @@ class SsoSessionLifetimeTest {
         val session = client.login(email, "pw").body<LoginResponse>()
         assertTrue(JWT.decode(session.token).getClaim("ssoAt").isMissing)
         assertTrue(JWT.decode(session.refreshToken).getClaim("ssoAt").isMissing)
+        assertNull(session.sessionExpiresAt, "a password session has no end of its own")
         val renewed = client.refreshWith(session.refreshToken).body<LoginResponse>()
+        assertNull(renewed.sessionExpiresAt)
         assertTrue(JWT.decode(renewed.token).getClaim("ssoAt").isMissing)
         assertTrue(JWT.decode(renewed.refreshToken).getClaim("ssoAt").isMissing)
     }

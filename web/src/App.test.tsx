@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { MantineProvider } from "@mantine/core";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { consumeSignedOut } from "./auth";
@@ -62,6 +62,18 @@ describe("App shell", () => {
       expect(router.state.location.hash).toBe("#main-content");
       expect(screen.getByRole("link", { name: "My work" })).toHaveAttribute("aria-current", "page");
       expect(screen.getAllByText("Hammurabi").length).toBeGreaterThan(0);
+    });
+
+    test("an Okta session inside five minutes of its end shows the notice with the end time; a password session never does", async () => {
+      localStorage.setItem("hammurabi.auth.sessionExpiresAt", String(Date.now() + 2 * 60_000));
+      const first = renderApp("/");
+      expect(await screen.findByText(/^Your session ends at \d\d:\d\d$/)).toBeInTheDocument();
+      first.dispose();
+      localStorage.removeItem("hammurabi.auth.sessionExpiresAt");
+      cleanup();
+      renderApp("/");
+      expect(await screen.findByRole("heading", { level: 2, name: "My work" })).toBeInTheDocument();
+      expect(screen.queryByText(/Your session ends at/)).not.toBeInTheDocument();
     });
 
     test("the navbar shows the version stamp", async () => {

@@ -54,6 +54,35 @@
    - *Expected*: the session is over: the login page is shown. The user signs in again with their password and is let in (the password
      was never touched).
 
+## Scenario: an identity on an account that became an administrator is shown as inactive, refused at sign-in, and works again after demotion
+
+1. A linked user is promoted to administrator through the API, and the seed administrator opens that user's edit page.
+   - *Expected*: the Single sign-on panel still shows the stored subject, marked **Inactive**, with the sentence that the account is an
+     administrator and the note that the identity is kept; **Remove identity** is available.
+2. The user (now an administrator) presses **Sign in with Okta** and enters their own email and the stored subject at the stub.
+   - *Expected*: the not-allowed message on the clean `/login` URL; nobody is signed in.
+3. The user is demoted through the API and the edit page is opened again.
+   - *Expected*: the same identity is marked **Active** (no new assignment) and the provider sign-in now lands on My work.
+
+## Scenario: an Okta session warns five minutes before its limit
+
+1. With the page's clock faked from the first document on, a linked user signs in with the provider button and lands on My work.
+   - *Expected*: the browser holds the session's end (`hammurabi.auth.sessionExpiresAt`, in the future) and no notice is shown.
+2. The test jumps the clock to four minutes before that end.
+   - *Expected*: a notice appears saying the session ends at that time (HH:mm), that a single-sign-on session cannot be extended and
+     that unsaved work is lost; it has no sign-in button.
+3. The user closes the notice.
+   - *Expected*: it is gone.
+
+## Scenario: a provider answer whose authentication is older than the session limit is refused
+
+1. A linked user presses **Sign in with Okta**; at the stub they enter their own email and subject and set "Authenticated (seconds
+   ago)" to 50,000, older than the 12-hour limit plus its leeway. (Every journey also proves the app sent `max_age`: the stub refuses an
+   authorization request without a positive one.)
+   - *Expected*: the login page shows the failed message on the clean `/login` URL, nobody is signed in.
+2. The same user tries again with a fresh authentication (0 seconds).
+   - *Expected*: they land on My work, signed in: only the age was the problem.
+
 ## Scenario: password sign-in still works while the provider button is offered
 
 1. The login page of the SSO stack offers **Sign in with Okta** next to the password form; a linked user signs in with their password.
@@ -65,5 +94,5 @@
 
 - **The provider's own pages** (a real Okta tenant, its MFA, its session): the stub trusts what is typed; the protocol's edges (state,
   nonce, PKCE, ID-token claims, discovery, the throttles) are the server suite's (`SsoProtocolTest` and its siblings).
-- **The absolute session lifetime** (`ssoAt`, `SSO_SESSION_MAX_HOURS`, 1.9.4): ending a session after 12 hours is not driveable by a browser journey; the claim, the cap on both tokens, the refusal past it are `SsoSessionLifetimeTest`'s, the boot bound `NumericConfigBoundsTest`'s (the sign-in's own marking is in `SsoProtocolTest`).
+- **The absolute session lifetime** (`ssoAt`, `SSO_SESSION_MAX_HOURS`, 1.9.4): the SERVER ending a session after 12 hours is not driveable by a browser journey (a faked page clock does not move the server's); the claim, the cap on both tokens, the refusal past it, `sessionExpiresAt` are `SsoSessionLifetimeTest`'s and `SsoProtocolTest`'s, the boot bound `NumericConfigBoundsTest`'s. The warning five minutes before the end IS a journey (above); the real `401` at the cap and the sign-in notice that follows it (`auth.sessionLimitReached`, picked only after a definitive refresh rejection) are unit-level (`api.test.ts`, `Login.test.tsx`).
 - **Production mode** (`https`, the `__Host-` cookie): the overlay is a development stack by design.

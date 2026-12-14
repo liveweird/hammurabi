@@ -160,7 +160,9 @@ export interface paths {
          * Begin the Okta sign-in (a browser navigation)
          * @description The optional Okta sign-in (`SSO_ENABLED=true`; otherwise a plain `404`). Navigate the browser here: it sets the signed attempt
          *     cookie (HttpOnly, `SameSite=Lax`, `Path=/`; `Secure` and the `__Host-` name in production) and redirects to the provider with an
-         *     authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`). A provider that cannot be reached, or a throttled
+         *     authorization-code request (PKCE S256, `state`, `nonce`, scope `openid email`, and `max_age` = the session limit `SSO_SESSION_MAX_HOURS`
+         *     in seconds, so the person must have authenticated at the provider within that long: a live provider session older than it asks
+         *     for the credentials again). A provider that cannot be reached, or a throttled
          *     request, redirects to `/login#sso_error=failed` instead. Rides the per-IP `sso` bucket shared with the callback and the exchange
          *     (`SSO_RATE_LIMIT_PER_MINUTE`, 120 a minute in production, 300 in development); never cached.
          */
@@ -185,7 +187,8 @@ export interface paths {
          * @description The provider's redirect URI (`SSO_REDIRECT_URI`, by default `MAIL_APP_URL` plus this path). It checks the attempt cookie and the
          *     `state` (a `code`, `state` or `error` given twice is refused: never the first one wins), redeems the code at the provider's token
          *     endpoint server-side (the only ID token ever verified is that answer), verifies it (RS256, issuer, audience, nonce, expiry, a
-         *     VERIFIED email) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
+         *     VERIFIED email, and an integral `auth_time` no older than `max_age` plus 60 seconds: a provider that omits it, or answers from an
+         *     older authentication, is refused as `failed`; only an unverified email or an unlinked account is `not_allowed`) and matches an account on the issuer, the subject AND the email: an active regular account with email MFA off to
          *     which an administrator assigned that subject. Only then does it mint a single-use 60-second hand-off code, bound to this browser,
          *     and redirect to `/login/sso#code=<code>` (in the fragment, never a query). Every refusal redirects to
          *     `/login#sso_error=cancelled|expired|failed|not_allowed` and clears the attempt cookie unless the request could be someone else's.
@@ -216,7 +219,8 @@ export interface paths {
          *     bound to: any other browser, a repeat, an expired or unknown code, and an account that changed since the callback - an identity,
          *     role, email, MFA or password change, or a delete - are ALL the same uniform `401`). A code that is not exactly 43 URL-safe characters
          *     is `400`. The answer is the ordinary `LoginResponse` (the language is the account's), except that the session it starts is
-         *     capped: neither token expires later than the sign-in plus the configured limit (`SSO_SESSION_MAX_HOURS`, default 12 hours).
+         *     capped: neither token expires later than the sign-in plus the configured limit (`SSO_SESSION_MAX_HOURS`, default 12 hours), and
+         *     `sessionExpiresAt` carries that moment (a number here; it is `null` for the password and MFA sign-ins).
          *     A plain `404` while the sign-in is off. Rides the per-IP `sso` bucket; never cached.
          */
         post: operations["exchangeSsoCode"];
@@ -240,7 +244,8 @@ export interface paths {
          * @description Sliding session renewal (an Okta-started session is capped, see below) with refresh-token rotation. Accepts a valid, unexpired,
          *     non-revoked refresh token and returns a brand-new access token and refresh token (each with
          *     a full TTL, except that a session an Okta sign-in started has an absolute lifetime: both tokens of its every pair
-         *     expire no later than the sign-in plus `SSO_SESSION_MAX_HOURS`, and a refresh at or past that moment is the same `401`).
+         *     expire no later than the sign-in plus `SSO_SESSION_MAX_HOURS`, and a refresh at or past that moment is the same `401`; every pair
+         *     repeats that moment as `sessionExpiresAt`, `null` for a password session).
          *     The presented refresh token is retired: it is blocklisted until its own expiry,
          *     so it works once. A replay of an already-rotated token is `401`, except that a replay within
          *     a short grace window after the rotation (60 seconds by default; it covers a response lost in
@@ -505,13 +510,16 @@ export interface paths {
         /**
          * Read a user's assigned Okta identity (ADMIN only)
          * @description ADMIN only, the guard before the id is read (a non-admin gets a uniform `403` whether or not the user exists). `identity` is
-         *     the assigned `{issuer, subject}` or `null` when the account has none; an unknown or deleted user is `404`.
+         *     the assigned `{issuer, subject, inactiveReasons}` or `null` when the account has none; an unknown or deleted user is `404`.
+         *     `inactiveReasons` says why the stored identity cannot sign in right now: the deployment's reason first (`SSO_DISABLED`, or
+         *     `ISSUER_MISMATCH` when the identity was stored under another issuer than the configured one), then the account's (`ADMIN`,
+         *     `EMAIL_MFA`); empty = it can. An inactive identity is kept and works again as soon as the reasons clear. The read is not audited.
          */
         get: operations["getUserSsoIdentity"];
         /**
          * Assign an Okta identity to an existing user (ADMIN only)
          * @description ADMIN only, the guard before the body is decoded. Only the `subject` is sent: the issuer is the deployment's configured one, so the
-         *     shape differs from the GET's `{identity: {issuer, subject}}` on purpose. The last write wins (no revision). The same identity again
+         *     shape differs from the GET's `{identity: {issuer, subject, inactiveReasons}}` on purpose. The last write wins (no revision). The same identity again
          *     is `204` and changes nothing; a change signs the account out everywhere (`credential_revision`, `persistence.md`). Order: `403`,
          *     body `400`, then `409` `urn:hammurabi:problem:sso-disabled` while the sign-in is off, `404` for an unknown or deleted user, `409`
          *     `urn:hammurabi:problem:sso-ineligible` for an administrator or an account with email MFA on, `409`
@@ -1914,8 +1922,15 @@ export interface components {
             identity: {
                 issuer: string;
                 subject: string;
+                /** @description Why the identity cannot sign in now; empty = it can (provided the provider's verified email equals the account's). The set of reasons is closed in this version and may grow in a later one; a client shows a generic sentence for a reason it does not know (the SPA does) rather than failing. At most three: the two deployment reasons exclude each other. */
+                inactiveReasons: components["schemas"]["UserSsoInactiveReason"][];
             } | null;
         };
+        /**
+         * @description `SSO_DISABLED`: the sign-in is off on this server. `ISSUER_MISMATCH`: the identity was stored for another issuer than the configured one. `ADMIN`: the account is an administrator. `EMAIL_MFA`: email MFA is on for the account.
+         * @enum {string}
+         */
+        UserSsoInactiveReason: "SSO_DISABLED" | "ISSUER_MISMATCH" | "ADMIN" | "EMAIL_MFA";
         LoginResponse: {
             /** @description Short-lived access token; send as the `Authorization: Bearer` value. */
             token: string;
@@ -1938,6 +1953,11 @@ export interface components {
             /** @description Per-user feature flags — the admin-disabled set; empty = full access. */
             disabledFeatures: components["schemas"]["Feature"][];
             language: components["schemas"]["Language"];
+            /**
+             * Format: int64
+             * @description When the session ends however active the person is, as Unix epoch milliseconds: the Okta sign-in's time plus `SSO_SESSION_MAX_HOURS` (constant across refreshes while the limit is unchanged); `null` for a password or MFA session, which only slides. Informational, so a client can warn before the end and say why it ended: the server alone ends the session (a refresh at or past it is `401`), never the client's clock.
+             */
+            sessionExpiresAt: number | null;
         };
         /**
          * @description An additional role. Every user is implicitly a regular user; the array only ever carries privileges added on top of that baseline.

@@ -25,15 +25,37 @@ const val MAX_SSO_SUBJECT_LENGTH = 255
 @Serializable
 data class SsoIdentity(val issuer: String, val subject: String)
 
+/**
+ * Why a stored identity cannot sign in right now (empty = it can, provided the provider's verified email equals the account's).
+ * Declaration order is the wire order: the deployment's reasons first, then the account's. Clients tolerate values they do not know.
+ */
 @Serializable
-data class SsoIdentityResponse(val identity: SsoIdentity?)
+enum class SsoInactiveReason { SSO_DISABLED, ISSUER_MISMATCH, ADMIN, EMAIL_MFA }
+
+/** The GET's identity: the stored pair plus [inactiveReasons]; response-only, so [SsoIdentity] (removal, audit lines) stays the pair. */
+@Serializable
+data class SsoIdentityView(val issuer: String, val subject: String, val inactiveReasons: List<SsoInactiveReason>)
+
+@Serializable
+data class SsoIdentityResponse(val identity: SsoIdentityView?)
 
 @Serializable
 data class SsoIdentityUpdateRequest(val subject: String)
 
-data class SsoIdentityStanding(val identity: SsoIdentity?)
+/** A stored identity (or none) and the ACCOUNT's reasons it is dormant; the deployment's reasons are the route's to add. */
+data class SsoIdentityStanding(val identity: SsoIdentity?, val accountReasons: Set<SsoInactiveReason>)
 
 enum class SsoAssignment { ASSIGNED, UNCHANGED, NOT_FOUND, INELIGIBLE, IDENTITY_CONFLICT }
+
+/** The deployment's reasons first (sign-in off, then another provider address), then the account's (`UserRecords.ssoIneligibility`). */
+private fun SsoIdentity.view(configuredIssuer: String?, accountReasons: Set<SsoInactiveReason>): SsoIdentityView {
+    val deployment = when {
+        configuredIssuer == null -> listOf(SsoInactiveReason.SSO_DISABLED)
+        configuredIssuer != issuer -> listOf(SsoInactiveReason.ISSUER_MISMATCH)
+        else -> emptyList()
+    }
+    return SsoIdentityView(issuer, subject, deployment + accountReasons)
+}
 
 /** OIDC `sub` is opaque and case-sensitive. This surface accepts visible ASCII without trimming or folding. */
 internal fun validateSsoSubject(subject: String) {
@@ -47,15 +69,16 @@ internal fun validateSsoSubject(subject: String) {
  * decoded (a non-admin gets a uniform `403` whatever the id or the body). Mounted by the SSO module (`auth/sso/SsoRoutes.kt`, inside
  * `authenticate {}`, in both modes) so its validated [issuer] is the only issuer an administrator can assign; null = the sign-in is off.
  * The PUT is `{subject}` (the issuer is the deployment's, never the caller's) and answers `204`; the GET answers `{identity}` with the
- * issuer, which is why the two shapes differ on purpose. A write that changes the stored identity bumps `credential_revision`
- * (`persistence.md` "The Okta identity (V29)"). The audit lines name the subject by [subjectDigest], a KEYED digest the SSO module
+ * issuer and `inactiveReasons` (the deployment's first, then the account's), which is why the two shapes differ on purpose. A write
+ * that changes the stored identity bumps `credential_revision` (`persistence.md` "The Okta identity (V29)"). The audit lines name the
+ * subject by [subjectDigest], a KEYED digest the SSO module
  * supplies (`auth/AuditDigest.kt`; `users/` never imports `auth/`), never by its text.
  */
 internal fun Route.ssoIdentityRoutes(users: UserService, issuer: String?, subjectDigest: (String) -> String) {
     get<Users.Id.Sso> { route ->
         requireAdmin(call.caller())
         val standing = users.ssoIdentity(route.parent.id).orNotFound("User")
-        call.respond(HttpStatusCode.OK, SsoIdentityResponse(standing.identity))
+        call.respond(HttpStatusCode.OK, SsoIdentityResponse(standing.identity?.let { it.view(issuer, standing.accountReasons) }))
     }
     put<Users.Id.Sso> { route ->
         val caller = call.caller()

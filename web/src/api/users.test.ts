@@ -91,8 +91,8 @@ describe("users API wrappers", () => {
   });
 
   test("single sign-on identity wrappers use the dedicated user resource", async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(200, { identity: { issuer: "https://example.okta.com", subject: "00u-7" } }));
-    await expect(getUserSsoIdentity(7)).resolves.toEqual({ identity: { issuer: "https://example.okta.com", subject: "00u-7" } });
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, { identity: { issuer: "https://example.okta.com", subject: "00u-7", inactiveReasons: [] } }));
+    await expect(getUserSsoIdentity(7)).resolves.toEqual({ identity: { issuer: "https://example.okta.com", subject: "00u-7", inactiveReasons: [] } });
     expect(lastCall()[0]).toBe("/api/v1/users/7/sso");
 
     mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));

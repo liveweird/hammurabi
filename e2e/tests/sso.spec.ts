@@ -39,11 +39,12 @@ async function seedUser(admin: APIRequestContext, linked: boolean) {
 }
 
 /** Press the provider button on the login page and fill the stub's form; `action` is the button it presses. */
-async function useProvider(page: Page, email: string, subject: string, action: "Continue" | "Cancel") {
+async function useProvider(page: Page, email: string, subject: string, action: "Continue" | "Cancel", authenticatedSecondsAgo = 0) {
   await page.getByRole("button", { name: "Sign in with Okta" }).click();
   await expect(page.getByRole("heading", { name: PROVIDER_HEADING })).toBeVisible();
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Subject" }).fill(subject);
+  await page.getByRole("spinbutton", { name: "Authenticated (seconds ago)" }).fill(String(authenticatedSecondsAgo));
   await page.getByRole("button", { name: action }).click();
 }
 
@@ -216,6 +217,104 @@ test("unlinking the identity signs the user out of the session it started", asyn
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/login/);
     await loginViaForm(page, user.email, user.password);
+    await expect(accountMenu(page)).toBeVisible();
+  } finally {
+    await api.dispose();
+  }
+});
+
+test("an identity on an account that became an administrator is shown as inactive, refused at sign-in, and works again after demotion", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    const setRoles = async (roles: string[]) => {
+      const updated = await api.put(`/api/v1/users/${user.id}`, { data: { name: user.name, email: user.email, roles } });
+      expect(updated.status(), await updated.text()).toBe(204);
+    };
+    const panel = (text: RegExp | string) => page.getByText(text, { exact: typeof text === "string" });
+
+    await setRoles(["ADMIN"]);
+    await login(page);
+    await page.goto(`/users/${user.id}/edit`);
+    // The identity is kept and shown, as Inactive with its reason; Remove stays available.
+    await expect(page.getByText(user.subject, { exact: true })).toBeVisible();
+    await expect(panel("Inactive")).toBeVisible();
+    await expect(panel(/This account is an administrator\. Administrators sign in with their password\./)).toBeVisible();
+    await expect(panel(/The identity is kept: it works again/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove identity" })).toBeVisible();
+    await signOut(page);
+
+    // The provider sign-in of an administrator is refused with the not-allowed message.
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(loginAlert(page, /not linked to your Okta identity/)).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(accountMenu(page)).toBeHidden();
+
+    // Demotion: the same identity is Active again, with no new assignment, and signs in.
+    await setRoles([]);
+    await login(page);
+    await page.goto(`/users/${user.id}/edit`);
+    await expect(panel("Active")).toBeVisible();
+    await expect(panel("Inactive")).toBeHidden();
+    await signOut(page);
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(page).toHaveURL(/\/my-work$/);
+    await expect(accountMenu(page)).toBeVisible();
+  } finally {
+    await api.dispose();
+  }
+});
+
+test("an Okta session warns five minutes before its limit", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    // The page's clock is fake from the first document on (time still flows): the limit is hours away, so the test jumps to it.
+    await page.clock.install();
+    await page.goto("/login");
+    await useProvider(page, user.email, user.subject, "Continue");
+    await expect(page).toHaveURL(/\/my-work$/);
+    await expect(accountMenu(page)).toBeVisible();
+
+    // The exchange stored when the session ends (the sign-in plus the stack's limit); a fresh session is far from it.
+    const end = Number(await page.evaluate(() => localStorage.getItem("hammurabi.auth.sessionExpiresAt")));
+    expect(end).toBeGreaterThan(Date.now());
+    const notice = page.getByRole("group").filter({ hasText: /Your session ends at/ });
+    await expect(notice).toBeHidden();
+
+    // Four minutes before the end: the notice names the end time and offers no way to extend the session.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.fastForward(end - now - 4 * 60_000);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(/Your session ends at \d\d:\d\d/);
+    await expect(notice).toContainText("cannot be extended");
+    await expect(notice.getByRole("button", { name: "Sign in" })).toHaveCount(0);
+
+    await notice.getByRole("button", { name: "Close" }).click();
+    await expect(notice).toBeHidden();
+  } finally {
+    await api.dispose();
+  }
+});
+
+test("a provider answer whose authentication is older than the session limit is refused", async ({ page }) => {
+  const { api } = await apiAsAdmin();
+  try {
+    const user = await seedUser(api, true);
+    await page.goto("/login");
+    // The stub authenticated the person 50,000 seconds ago: older than the 12-hour limit (43,200 s) and its 60 s leeway, as a
+    // provider that ignored `max_age` and answered from a stale browser session would.
+    await useProvider(page, user.email, user.subject, "Continue", 50_000);
+
+    await expect(loginAlert(page, /Single sign-on failed/)).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(accountMenu(page)).toBeHidden();
+
+    // The same account with a fresh authentication still signs in: only the age was the problem.
+    await useProvider(page, user.email, user.subject, "Continue", 0);
+    await expect(page).toHaveURL(/\/my-work$/);
     await expect(accountMenu(page)).toBeVisible();
   } finally {
     await api.dispose();

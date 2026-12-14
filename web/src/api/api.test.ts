@@ -28,10 +28,13 @@ import {
   getRefreshToken,
   getRoles,
   getToken,
+  getSessionExpiresAt,
   getUserId,
   isAdmin,
   persistSession,
+  sessionLimitReached,
 } from "./session";
+import { consumeSignedOut, pendingSignedOut } from "../auth";
 import { getDisabledFeatures } from "./session";
 import i18n from "../i18n";
 
@@ -44,6 +47,7 @@ const SESSION = {
   roles: ["ADMIN" as const],
   disabledFeatures: [],
   language: "en" as const,
+  sessionExpiresAt: null,
 };
 
 const deferred = <T,>() => {
@@ -102,6 +106,46 @@ describe("session", () => {
     localStorage.setItem("hammurabi.auth.disabledFeatures", JSON.stringify("MFA"));
     expect(getRoles()).toEqual([]);
     expect(getDisabledFeatures()).toEqual([]);
+  });
+
+  test("the session end is stored for an Okta session, replaced by a refresh, removed when absent and on clear", () => {
+    persistSession({ ...SESSION, sessionExpiresAt: 1_900_000_000_000 });
+    expect(getSessionExpiresAt()).toBe(1_900_000_000_000);
+    persistSession({ ...SESSION, sessionExpiresAt: 1_900_000_100_000 });
+    expect(getSessionExpiresAt()).toBe(1_900_000_100_000);
+    // A password session (null) and an older server (no key) both remove a stale value.
+    persistSession(SESSION);
+    expect(getSessionExpiresAt()).toBeNull();
+    expect(localStorage.getItem("hammurabi.auth.sessionExpiresAt")).toBeNull();
+    persistSession({ ...SESSION, sessionExpiresAt: 1_900_000_000_000 });
+    persistSession({ ...SESSION, sessionExpiresAt: undefined as unknown as null });
+    expect(getSessionExpiresAt()).toBeNull();
+    persistSession({ ...SESSION, sessionExpiresAt: 1_900_000_000_000 });
+    clearSession();
+    expect(getSessionExpiresAt()).toBeNull();
+  });
+
+  test.each(["abc", "-5", "0", "1.5", "1e3", "", "9007199254740993", " 7", "8640000000000001", "9007199254740991"])("a corrupt stored session end (%j) reads as none", (raw) => {
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", raw);
+    expect(getSessionExpiresAt()).toBeNull();
+    expect(sessionLimitReached()).toBe(false);
+  });
+
+  test("the stored end holds up to Date's own maximum and not a millisecond above it", () => {
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", "8640000000000000");
+    expect(getSessionExpiresAt()).toBe(8.64e15);
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", "8640000000000001");
+    expect(getSessionExpiresAt()).toBeNull();
+  });
+
+  test("the limit counts as reached within a minute of the stored end, and never without one", () => {
+    expect(sessionLimitReached()).toBe(false);
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", String(Date.now() + 5 * 60_000));
+    expect(sessionLimitReached()).toBe(false);
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", String(Date.now() + 30_000));
+    expect(sessionLimitReached()).toBe(true);
+    localStorage.setItem("hammurabi.auth.sessionExpiresAt", String(Date.now() - 1_000));
+    expect(sessionLimitReached()).toBe(true);
   });
 
   test("unknown role names are filtered out", () => {
@@ -206,6 +250,53 @@ describe("authedFetch", () => {
     expect(res.status).toBe(401);
     expect(getToken()).toBeNull();
     expect(getRefreshToken()).toBeNull();
+  });
+
+  describe("why a rejected refresh ended the session", () => {
+    // The flag is module-level state: start clean whatever an earlier test (in any order) left, and leave nothing behind.
+    beforeEach(() => {
+      consumeSignedOut();
+    });
+    afterEach(() => {
+      consumeSignedOut();
+    });
+    const rejectedRefresh = async (end: number | null) => {
+      persistSession({ ...SESSION, sessionExpiresAt: end });
+      fetchMock().mockResolvedValueOnce(jsonResponse(401, {})).mockResolvedValueOnce(jsonResponse(401, {}));
+      await authedFetch("/api/v1/thing");
+      expect(getToken()).toBeNull();
+      expect(getSessionExpiresAt(), "the stored end goes with the session").toBeNull();
+    };
+
+    test("at the stored end it says the limit was reached", async () => {
+      await rejectedRefresh(Date.now() - 1_000);
+      expect(pendingSignedOut()).toBe("sessionLimitReached");
+    });
+
+    test("within the one-minute tolerance before the end it still says the limit was reached", async () => {
+      await rejectedRefresh(Date.now() + 30_000);
+      expect(pendingSignedOut()).toBe("sessionLimitReached");
+    });
+
+    test("an end that is still ahead is an ordinary ended session", async () => {
+      await rejectedRefresh(Date.now() + 5 * 60_000);
+      expect(pendingSignedOut()).toBe("sessionEnded");
+    });
+
+    test("a password session (no end) is an ordinary ended session", async () => {
+      await rejectedRefresh(null);
+      expect(pendingSignedOut()).toBe("sessionEnded");
+    });
+
+    test("an unreachable server keeps the session and flags nothing, even past the end", async () => {
+      persistSession({ ...SESSION, sessionExpiresAt: Date.now() - 1_000 });
+      fetchMock().mockResolvedValueOnce(jsonResponse(401, {})).mockRejectedValueOnce(new Error("offline"));
+      const res = await authedFetch("/api/v1/thing");
+      expect(res.status).toBe(401);
+      expect(getToken()).toBe("access-1");
+      expect(getSessionExpiresAt()).not.toBeNull();
+      expect(pendingSignedOut()).toBeNull();
+    });
   });
 
   // Refresh tokens rotate (each works once): tabs sharing one session race on /refresh and the

@@ -8,9 +8,11 @@ import com.auth0.jwt.algorithms.Algorithm
 import io.ktor.client.call.body
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LoginTest {
@@ -25,7 +27,10 @@ class LoginTest {
         val response = jsonClient().postJson("/api/v1/login", LoginRequest(email, "correct-horse"))
 
         assertEquals(HttpStatusCode.OK, response.status)
+        // A password session has no end of its own: the key is on the wire, as `null`.
+        assertEquals(JsonNull, response.rawSessionExpiresAt())
         val body = response.body<LoginResponse>()
+        assertNull(body.sessionExpiresAt)
         assertTrue(body.token.isNotBlank())
         assertTrue(body.expiresAt > before, "expiresAt should be in the future, got ${body.expiresAt}")
         assertEquals("en", body.language, "the stored language rides the login response (seed default)")

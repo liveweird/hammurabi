@@ -81,6 +81,7 @@ class SsoProtocolTest {
         assertEquals("http://localhost$CALLBACK", query["redirect_uri"])
         assertEquals("openid email", query["scope"])
         assertEquals("S256", query["code_challenge_method"])
+        assertEquals("43200", query["max_age"], "the default 12-hour session limit, in seconds, is asked of the provider")
         assertTrue(listOf("state", "nonce", "code_challenge").all { query[it]?.length == 43 }, "256 random bits, base64url: $query")
         val cookie = assertNotNull(response.headers.getAll(HttpHeaders.SetCookie)?.singleOrNull())
         assertTrue(cookie.startsWith("hammurabi_sso="), "the development name: $cookie")
@@ -89,6 +90,12 @@ class SsoProtocolTest {
         for (attribute in listOf("HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=600")) {
             assertTrue(attribute in cookie, "$attribute in $cookie")
         }
+    }
+
+    @Test
+    fun `the start asks for the configured session limit as max_age`() = testApplication {
+        val rig = ssoRig("sso.sessionMaxHours" to "1")
+        assertEquals("3600", rig.start().maxAge)
     }
 
     @Test
@@ -147,6 +154,9 @@ class SsoProtocolTest {
             assertTrue(session.expiresAt <= limit, "the access token ends within the 12-hour limit")
             assertTrue(session.refreshExpiresAt <= limit, "and so does the refresh token")
             assertEquals(signedInAt, JWT.decode(session.refreshToken).getClaim("ssoAt").asLong())
+            // The response says when the session ends (for the SPA's warning): the sign-in plus the limit, and neither token outlasts it.
+            assertEquals(limit, session.sessionExpiresAt)
+            assertTrue(maxOf(session.expiresAt, session.refreshExpiresAt) <= assertNotNull(session.sessionExpiresAt))
 
             // It is the ordinary pair: the bearer works, and the refresh token rotates like any other.
             val bearer = createClient { testClientDefaults() }.get("/api/v1/users/directory?q=${user.email.take(10)}") {
@@ -161,6 +171,7 @@ class SsoProtocolTest {
             val renewed = refreshed.body<LoginResponse>()
             assertEquals(signedInAt, JWT.decode(renewed.token).getClaim("ssoAt").asLong())
             assertEquals(signedInAt, JWT.decode(renewed.refreshToken).getClaim("ssoAt").asLong())
+            assertEquals(limit, renewed.sessionExpiresAt, "a refresh repeats the same end")
 
             // Single use: the same code, with the right cookie, is the uniform 401.
             assertEquals(HttpStatusCode.Unauthorized, rig.exchange(handoff, attempt.cookie).status)
@@ -203,6 +214,9 @@ class SsoProtocolTest {
             FakeTokenMode.WRONG_AUDIENCE to ("failed" to "id_token_invalid"),
             FakeTokenMode.WRONG_NONCE to ("failed" to "id_token_invalid"),
             FakeTokenMode.EMAIL_UNVERIFIED to ("not_allowed" to "email_unverified"),
+            // A provider that omits `auth_time` or ignores `max_age` is a failed sign-in, not the person's to fix at the provider.
+            FakeTokenMode.AUTH_TIME_MISSING to ("failed" to "auth_time_missing"),
+            FakeTokenMode.AUTH_TIME_STALE to ("failed" to "auth_time_too_old"),
             FakeTokenMode.TOKEN_REFUSED to ("failed" to "token_exchange_failed"),
             FakeTokenMode.ID_TOKEN_MISSING to ("failed" to "token_exchange_failed"),
             FakeTokenMode.TRANSPORT_FAILURE to ("failed" to "idp_unavailable"),
@@ -231,6 +245,25 @@ class SsoProtocolTest {
         val code = "code-bad-pkce"
         rig.provider.grants[code] = FakeGrant(attempt.nonce, "not-the-challenge", user.subject, user.email)
         assertEquals("/login#sso_error=failed", rig.callback(attempt, code).headers[HttpHeaders.Location])
+    }
+
+    @Test
+    fun `a provider that keeps sending stale or missing auth_time writes one coalesced line per reason`() = testApplication {
+        val rig = ssoRig()
+        val user = linkedSsoUser("sso-auth-time-repeat")
+        val modes = listOf(FakeTokenMode.AUTH_TIME_STALE to "auth_time_too_old", FakeTokenMode.AUTH_TIME_MISSING to "auth_time_missing")
+        for ((mode, reason) in modes) {
+            // Nameless refusals anyone can cause: ONE line for the three, the other two folded into `suppressed` of the next one.
+            val lines = failureAudits {
+                repeat(3) {
+                    val attempt = rig.start()
+                    val response = rig.callback(attempt, rig.grant(attempt, user, mode))
+                    assertEquals("/login#sso_error=failed", response.headers[HttpHeaders.Location], "$mode")
+                }
+            }
+            assertTrue(lines.single().hasKeyValue("reason", reason), "$mode: ${lines.map { it.keyValuePairs }}")
+            assertTrue(lines.single().hasKeyValue("suppressed", 0L), "$mode")
+        }
     }
 
     @Test

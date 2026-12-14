@@ -1,6 +1,7 @@
 package ch.nokillswit.auth.sso
 
 import ch.nokillswit.auth.strictLongClaim
+import ch.nokillswit.infra.time.MILLIS_PER_SECOND
 import ch.nokillswit.infra.validation.canonicalEmail
 import ch.nokillswit.users.MAX_SSO_SUBJECT_LENGTH
 import ch.nokillswit.users.validateEmail
@@ -25,7 +26,10 @@ import kotlinx.serialization.json.JsonObject
 /** What a verified ID token vouches for: the provider's opaque, case-sensitive `sub` and the canonical, VERIFIED email. */
 class VerifiedIdToken(val subject: String, val email: String)
 
-/** [reason] is a constant (`id_token_invalid`, `email_unverified`), never token or provider text: it reaches an audit line. */
+/**
+ * [reason] is a constant (`id_token_invalid`, `email_unverified`, `auth_time_missing`, `auth_time_too_old`), never token or provider
+ * text: it reaches an audit line.
+ */
 class IdTokenRejectedException(val reason: String) : RuntimeException("ID token rejected: $reason")
 
 private const val MIN_RSA_BITS = 2048
@@ -38,12 +42,17 @@ private const val MAX_ID_TOKEN_LENGTH = 8192
  * guarded client): RS256 only, a `kid` present in the provider's key set (an RSA signing key of at least 2048 bits), the exact
  * issuer and audience (no foreign audience, a matching `azp` when present), `sub`, `exp` and `iat` present and in time (60 s of
  * leeway), the attempt's nonce, and a canonical email with `email_verified` true: an unverified email is rejected with its own
- * reason so a sign-in can say so.
+ * reason so a sign-in can say so. The person's AUTHENTICATION at the provider must be recent too (1.9.5): `auth_time` is required, an
+ * integral number of seconds that is neither in the future (beyond the leeway) nor older than [maxAgeSeconds] plus the leeway, the
+ * very `max_age` the authorization request asked for. A provider that omits it, or ignores `max_age` and answers from an older
+ * browser session, is refused (`auth_time_missing`, `auth_time_too_old`) rather than trusted.
  */
 class IdTokenVerifier(
     private val config: SsoConfig,
     private val discovery: SsoDiscovery,
     private val http: () -> SsoHttp,
+    /** The `max_age` the authorization request carries and the age of `auth_time` this verifier accepts (plus the leeway). */
+    val maxAgeSeconds: Long,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private class Jwks(val keys: Map<String, RSAPublicKey?>)
@@ -80,6 +89,7 @@ class IdTokenVerifier(
         if (!azp.isMissing && !azp.isNull && azp.asString() != config.clientId) throw invalid()
         val nonce = token.getClaim("nonce").asString()
         if (nonce == null || !MessageDigest.isEqual(nonce.toByteArray(), expectedNonce.toByteArray())) throw invalid()
+        checkAuthTime(token)
         val subject = token.subject?.takeIf { it.isNotEmpty() && it.length <= MAX_SSO_SUBJECT_LENGTH } ?: throw invalid()
         val email = token.getClaim("email").asString()?.let(::canonicalEmail) ?: throw invalid()
         try {
@@ -89,6 +99,14 @@ class IdTokenVerifier(
         }
         if (token.getClaim("email_verified").asBoolean() != true) throw IdTokenRejectedException("email_unverified")
         return VerifiedIdToken(subject, email)
+    }
+
+    /** `auth_time` (seconds): required, integral, not from the future and no older than `max_age` (60 s of leeway either way). */
+    private fun checkAuthTime(token: DecodedJWT) {
+        val authTime = token.strictLongClaim("auth_time") ?: throw IdTokenRejectedException("auth_time_missing")
+        val ageSeconds = clock.millis() / MILLIS_PER_SECOND - authTime
+        if (ageSeconds < -CLOCK_LEEWAY_SECONDS) throw invalid()
+        if (ageSeconds > maxAgeSeconds + CLOCK_LEEWAY_SECONDS) throw IdTokenRejectedException("auth_time_too_old")
     }
 
     private suspend fun fetchJwks(): Jwks {

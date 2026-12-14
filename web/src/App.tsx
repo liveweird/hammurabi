@@ -10,6 +10,7 @@ import BrandLogo from "./components/BrandLogo";
 import CommandPalette from "./components/CommandPalette";
 import LoadingBlock from "./components/LoadingBlock";
 import NotificationsButton from "./components/NotificationsButton";
+import SessionEndNotice from "./components/SessionEndNotice";
 import TelemetryPanelCrash from "./components/TelemetryPanelCrash";
 import UserMenu from "./components/UserMenu";
 import VersionStamp from "./components/VersionStamp";
@@ -195,6 +196,7 @@ function Shell() {
         {/* A page crash stays inside the main area — header/nav keep working, and navigating
             anywhere remounts the boundary (see components/ErrorBoundary.tsx). The inner
             Suspense keeps the shell mounted while a lazy page chunk loads. */}
+        <SessionEndNotice />
         <DraftGuardProvider>
           <RouteErrorBoundary>
             <Suspense fallback={<RouteFallback />}>

@@ -133,8 +133,8 @@ export default function Adrs() {
         }
       />
 
-      <Box className={styles.listControls} data-print="hide">
-        <Box w="100%" maw="34rem">
+      <Box className={styles.listControls} data-print="hide" data-tour="adr-filters">
+        <Box w="100%" maw="34rem" data-tour="adr-search">
           <ClearableTextInput
             label={t("adrs.filter.search")}
             value={search.value}

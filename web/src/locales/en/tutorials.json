@@ -1,0 +1,80 @@
+{
+  "label": "Tutorials",
+  "launch": "How this page works",
+  "quickTour": "Quick app tour",
+  "progress": "Step {{current}} of {{total}}",
+  "back": "Back",
+  "next": "Next",
+  "done": "Done",
+  "pause": "Pause",
+  "resume": "Resume app tour",
+  "abandon": "Abandon",
+  "app": {
+    "welcome": {
+      "title": "Welcome to Hammurabi",
+      "body": "Hammurabi keeps architecture decisions understandable from the first problem through review, adoption and later follow-up. This short tour shows where the main work lives."
+    },
+    "navigation": {
+      "title": "Your decision workspace",
+      "body": "Overview brings together personal work, the decision log and every ADR. Administration contains the shared directories and controls available to your account."
+    },
+    "decisions": {
+      "title": "A decision has a lifecycle",
+      "body": "An ADR begins with a problem, develops a solution, passes through review and becomes active. Its history keeps the reasoning and each change visible."
+    },
+    "search": {
+      "title": "Jump anywhere",
+      "body": "Search opens every page your account can access and includes common actions such as raising an ADR. You can also press Ctrl K or Command K."
+    },
+    "account": {
+      "title": "Your account and preferences",
+      "body": "The account menu holds your language and theme, notification preferences, password, release notes and sign-out. Administrators can also open operational telemetry here."
+    }
+  },
+  "features": {
+    "myWork": {
+      "overview": { "title": "My work", "body": "This is your role-aware starting point. It gathers ADRs that need your action, recent activity worth checking and the decisions you participate in." },
+      "roles": { "title": "Work follows DACI", "body": "Filter by your role to focus the page. Drivers move the work, Approvers decide, Contributors help shape it and Informed participants keep track." },
+      "sections": { "title": "Act, observe, then browse", "body": "Action items come first, including waiver requests. Worth watching and activity expose changes around you, while My ADRs keeps your whole decision portfolio close." }
+    },
+    "decisionLog": {
+      "overview": { "title": "Decision log", "body": "The decision log is the read-only overview of organizational decisions. It answers what is in force, what waits for a decision, what expires soon and what changed recently." },
+      "reading": { "title": "Read the lifecycle at a glance", "body": "Counts summarize every lifecycle state. The surrounding sections highlight the decisions that need attention and group active decisions by tag." },
+      "follow": { "title": "Open the underlying ADR", "body": "Every listed decision links to its full ADR. The compact lists also lead to the filtered ADR register when you need the complete set." }
+    },
+    "adrs": {
+      "overview": { "title": "The ADR register", "body": "This is the searchable record of architecture decisions. Raise a new ADR here, inspect its current status and ownership, or export the filtered register." },
+      "search": { "title": "Search names and decisions", "body": "Search looks for words in ADR names and content, with the strongest matches first by default. To look up an ADR key or part of a name, use Name or key under Filters." },
+      "filters": { "title": "Narrow and save the view", "body": "Combine status, participants, dates, tags and relationship filters. Lenses save a useful filter set so you can return to the same slice of the register." },
+      "lifecycle": { "title": "Follow each decision through", "body": "Open an ADR to edit its document, assign DACI roles, discuss it and move it through the lifecycle. Active decisions can later expire, be withdrawn or be superseded." }
+    },
+    "teams": {
+      "overview": { "title": "Teams", "body": "Teams provide a compact shared directory for decision work. Everyone can browse teams and open their details." },
+      "structure": { "title": "A team has a clear owner", "body": "Each team has a name, an optional description and an optional manager. That manager gives the directory an accountable contact without introducing a hierarchy." },
+      "access": { "title": "Shared reading, controlled editing", "body": "All signed-in users can read teams. Administrators create, edit and remove them from this page." }
+    },
+    "tags": {
+      "overview": { "title": "Tag registry", "body": "Administrators curate the vocabulary used to organize ADRs. Categories keep related tags understandable and consistent." },
+      "taxonomy": { "title": "Categories provide meaning", "body": "A category explains what its tags describe. ADR authors then choose registered tags from those groups instead of creating competing spellings." },
+      "retirement": { "title": "Retire vocabulary safely", "body": "A tag can be retired when it should no longer be selected. Existing ADRs keep it, preserving the historical record and old filters." }
+    },
+    "users": {
+      "overview": { "title": "Users", "body": "Administrators manage the people who can sign in and participate in decisions. Search by name, email or role to find an account." },
+      "access": { "title": "One account, several controls", "body": "An account combines identity, administrative role, language and enabled features. Its row menu opens each control in the right context." },
+      "safety": { "title": "Sensitive actions stay deliberate", "body": "Password reset reveals a generated password once. You cannot delete your own account, and the system protects the last administrator." }
+    },
+    "featureFlags": {
+      "overview": { "title": "Feature flags", "body": "This page shows which account-level features are enabled for each user. It gives administrators one place to compare and change access." },
+      "filters": { "title": "Choose the exact audience", "body": "Select a feature and filter by its current state, name or email. The table and bulk actions always follow the same filtered audience." },
+      "control": { "title": "Change one person or the set", "body": "Toggle a single row for a focused change. Bulk enable or disable confirms the number of matching users first and reports accounts that could not be updated." }
+    }
+  },
+  "illustrations": {
+    "decisionFlow": { "description": "The ADR lifecycle from problem raised through solution draft and review to an active decision.", "problem": "Problem raised", "draft": "Solution draft", "review": "In review", "active": "Active" },
+    "daci": { "description": "Four DACI roles around one architecture decision.", "decision": "Architecture decision", "driver": "Driver", "driverHint": "moves the work", "approver": "Approver", "approverHint": "makes the decision", "contributors": "Contributors", "contributorsHint": "shape the solution", "informed": "Informed", "informedHint": "follow the outcome" },
+    "teamDirectory": { "figureDescription": "A team directory entry with a description and optional manager.", "team": "Payments platform", "description": "Owns payment capabilities", "manager": "Manager", "managerName": "Morgan Lee" },
+    "tagTaxonomy": { "description": "A Scope category branching into three registered tags.", "category": "Category", "categoryName": "Scope", "customer": "Customer-facing", "internal": "Internal", "platform": "Platform" },
+    "accountAccess": { "description": "A user account linked to role, language and feature settings.", "account": "Alex Morgan", "role": "Role · Administrator", "language": "Language · English", "features": "Features · MFA enabled" },
+    "featureControl": { "description": "The MFA feature enabled for one user and disabled for another, with bulk controls for the filtered audience.", "feature": "Feature", "mfa": "Email MFA", "userA": "Alex Morgan", "userB": "Jordan Kim", "enabled": "Enabled", "disabled": "Disabled", "bulk": "Bulk actions apply to the filtered users" }
+  }
+}

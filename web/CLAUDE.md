@@ -68,7 +68,8 @@ shell is the precedent) — plus the ADR pages, the Decision log and the persona
   styling of a shared component (the title scale and wrapping; the container query that hides the first/last page controls; the panel's toolbar,
   tinted fields area and chevron); `components/AccountForm` (the account forms' responsive padding and hairlines); `components/DecisionLog` (the
   decision log's status grid and three-lane layout, driven by the PAGE's container width, and its row grid); `components/MarkdownRichEditor` (maps
-  MDXEditor's own variables onto the tokens) and `components/MarkdownView` (the discussion-body typography); `pages/MyWork` (its two-column board
+  MDXEditor's own variables onto the tokens) and `components/MarkdownView` (the discussion-body typography); `components/TutorialIllustration`
+  (compact grids and connectors that reflow with the tutorial card); `pages/MyWork` (its two-column board
   by container query and the attention-row grid); `pages/Changelog` (the release timeline: version and date in a sticky left column); `pages/AdrWorkspace`
   (the ADR list's row typography, the create form's container-query layout and the detail panes' sizing); `pages/NotificationPreferences` (the Bell/Email
   columns that shrink with the table's container). Tables are NOT in the list: the frame, row hairlines and radius are the theme's `Table.extend`, and
@@ -312,6 +313,23 @@ The ADMIN telemetry panel (`components/Telemetry*.tsx`, the shell's right-hand a
 - **Dates** render deterministically (`YYYY-MM-DD` / `YYYY-MM-DD HH:mm` via `utils/formatDate.ts`), never `toLocaleString()`. **A timestamp is read in its reader's zone**: every ADR-page timestamp (updated, history, discussion, notices) passes `browserTimeZone()` as the `timeZone` of `formatDate`/`formatDateTime` (UTC is only the default); a date-only value (`expiresOn`, the `YYYY-MM-DD` filters) is a calendar day and is never shifted, and the telemetry panel stays UTC (the server's sampling clock). Tests that print a timestamp pin the zone through `test/timeZone.ts`.
 - **Failures render inline, never as a toast** (see "Error handling"); success toasts use the fixed vocabulary only.
 
+## Guided tutorials
+
+The question mark to the left of Search opens the current sidebar page's tutorial. On other
+pages it opens the library, which is also available from the account menu. The library lists the
+quick app tour and guides grouped by the sections visible to the signed-in user. Selecting a
+guide opens its landing page. Use Back and Next to move through a guide. Done completes it,
+and Abandon or Escape closes it. The quick app tour can also pause. Resume it from the header
+or the library on the same page. Guides use example data in their diagrams.
+
+The authenticated `TutorialProvider` shares the sidebar's navigation model. Add a guide in
+`src/tutorials/definitions.ts` for each sidebar destination and keep both locale bundles in sync.
+The lazy `TutorialRunner` uses stable `data-tour` anchors on existing shell and page controls.
+It waits for a lazy destination's heading and centers steps when the target is offscreen or
+unavailable. On phones the quick tour reveals the navigation. A launch from another page still
+goes through the unsaved draft guard. The [browser journey](../e2e/scenarios/tutorials.md)
+covers the launchers, mobile layout, read-only walkthroughs and translated diagrams.
+
 ## Internationalization (i18n)
 
 The SPA is **N-language by architecture** via react-i18next (`src/i18n.ts`); the shipped bundles
@@ -319,7 +337,7 @@ are English (THE default and fallback everywhere) and Polish. All user-facing st
 `const { t } = useTranslation()` / `<Trans>` — **no hardcoded UI text**. Conventions:
 
 - **Resources** live in `src/locales/{en,pl}/<area>.json`, one file per area (`adrs`, `appShell`, `auth`,
-  `changelog`, `common`, `conformance`, `decisionLog`, `lenses`, `markdownEditor` (the visual editor's own tooltips and dialogs), `myWork`, `notifications`, `tags`, `teams`, `telemetry`, `users`); `i18n.ts` merges them into a single
+  `changelog`, `common`, `conformance`, `decisionLog`, `lenses`, `markdownEditor` (the visual editor's own tooltips and dialogs), `myWork`, `notifications`, `tags`, `teams`, `telemetry`, `tutorials`, `users`); `i18n.ts` merges them into a single
   `translation` namespace, so keys read `area.key` (e.g. `t("auth.signIn")`). Only EN is
   statically imported — its typed `en` tree is the key canon AND the runtime fallback; every other
   language is auto-discovered from `locales/<lang>/` via `import.meta.glob`. Bundles are eager on

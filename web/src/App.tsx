@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useContext } from "react";
 import { ActionIcon, AppShell, Box, Burger, Divider, Group, NavLink, ScrollArea, Text, Tooltip } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand } from "@tabler/icons-react";
@@ -12,10 +12,13 @@ import LoadingBlock from "./components/LoadingBlock";
 import NotificationsButton from "./components/NotificationsButton";
 import SessionEndNotice from "./components/SessionEndNotice";
 import TelemetryPanelCrash from "./components/TelemetryPanelCrash";
+import TutorialButton from "./components/TutorialButton";
+import TutorialProvider from "./components/TutorialProvider";
 import UserMenu from "./components/UserMenu";
 import VersionStamp from "./components/VersionStamp";
 import ErrorBoundary, { RouteErrorBoundary } from "./components/ErrorBoundary";
-import { activeNavPath, myWorkPath, visibleSections, type NavLeaf } from "./utils/navigation";
+import { TutorialContext } from "./tutorials/context";
+import { activeNavPath, myWorkPath, visibleSections, type NavLeaf, type NavSection } from "./utils/navigation";
 import { usePrintLifecycle } from "./hooks/usePrintLifecycle";
 import { isBoolean, useStoredState } from "./hooks/useStoredState";
 import { setTelemetryPanelOpen, useTelemetryPanelOpen } from "./hooks/useTelemetryPanel";
@@ -57,16 +60,27 @@ function MyWorkRedirect() {
 }
 
 function Shell() {
-  const { t } = useTranslation();
   const admin = useAdmin();
+  const sections = visibleSections(admin);
+  return (
+    <TutorialProvider sections={sections}>
+      <ShellLayout admin={admin} sections={sections} />
+    </TutorialProvider>
+  );
+}
+
+function ShellLayout({ admin, sections }: { admin: boolean; sections: NavSection[] }) {
+  const { t } = useTranslation();
   const [opened, { toggle, close }] = useDisclosure();
+  const tutorials = useContext(TutorialContext);
+  const navbarOpened = tutorials?.showTourNavigation || (opened && !tutorials?.active);
   const { pathname } = useLocation();
   // Every page prints in the light scheme (the print-aware provider in main.tsx reads what this reports).
   usePrintLifecycle();
   // Desktop navbar collapse — device-level, persisted like the other view settings; the
   // mobile overlay keeps its own `opened` disclosure above and always shows full labels.
   const [navCollapsed, setNavCollapsed] = useStoredState("appShell.navCollapsed", false, isBoolean);
-  const rail = navCollapsed && !opened;
+  const rail = navCollapsed && !navbarOpened;
   // The telemetry panel: the stored flag is device-level, but a stored `true` shows nothing to a non-admin.
   const panelStored = useTelemetryPanelOpen();
   const showPanel = admin && panelStored;
@@ -75,7 +89,6 @@ function Shell() {
   // The nav model lives in utils/navigation.ts (shared with the command palette): sections
   // of always-present leaves, admin-only ones filtered per session (the routes are guarded
   // too), an empty section disappearing with them.
-  const sections = visibleSections(admin);
   const activeTo = activeNavPath(
     pathname,
     sections.flatMap((section) => section.items),
@@ -120,7 +133,8 @@ function Shell() {
   return (
     <AppShell
       header={{ height: 48 }}
-      navbar={{ width: { base: 240, sm: rail ? 64 : 240 }, breakpoint: "sm", collapsed: { mobile: !opened } }}
+      navbar={{ width: { base: 240, sm: rail ? 64 : 240 }, breakpoint: "sm", collapsed: { mobile: !navbarOpened } }}
+      transitionDuration={tutorials?.active ? 0 : undefined}
       // 420 px beside the page from `lg` up (the content gives way: at 1200 px the 240 px navbar and the panel still leave ~540 px);
       // below it the panel covers the page edge to edge, since a pushed 420 px next to the navbar would leave a sliver.
       aside={{ width: 420, breakpoint: "lg", collapsed: { desktop: !showPanel, mobile: !showPanel } }}
@@ -133,12 +147,12 @@ function Shell() {
         <Group h={48} px="var(--header-padding)" gap="var(--header-gap)" justify="space-between" wrap="nowrap">
           <Group gap="var(--header-gap)" wrap="nowrap" className={classes.headerIdentity}>
             <Burger
-              opened={opened}
+              opened={navbarOpened}
               onClick={toggle}
               hiddenFrom="sm"
               size="sm"
               aria-label={t("appShell.toggleMobileNav")}
-              aria-expanded={opened}
+              aria-expanded={navbarOpened}
             />
             {/* Sits beside the Burger, where the nav it toggles lives. */}
             <Tooltip label={t("appShell.toggleNav")} position="right" withinPortal>
@@ -162,6 +176,7 @@ function Shell() {
             </Text>
           </Group>
           <Group gap="var(--header-gap)" wrap="nowrap" className={classes.headerActions}>
+            <TutorialButton />
             <CommandPalette />
             <NotificationsButton />
             <UserMenu />
@@ -169,7 +184,7 @@ function Shell() {
         </Group>
       </AppShell.Header>
 
-      <AppShell.Navbar p="xs">
+      <AppShell.Navbar p="xs" data-tour="navigation">
         {/* The link list scrolls when it outgrows the viewport; the version stamp stays pinned. */}
         <AppShell.Section grow component={ScrollArea} type="hover" scrollbarSize={6} offsetScrollbars>
           {sections.map((section, index) => (

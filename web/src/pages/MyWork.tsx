@@ -229,6 +229,7 @@ export default function MyWork() {
             value={role ?? ""}
             allowDeselect={false}
             className={styles.roleFilter}
+            data-tour="my-work-role"
             onChange={(value) => {
               const next = new URLSearchParams(search);
               if (isAdrRole(value)) next.set("participantRole", value);

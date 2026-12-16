@@ -1,0 +1,80 @@
+{
+  "label": "Samouczki",
+  "launch": "Jak działa ta strona",
+  "quickTour": "Szybkie oprowadzenie po aplikacji",
+  "progress": "Krok {{current}} z {{total}}",
+  "back": "Wstecz",
+  "next": "Dalej",
+  "done": "Gotowe",
+  "pause": "Wstrzymaj",
+  "resume": "Wznów oprowadzanie",
+  "abandon": "Porzuć",
+  "app": {
+    "welcome": {
+      "title": "Witaj w Hammurabim",
+      "body": "Hammurabi pomaga rozumieć decyzje architektoniczne od pierwszego problemu, przez przegląd i wdrożenie, aż po późniejszą ocenę. To krótkie oprowadzenie pokazuje najważniejsze miejsca pracy."
+    },
+    "navigation": {
+      "title": "Twoja przestrzeń decyzji",
+      "body": "Przegląd łączy osobistą pracę, dziennik decyzji i wszystkie ADR-y. Administracja zawiera wspólne katalogi oraz ustawienia dostępne dla Twojego konta."
+    },
+    "decisions": {
+      "title": "Decyzja ma cykl życia",
+      "body": "Najpierw zgłaszasz problem i przygotowujesz szkic rozwiązania. Po przeglądzie i zatwierdzeniu decyzja wchodzi w życie. W historii znajdziesz uzasadnienie i wszystkie zmiany."
+    },
+    "search": {
+      "title": "Przejdź w dowolne miejsce",
+      "body": "Wyszukiwanie otwiera każdą stronę dostępną dla Twojego konta i zawiera typowe działania, takie jak zgłoszenie ADR-u. Możesz też nacisnąć Ctrl K lub Command K."
+    },
+    "account": {
+      "title": "Twoje konto i preferencje",
+      "body": "Menu konta zawiera język i motyw, preferencje powiadomień, hasło, informacje o wydaniach oraz wylogowanie. Administratorzy/ki mogą tu również otworzyć telemetrię operacyjną."
+    }
+  },
+  "features": {
+    "myWork": {
+      "overview": { "title": "Moja praca", "body": "To punkt startowy dopasowany do Twojej roli. Zbiera ADR-y wymagające działania, ostatnią aktywność wartą sprawdzenia i decyzje, w których uczestniczysz." },
+      "roles": { "title": "Jak działają role DACI", "body": "Wybierz rolę, aby zawęzić widok. Osoby prowadzące koordynują pracę, zatwierdzające podejmują decyzje, współtworzące pomagają przygotować rozwiązanie, a informowane śledzą wynik." },
+      "sections": { "title": "Działaj, obserwuj i przeglądaj", "body": "Najpierw widzisz sprawy wymagające działania, w tym wnioski o zwolnienie. Warto obserwować i Ostatnia aktywność pomagają wychwycić zmiany, a w Moich ADR-ach znajdziesz decyzje, w których uczestniczysz." }
+    },
+    "decisionLog": {
+      "overview": { "title": "Dziennik decyzji", "body": "Dziennik decyzji to przegląd decyzji organizacji przeznaczony do odczytu. Pokazuje, co obowiązuje, co czeka na decyzję, co wkrótce wygasa i co ostatnio się zmieniło." },
+      "reading": { "title": "Odczytaj cykl życia jednym spojrzeniem", "body": "Liczniki podsumowują każdy stan cyklu życia. Pozostałe sekcje wyróżniają decyzje wymagające uwagi i grupują aktywne decyzje według tagów." },
+      "follow": { "title": "Otwórz źródłowy ADR", "body": "Każda wymieniona decyzja prowadzi do pełnego ADR-u. Skrócone listy prowadzą też do przefiltrowanego rejestru ADR-ów, gdy potrzebujesz pełnego zestawu." }
+    },
+    "adrs": {
+      "overview": { "title": "Rejestr ADR-ów", "body": "To przeszukiwalny rejestr decyzji architektonicznych. Zgłoś tu nowy ADR, sprawdź jego bieżący stan i odpowiedzialność albo wyeksportuj przefiltrowany rejestr." },
+      "search": { "title": "Szukaj w nazwach i treści", "body": "Wyszukiwanie sprawdza słowa w nazwach i treści ADR-ów. Domyślnie pokazuje najtrafniejsze wyniki na początku. Jeśli znasz klucz ADR-u lub fragment nazwy, użyj pola Nazwa lub klucz w sekcji Filtry." },
+      "filters": { "title": "Zawęź i zapisz widok", "body": "Łącz filtry stanu, uczestników/czek, dat, tagów i relacji. Soczewki zapisują przydatny zestaw filtrów, aby łatwo wrócić do tego samego wycinka rejestru." },
+      "lifecycle": { "title": "Śledź każdą decyzję", "body": "Otwórz ADR, aby edytować dokument, przypisać role DACI, prowadzić dyskusję i zmieniać stan cyklu życia. Aktywne decyzje mogą później wygasnąć, zostać wycofane lub zastąpione." }
+    },
+    "teams": {
+      "overview": { "title": "Zespoły", "body": "Zespoły tworzą zwięzły wspólny katalog do pracy nad decyzjami. Każda osoba może przeglądać zespoły i otwierać ich szczegóły." },
+      "structure": { "title": "Zespół ma wyraźnego opiekuna", "body": "Każdy zespół ma nazwę, opcjonalny opis i opcjonalną osobę zarządzającą. Zapewnia ona odpowiedzialny kontakt bez wprowadzania hierarchii." },
+      "access": { "title": "Kto może zarządzać zespołami", "body": "Każda zalogowana osoba może przeglądać zespoły. Administratorzy/ki tworzą, edytują i usuwają je z tej strony." }
+    },
+    "tags": {
+      "overview": { "title": "Rejestr tagów", "body": "Administratorzy/ki zarządzają słownikiem używanym do porządkowania ADR-ów. Kategorie nadają powiązanym tagom zrozumiałą i spójną strukturę." },
+      "taxonomy": { "title": "Kategorie nadają znaczenie", "body": "Kategoria wyjaśnia, co opisują jej tagi. Autorzy/ki ADR-ów wybierają potem zarejestrowane tagi z tych grup, zamiast tworzyć konkurencyjne pisownie." },
+      "retirement": { "title": "Wycofuj nieaktualne tagi", "body": "Wycofaj tag, gdy nie powinien już trafiać do nowych ADR-ów. Dotychczasowe ADR-y zachowają ten tag, a zapisane filtry nadal będą działać." }
+    },
+    "users": {
+      "overview": { "title": "Użytkownicy/czki", "body": "Administratorzy/ki zarządzają osobami, które mogą się logować i uczestniczyć w decyzjach. Wyszukaj konto według nazwy, adresu e-mail lub roli." },
+      "access": { "title": "Jedno konto, kilka ustawień", "body": "Z menu przy koncie możesz edytować dane, rolę i język lub otworzyć ustawienia funkcji tej osoby." },
+      "safety": { "title": "Reset hasła i usuwanie kont", "body": "Przy resecie zobaczysz nowe hasło tylko raz. Nie możesz usunąć własnego konta, a system chroni ostatniego administratora lub administratorkę." }
+    },
+    "featureFlags": {
+      "overview": { "title": "Flagi funkcji", "body": "Ta strona pokazuje funkcje konta włączone dla poszczególnych osób. Administratorzy/ki mogą w jednym miejscu porównywać i zmieniać dostęp." },
+      "filters": { "title": "Zawęź listę kont", "body": "Wybierz funkcję i filtruj według bieżącego stanu, nazwy lub adresu e-mail. Tabela i działania zbiorcze zawsze dotyczą tej samej przefiltrowanej grupy." },
+      "control": { "title": "Zmień ustawienie jednego konta lub grupy", "body": "Użyj przełącznika przy koncie, aby zmienić ustawienie jednej osoby. Przy zmianie zbiorczej zobaczysz najpierw liczbę pasujących kont do potwierdzenia, a potem informację o ewentualnych błędach." }
+    }
+  },
+  "illustrations": {
+    "decisionFlow": { "description": "Cykl życia ADR-u od zgłoszonego problemu, przez szkic rozwiązania i przegląd, do aktywnej decyzji.", "problem": "Problem zgłoszony", "draft": "Szkic rozwiązania", "review": "W przeglądzie", "active": "Aktywny" },
+    "daci": { "description": "Cztery role DACI wokół jednej decyzji architektonicznej.", "decision": "Decyzja architektoniczna", "driver": "Osoba prowadząca", "driverHint": "koordynuje pracę", "approver": "Osoba zatwierdzająca", "approverHint": "podejmuje decyzję", "contributors": "Osoby współtworzące", "contributorsHint": "kształtują rozwiązanie", "informed": "Osoby informowane", "informedHint": "śledzą wynik" },
+    "teamDirectory": { "figureDescription": "Wpis zespołu w katalogu z opisem i opcjonalną osobą zarządzającą.", "team": "Platforma płatności", "description": "Odpowiada za funkcje płatnicze", "manager": "Osoba zarządzająca", "managerName": "Morgan Lee" },
+    "tagTaxonomy": { "description": "Kategoria Zakres rozgałęziająca się na trzy zarejestrowane tagi.", "category": "Kategoria", "categoryName": "Zakres", "customer": "Dla klientów/ek", "internal": "Wewnętrzne", "platform": "Platforma" },
+    "accountAccess": { "description": "Konto użytkownika/czki połączone z rolą, językiem i ustawieniami funkcji.", "account": "Alex Morgan", "role": "Rola · Administrator/ka", "language": "Język · polski", "features": "Funkcje · MFA włączone" },
+    "featureControl": { "description": "Funkcja MFA włączona dla jednej osoby i wyłączona dla drugiej, ze zbiorczymi ustawieniami przefiltrowanej grupy.", "feature": "Funkcja", "mfa": "MFA przez e-mail", "userA": "Alex Morgan", "userB": "Jordan Kim", "enabled": "Włączona", "disabled": "Wyłączona", "bulk": "Działania zbiorcze dotyczą przefiltrowanych osób" }
+  }
+}

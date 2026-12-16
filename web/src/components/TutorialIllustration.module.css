@@ -1,0 +1,266 @@
+.figure {
+  margin: 0;
+  padding: 10px;
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-7));
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.decisionFlow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.flowPart {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.flowNode {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  place-items: center;
+  align-content: center;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+  text-align: center;
+}
+
+.flowNode strong {
+  overflow-wrap: anywhere;
+}
+
+.activeNode {
+  border-color: var(--hammurabi-accent-ink);
+  background: var(--mantine-color-hammurabi-light);
+  color: var(--mantine-color-hammurabi-light-color);
+}
+
+.stepNumber {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+  color: var(--mantine-color-dimmed);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.arrow,
+.downArrow,
+.branch {
+  color: var(--mantine-color-dimmed);
+  font-weight: 700;
+}
+
+.daci,
+.teamDirectory,
+.taxonomy,
+.featureControl {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.decisionCard,
+.teamCard,
+.categoryCard,
+.featureHeading {
+  min-width: min(190px, 85%);
+  padding: 6px 10px;
+  border: 1px solid light-dark(var(--mantine-color-hammurabi-5), var(--mantine-color-hammurabi-4));
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-hammurabi-light);
+  color: var(--mantine-color-hammurabi-light-color);
+  text-align: center;
+}
+
+.roleGrid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.roleCard {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+  text-align: center;
+}
+
+.roleCard > span {
+  justify-self: center;
+  color: var(--hammurabi-accent-ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.roleCard strong,
+.roleCard small {
+  overflow-wrap: anywhere;
+}
+
+.roleCard small,
+.teamCard span,
+.categoryCard small,
+.featureHeading span {
+  color: var(--mantine-color-dimmed);
+}
+
+.managerCard,
+.personCard {
+  display: flex;
+  min-width: min(180px, 80%);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.managerCard div {
+  display: grid;
+}
+
+.managerCard small {
+  color: var(--mantine-color-dimmed);
+}
+
+.avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+  color: var(--mantine-color-text);
+  font-weight: 700;
+}
+
+.categoryCard,
+.teamCard {
+  display: grid;
+  gap: 2px;
+}
+
+.tagRow {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tagRow span {
+  padding: 3px 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 999px;
+  background: var(--mantine-color-body);
+}
+
+.accountAccess {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: stretch;
+  gap: 8px;
+}
+
+.personCard {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.accessLinks {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.accessLinks span {
+  padding: 5px 8px;
+  border-inline-start: 3px solid var(--hammurabi-accent-ink);
+  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
+  background: var(--mantine-color-body);
+}
+
+.featureHeading {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: start;
+}
+
+.userRows {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+}
+
+.userRows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.on,
+.off {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+}
+
+.on {
+  background: var(--mantine-color-teal-light);
+  color: var(--mantine-color-teal-light-color);
+}
+
+.off {
+  background: var(--mantine-color-gray-light);
+  color: var(--mantine-color-gray-light-color);
+}
+
+.bulk {
+  color: var(--mantine-color-dimmed);
+  text-align: center;
+}
+
+@media (max-width: 26rem) {
+  .decisionFlow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .flowPart:nth-child(2) .arrow {
+    display: none;
+  }
+
+  .roleGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

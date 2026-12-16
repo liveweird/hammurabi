@@ -30,7 +30,8 @@
   .mantine-Tooltip-tooltip,
   .mantine-Affix-root,
   .mantine-Notifications-root,
-  .mantine-Spotlight-root {
+  .mantine-Spotlight-root,
+  #react-joyride-portal {
     display: none !important;
   }
 

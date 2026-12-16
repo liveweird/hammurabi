@@ -117,7 +117,7 @@ export default function FeatureFlags() {
           <FeatureFlagBulkButtons state={bulkState} disabled={total === 0} onStart={startBulk} />
         }
       />
-      <Stack gap="md">
+      <Stack gap="md" data-tour="feature-flag-filters">
         <FeatureFlagFilters filters={filters} />
 
         {isError && <ErrorAlert error={loadError} title={t("users.loadFailed")} />}

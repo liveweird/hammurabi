@@ -330,6 +330,9 @@ unavailable. On phones the quick tour reveals the navigation. A launch from anot
 goes through the unsaved draft guard. The [browser journey](../e2e/scenarios/tutorials.md)
 covers the launchers, mobile layout, read-only walkthroughs and translated diagrams.
 
+See the [tutorial library](../.claude/docs/images/tutorial-library.png) and the
+[ADR lifecycle walkthrough](../.claude/docs/images/adr-lifecycle-guide.png) for examples.
+
 ## Internationalization (i18n)
 
 The SPA is **N-language by architecture** via react-i18next (`src/i18n.ts`); the shipped bundles

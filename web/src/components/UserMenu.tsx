@@ -1,3 +1,4 @@
+import { useContext, useRef } from "react";
 import { useNavigate, Link as RouterLink } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import {
   useMantineColorScheme,
   VisuallyHidden,
 } from "@mantine/core";
-import { IconActivity, IconBell, IconCheck, IconChevronDown, IconHistory, IconKey, IconLogout } from "@tabler/icons-react";
+import { IconActivity, IconBell, IconCheck, IconChevronDown, IconHelpCircle, IconHistory, IconKey, IconLogout } from "@tabler/icons-react";
 import { logout } from "../api/auth";
 import { getUserId } from "../api/session";
 import { getUser, setUserLanguage } from "../api/users";
@@ -24,6 +25,7 @@ import { notificationPreferencesPath } from "../utils/notificationLinks";
 import ErrorAlert from "./ErrorAlert";
 import { useChangelogUnseen } from "../hooks/useChangelogSeen";
 import { setTelemetryPanelOpen, useTelemetryPanelOpen } from "../hooks/useTelemetryPanel";
+import { TutorialContext } from "../tutorials/context";
 
 const IDENTITY_STALE_MS = 5 * 60_000;
 
@@ -59,6 +61,8 @@ export default function UserMenu() {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const changelogUnseen = useChangelogUnseen();
   const telemetryOpen = useTelemetryPanelOpen();
+  const tutorials = useContext(TutorialContext);
+  const trigger = useRef<HTMLButtonElement>(null);
   const userId = getUserId();
   const current = asSupportedLanguage(i18n.resolvedLanguage);
 
@@ -100,7 +104,7 @@ export default function UserMenu() {
         <Menu.Target>
           {/* No aria-label: the name is the visible name plus a visually hidden "Account menu" (WCAG 2.5.3 Label in Name — a label
               that replaces the visible words fails axe's label-content-name-mismatch). The initials are decoration for the name beside them. */}
-          <UnstyledButton px={4} py={2}>
+          <UnstyledButton ref={trigger} px={4} py={2} data-tour="user-menu">
             <Group gap={6} wrap="nowrap">
               <Avatar size={28} radius="xl" color="hammurabi" variant="light" aria-hidden>
                 {initials(name)}
@@ -167,6 +171,15 @@ export default function UserMenu() {
           />
         </Box>
         <Menu.Divider />
+        {tutorials && (
+          <Menu.Item
+            leftSection={<IconHelpCircle size={14} />}
+            aria-haspopup="dialog"
+            onClick={() => trigger.current && tutorials.openLibrary(trigger.current)}
+          >
+            {t("tutorials.label")}
+          </Menu.Item>
+        )}
         <Menu.Item component={RouterLink} to="/change-password" leftSection={<IconKey size={14} />}>
           {t("appShell.nav.changePassword")}
         </Menu.Item>

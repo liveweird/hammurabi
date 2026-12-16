@@ -95,7 +95,7 @@ Success is **teal**, in progress is **cyan** (never stock blue/indigo/violet, wh
 
 ## Roadmap
 
-Each increment is built and gated on its own. **Current version: 1.9.6** (Okta sign-in, plus rule texts safe for Toadie 2.45.0, a compose override for a real Toadie, the `NOT_APPLICABLE` conformance status, an absolute limit on Okta sessions with a warning before it and re-authentication at it, dormant identities shown as inactive, and the checkup's tier 2: per-user export and search shares, typed 409s and stricter settings; the release commit bumps `APP_VERSION`).
+Each increment is built and gated on its own. **Current version: 1.10.0** (guided tutorials for every sidebar destination, plus the 1.9.x Okta and tier-2 hardening work; the release commit bumps `APP_VERSION`).
 
 | Ver | Scope |
 |---|---|
@@ -118,6 +118,7 @@ Each increment is built and gated on its own. **Current version: 1.9.6** (Okta s
 | **1.7.0 Waivers** (conformance P4 with Toadie) | Waivers: anyone signed in requests one for an asset of a decision in force (a reason, a last day), the Approver (or ADMIN) approves it until a day, rejects or revokes it, never their own request; an approved waiver is pushed to Toadie, which reads the asset as Exempt until its last day, then it expires; an ADR that leaves `ACTIVE` sends the empty set. The Driver and Approver are told of a request and the requester of its outcome. Per-asset overrides get their editor in the Applies to form, and the Stale legend covers both modes. V26; needs Toadie 2.42.0 or later; off by default (`TOADIE_ENABLED`). |
 | **1.8.0 Waiver follow-ups** (conformance P4 with Toadie) | Four follow-ups to waivers: the waiver requests waiting for the Approver in My work ("Needs your action"), the last day on an Exempt row of the Applies to tab ("Exempt until <day>", linked to the card), a waiver in force extended in one step by the Approver or an ADMIN (never a non-ADMIN on their own request; up to the ADR's expiry; its own note), and a reminder to the requester before the last day (`ADRS_WAIVERS_REMINDER_DAYS`, 7 by default, its own switch). V27, V28; needs no newer Toadie than 1.7.0 (2.42.0 or later); off by default (`TOADIE_ENABLED`). |
 | **1.9.0 Okta sign-in** | Optional sign-in with Okta (OIDC authorization code with PKCE, ported from Toadie via Adder and Astrolabe): an ADMIN links an Okta subject to an existing regular account on the user edit page; sign-in requires that subject and a verified email equal to the account's; ADMIN and email-MFA accounts are never linked; password sign-in stays; sign-out is local. V29; off by default (`SSO_ENABLED`). |
+| **1.10.0 Guided tutorials** | A contextual question mark before Search, one permission-aware tutorial library in the account menu, a quick app tour with pause/resume, and EN/PL illustrated guides for all seven sidebar destinations. No API or migration change. |
 
 ## Donors
 
@@ -134,14 +135,18 @@ port its implementation.
 - **Covenant** (`~/Sources/covenant`): `contracts/Lifecycle.kt` (the 409-on-illegal-move transition map), `ContractAccess.kt` (permission
   verdicts) and `ReleaseLineReminders.kt` (the periodic date sweep) are ported (0.2.0, `adrs/`; its reminder-once-per-date shape again in 0.6.0, `notifications/ExpiryReminders.kt`, with the sent marker `adr_expiry_reminders`); `VersionReview*` (the entry table, its routes and `VersionReviews.tsx`) is ported
   and reshaped as the ADR discussion (0.3.0): Covenant's open/outdated/closed review and its approvals are gone, a kind (comment/question/issue/escalation) and a state (open/answered/resolved) take their place.
-- **Toadie** (`~/Sources/toadie`): `tags/` tag categories and `infra/db/Locking.kt` (`lockingTransaction`) are ported (0.4.0, without the Backstage entity kinds; the tags became rows instead of a JSON array); `lenses/` saved filters are ported (0.5.0, V16: the typed filter document replaces Toadie's catalog slots, and an ADMIN may delete a PUBLIC lens).
-- **Lettuce** (`~/Sources/lettuce`): `infra/mail`, `infra/crypto`, `infra/paging` (through Flow); `MarkdownEditor` (ported as `MarkdownField` + `MarkdownRichEditor`: the visual Markdown editor over `@mdxeditor/editor`, with a Markdown source view and no emoji picker; 1.1.0) and `LifecycleDiagram` (1.1.0, grown for an eight-status graph: path edges, two-line captions, the caller's moves emphasised, a text list of the moves; `AdrLifecycleDiagram`); not ported: the sharing pickers.
+- **Toadie** (`~/Sources/toadie`): `tags/` tag categories and `infra/db/Locking.kt` (`lockingTransaction`) are ported (0.4.0, without the Backstage entity kinds; the tags became rows instead of a JSON array); `lenses/` saved filters are ported (0.5.0, V16: the typed filter document replaces Toadie's catalog slots, and an ADMIN may delete a PUBLIC lens); its contextual question mark, account tutorial library and illustrated guide pattern are ported in 1.10.0.
+- **Lettuce** (`~/Sources/lettuce`): `infra/mail`, `infra/crypto`, `infra/paging` (through Flow); `MarkdownEditor` (ported as `MarkdownField` + `MarkdownRichEditor`: the visual Markdown editor over `@mdxeditor/editor`, with a Markdown source view and no emoji picker; 1.1.0) and `LifecycleDiagram` (1.1.0, grown for an eight-status graph: path edges, two-line captions, the caller's moves emphasised, a text list of the moves; `AdrLifecycleDiagram`); its explicit pause/resume and abandon tutorial actions are ported directly in 1.10.0; not ported: the sharing pickers.
 - **Astrolabe** (`~/Sources/astrolabe`): `planning/DependencyGraph.kt` (`cycleClosedBy`) is ported for the successor chain (0.4.0, `adrs/SuccessorGraph.kt`, reduced to one kind of node); the absolute Okta session cap (its 2.3.1, commit `ab87554a`: the `ssoAt` claim, `sso.sessionMaxHours`) is ported for 1.9.4, without the rest of that commit (the Okta-only account, `ssoLinked`).
 
 Left in Flow on purpose: `ingest/`, `fetch/` (but `NodeCeiling`), `jira/`, `gitlab/`, `norm/`, `identities/`, `metrics/`, `reports/`, `integration/` (service tokens),
 `plugins/Role.kt`, `EncryptedAtRest`/`Reencrypt`, and from `infra/outbound/` the `AtlassianSites` and `CaBundle` (the latter returns with `TOADIE_CA_BUNDLE`, `BACKLOG.md`).
 
 ## Release history
+
+### v1.10.0 — guided tutorials (2026-12-16)
+
+Every sidebar destination now has an on-demand English and Polish walkthrough: My work, Decision log, ADRs, Teams, Tags, Users and Feature flags. A question mark immediately before Search starts the current page's guide. Tutorials in the account menu opens the full library, grouped like the sidebar and filtered to the pages the account may see, plus a quick app tour. A guide chosen in the library navigates to its page before starting. All guides have Back, Next, Done and a visible Abandon action (Escape also leaves). The quick tour can additionally pause and resume at the same step from the header or library. Localized, accessible figures explain the ADR lifecycle, DACI roles, teams, tag categories, account access and feature flags. The contextual pattern is ported from Toadie. Explicit pause/resume and abandon controls are ported directly from Lettuce. Tutorials are read-only. **Upgrade:** no migration, API shape change, setting or rollout step. The SPA adds `react-joyride`.
 
 ### v1.9.6 — fairer limits, clearer conflicts, stricter settings (2026-12-14)
 

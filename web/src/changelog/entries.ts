@@ -17,6 +17,24 @@ interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-16",
+    en: `**Hammurabi 1.10.0 — guided tutorials for the whole workspace.**
+
+- **Help on every sidebar page.** Use the question mark immediately before Search to start a short guide for My work, Decision log, ADRs, Teams, Tags, Users or Feature flags. The available guides follow the pages your account can access.
+- **One tutorial library.** Open Tutorials from the account menu to choose any available guide or start the quick app tour. A guide selected there opens its page before it begins.
+- **Walk through at your pace.** Use Back and Next, finish with Done, or leave with Abandon or Escape. You can also pause the quick app tour and resume it at the same step from the header or tutorial library.
+- **Visual explanations in your language.** English and Polish walkthroughs include compact diagrams for the ADR lifecycle, DACI roles, teams, tag categories, account access and feature flags. Tutorials explain the interface without changing workspace data.
+- **For operators:** no migration, API change or new setting.`,
+    pl: `**Hammurabi 1.10.0 — samouczki dla całej przestrzeni pracy.**
+
+- **Pomoc na każdej stronie menu bocznego.** Użyj znaku zapytania bezpośrednio przed wyszukiwaniem, aby uruchomić krótki przewodnik po Mojej pracy, Dzienniku decyzji, ADR-ach, Zespołach, Tagach, Użytkownikach/czkach lub Flagach funkcji. Dostępne przewodniki odpowiadają stronom, do których Twoje konto ma dostęp.
+- **Jedna biblioteka samouczków.** Otwórz Samouczki w menu konta, aby wybrać dostępny przewodnik albo rozpocząć szybkie oprowadzenie po aplikacji. Przewodnik wybrany z biblioteki najpierw otwiera właściwą stronę.
+- **Przechodź we własnym tempie.** Używaj Wstecz i Dalej, zakończ przyciskiem Gotowe albo wyjdź przez Porzuć lub klawisz Escape. Szybkie oprowadzenie możesz też wstrzymać i wznowić od tego samego kroku z nagłówka lub biblioteki.
+- **Wizualne objaśnienia w Twoim języku.** Angielskie i polskie przewodniki zawierają zwięzłe diagramy cyklu życia ADR-u, ról DACI, zespołów, kategorii tagów, dostępu do kont i flag funkcji. Samouczki objaśniają interfejs bez zmieniania danych przestrzeni pracy.
+- **Dla administratorów/ek wdrożenia:** bez migracji, zmian API i nowych ustawień.`,
+  },
+  {
     version: "1.9.6",
     date: "2026-12-14",
     en: `**Hammurabi 1.9.6 — fairer limits, clearer conflicts, stricter settings.**

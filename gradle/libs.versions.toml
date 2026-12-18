@@ -11,7 +11,7 @@ detekt = "1.23.8"
 # JSON functions are now bound parameters); Hammurabi uses none of them, the full suite passed on it.
 # 1.6.0 (2026-10-24): R2DBC DAO + bug fixes, no breaking changes listed, no transitive moves; full suite passed twice.
 # 1.6.1 passed the full Docker-backed suite, including the R2DBC concurrency regressions.
-exposed = "1.6.1"
+exposed = "1.6.2"
 # 13.13.0 (2026-12 round): a plain minor, the full Docker-backed suite (every migration) passed on it.
 flyway = "13.13.0"
 # Kotlin 2.5.0 (2026-12 round): the 2.4.x -> 2.5 step compiled `core` and `server` with the detekt 1.23.8 rule sets (no type

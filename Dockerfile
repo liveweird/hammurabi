@@ -25,7 +25,7 @@ WORKDIR /src
 # Copy build scripts + wrapper first so the Gradle distribution download caches.
 COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties gradle.lockfile settings-gradle.lockfile buildscript-gradle.lockfile ./
 COPY gradle/ gradle/
-# gradle-retry.sh re-runs a Gradle command only when it failed on a transient network miss (Maven Central / plugin portal 404 or 5xx,
+# gradle-retry.sh re-runs a Gradle command only when it failed on a transient network miss (Maven Central / plugin portal 404, 429 or 5xx,
 # the distribution download); strict locking and dependency verification stay on (Adder's 1.0.0 checkup C-GATE-1, ci.md "Transient resolution failures").
 COPY scripts/gradle-retry.sh /usr/local/bin/gradle-retry
 RUN gradle-retry ./gradlew --version --no-daemon

@@ -6,6 +6,11 @@
 # method`, a verification or strict-lock violation) is final on the first attempt, so a real red is never slowed down or
 # re-rolled.
 #
+# HTTP 429 is its own case: Maven Central throttles the addresses GitHub's runners share, for minutes rather than seconds, so a
+# rate-limited attempt waits GRADLE_RETRY_RATE_LIMIT_PAUSE_SECONDS (default 60), doubling per rate-limited attempt up to four
+# times that (60, 120, 240, 240 s), and the command gets GRADLE_RETRY_RATE_LIMIT_ATTEMPTS attempts in all (default 5): at most
+# 11 minutes of waiting, inside the 25- and 30-minute limits of the jobs that call this.
+#
 #   scripts/gradle-retry.sh ./gradlew --no-daemon :server:installDist
 #
 # It never loosens anything: the retried command is exactly the one given (strict locking and dependency verification
@@ -22,6 +27,8 @@ set -uo pipefail
 
 attempts="${GRADLE_RETRY_ATTEMPTS:-3}"
 pause="${GRADLE_RETRY_PAUSE_SECONDS:-15}"
+rate_attempts="${GRADLE_RETRY_RATE_LIMIT_ATTEMPTS:-5}"
+rate_pause="${GRADLE_RETRY_RATE_LIMIT_PAUSE_SECONDS:-60}"
 
 if [ "$#" -eq 0 ]; then
   echo "usage: scripts/gradle-retry.sh <gradle command...>" >&2
@@ -38,6 +45,8 @@ fi
 # `Plugin [id: '...'] was not found in any of the following sources` is what a plugin-portal 404/outage prints at settings time (the red
 # run of checkup C-GATE-4); a misspelled plugin id prints it too and then fails the same way on every attempt, only slower.
 transient='Could not (GET|HEAD|download) |Could not find [A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+-]+|Read timed out|Connect timed out|Connection (reset|refused|timed out)|Plugin \[id: [^]]+\] was not found in any of the following sources|Remote host terminated|Premature end of Content-Length|Received status code 5[0-9][0-9]|Server returned HTTP response code: 5|Unknown host|Temporary failure in name resolution|java\.net\.(SocketException|SocketTimeoutException|UnknownHostException|ConnectException)|javax\.net\.ssl\.SSLException'
+# Gradle's own fetch and the wrapper's distribution download word it differently.
+rate_limited='Received status code 429|Server returned HTTP response code: 429'
 # Never retried, even next to a transient signature. (`Did not resolve ... which is part of the dependency lock state` is NOT here
 # on purpose: it is what the real transient miss prints beside `Could not find`.)
 final='Dependency verification failed|not part of the dependency lock state|[Ll]ock state (is )?out of date|Invalid lock state'
@@ -46,17 +55,33 @@ log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
 n=1
+rate_wait="$rate_pause"
 while true; do
   "$@" 2>&1 | tee "$log"
   code="${PIPESTATUS[0]}"
   if [ "$code" -eq 0 ]; then
     exit 0
   fi
-  if [ "$n" -ge "$attempts" ] || grep -Eq "$final" "$log" || ! grep -Eq "$transient" "$log"; then
+  if grep -Eq "$final" "$log"; then
     exit "$code"
   fi
-  wait_for=$((pause * n))
-  echo "::warning::gradle-retry: attempt $n of $attempts failed on a transient dependency-resolution error; retrying in ${wait_for}s" >&2
+  if grep -Eq "$rate_limited" "$log"; then
+    limit="$rate_attempts"
+    wait_for="$rate_wait"
+    reason="a rate limit (HTTP 429)"
+    rate_wait=$((rate_wait * 2))
+    if [ "$rate_wait" -gt $((rate_pause * 4)) ]; then rate_wait=$((rate_pause * 4)); fi
+  elif grep -Eq "$transient" "$log"; then
+    limit="$attempts"
+    wait_for=$((pause * n))
+    reason="a transient dependency-resolution error"
+  else
+    exit "$code"
+  fi
+  if [ "$n" -ge "$limit" ]; then
+    exit "$code"
+  fi
+  echo "::warning::gradle-retry: attempt $n of $limit failed on $reason; retrying in ${wait_for}s" >&2
   find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" -maxdepth 1 -name 'metadata-*' -exec rm -rf {} + 2> /dev/null || true
   sleep "$wait_for"
   n=$((n + 1))

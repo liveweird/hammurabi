@@ -96,7 +96,7 @@ jobs:
             test -s "$state"
           done
       # Resolve every configuration of every project to its files first, behind the bounded retry (scripts/gradle-retry.sh: 3
-      # attempts, only on a transient Maven Central / plugin-portal miss, strict verification stays on). `resolveAllDependencies`
+      # attempts, 5 on a rate limit, only on a transient Maven Central / plugin-portal miss, strict verification stays on). `resolveAllDependencies`
       # (root build.gradle.kts) throws on any miss, unlike the `dependencies` report tasks, which print FAILED and exit 0. The
       # build below then starts from a warm cache, so a flaky resolution is retried here in seconds instead of failing a 25-minute
       # run (`.claude/docs/ci.md` "Transient resolution failures").
@@ -283,9 +283,9 @@ jobs:
       - name: Toolchain pins agree (mise.toml, .nvmrc, ci.yml, Dockerfile)
         working-directory: ${{ github.workspace }}
         run: node scripts/check-toolchain-pins.mjs
-      - name: Sample-data target checks
+      - name: Script tests (sample-data target, Gradle retry)
         working-directory: ${{ github.workspace }}
-        run: node --test scripts/sample-data-target.test.mjs
+        run: node --test scripts/sample-data-target.test.mjs scripts/gradle-retry.test.mjs
       # Last on purpose (see the web job): an overnight advisory must not hide the real gates. Everything
       # in e2e/ is a dev tool (Playwright and its lint stack), so the full tree is audited.
       - name: Audit dependencies (high+)

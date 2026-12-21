@@ -63,9 +63,9 @@ class AdrListTest {
         assertEquals(listOf(adr.id), ids("ADR-$number"), "the whole key")
         assertEquals(listOf(adr.id), ids("adr-$number".lowercase()), "any case")
         // `q` reads the names too, and another test's random name can contain these digits: so one does here, by another Driver, and
-        // the bare number is asked among this Driver's ADRs only (the second one matches neither by name nor by key).
+        // the exact match is asked among this Driver's ADRs only. The Driver's decoy (a name without digits) proves `q` still narrows them.
         val named = cast.stranger.client.createAdr(name = adrName("Mentions $number"))
-        cast.driver.client.createAdr(name = null, problem = "Another question of the same Driver")
+        cast.driver.client.createAdr(name = "Decoy " + adrName().filter { it.isLetter() })
         assertTrue(ids(number.toString()).containsAll(listOf(adr.id, named.id)), "the bare number, in a key or a name")
         assertEquals(listOf(adr.id), ids("$number&participantId=${cast.driver.id}"), "the bare number among the Driver's own")
         // A hundred supplementary-plane characters are 100 code points (200 UTF-16 units): accepted; 101 are not.

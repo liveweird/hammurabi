@@ -126,6 +126,13 @@ committing it:
 Never accept a changed checksum for an unchanged coordinate as routine maintenance. Treat it as a
 possible repository or cache integrity incident and verify the publisher's artifact independently.
 
+**Repositories.** `settings.gradle.kts` names three, in this order, in both its blocks (the portal only for plugins): Google's mirror of
+Maven Central (`maven-central.storage-download.googleapis.com/maven2`), Maven Central, the Gradle Plugin Portal. The mirror comes first
+because Central rate-limits CI (`ci.md` "Transient resolution failures"). A file the mirror lacks (a 404) comes from the next repository;
+any other mirror error fails the resolution, and `scripts/gradle-retry.sh` retries it. The mirror needs no extra trust for a pinned
+coordinate, since `verification-metadata.xml` holds the SHA-256 of every artifact and POM. A NEW checksum is only as good as the server
+it came from, so when you regenerate, compare the new coordinates with the checksums Maven Central publishes.
+
 The initial checksum baseline was generated from the configured Maven Central and Gradle Plugin
 Portal repositories, checked for trust exceptions, and resolved again through a fresh local cache.
 This establishes a consistent integrity baseline and rules out reliance on one pre-existing local

@@ -62,7 +62,12 @@ class AdrListTest {
         suspend fun ids(query: String) = cast.stranger.client.get("/api/v1/adrs?q=$query").body<AdrPageResponse>().items.map { it.id }
         assertEquals(listOf(adr.id), ids("ADR-$number"), "the whole key")
         assertEquals(listOf(adr.id), ids("adr-$number".lowercase()), "any case")
-        assertEquals(listOf(adr.id), ids(number.toString()), "the bare number")
+        // `q` reads the names too, and another test's random name can contain these digits: so one does here, by another Driver, and
+        // the bare number is asked among this Driver's ADRs only (the second one matches neither by name nor by key).
+        val named = cast.stranger.client.createAdr(name = adrName("Mentions $number"))
+        cast.driver.client.createAdr(name = null, problem = "Another question of the same Driver")
+        assertTrue(ids(number.toString()).containsAll(listOf(adr.id, named.id)), "the bare number, in a key or a name")
+        assertEquals(listOf(adr.id), ids("$number&participantId=${cast.driver.id}"), "the bare number among the Driver's own")
         // A hundred supplementary-plane characters are 100 code points (200 UTF-16 units): accepted; 101 are not.
         val hundred = java.net.URLEncoder.encode("\uD83D\uDE00".repeat(100), Charsets.UTF_8)
         assertEquals(HttpStatusCode.OK, cast.stranger.client.get("/api/v1/adrs?q=$hundred").status)

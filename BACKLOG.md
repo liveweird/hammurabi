@@ -23,8 +23,6 @@ The `backlog` mod (`liveweird/claude-mods`) summarises the tags on the status li
 
 - [new] **Toadie on an internal CA** (`TOADIE_CA_BUNDLE`): port Flow's `CaBundle.kt` so a Toadie with an internal-CA certificate works in production without a JVM-wide truststore; until then, a truststore through `JAVA_OPTS` (`-Djavax.net.ssl.trustStore=…`).
 
-- [new] **Maven Central rate-limits the Docker image build (`429 Too Many Requests`).** The CI `images` job and the e2e "Build images" step failed 7 times on 2026-12-13/14 resolving `io.ktor:ktor-version-catalog:3.6.2`; every rerun minutes later passed. The logs say `Received status code 429 from server: Too Many Requests` (run 49196427991, attempt 1): Central throttles the shared GitHub runner addresses, and the image build downloads every dependency fresh (no layer cache, on purpose: `ci.yml` "images"). `gradle-retry` already retries it (`Could not GET`) but gives up after 15 s and 30 s pauses. Recommended: treat a 429 as its own case in `scripts/gradle-retry.sh` with a longer, growing pause (about 60, 120, 240 s) and 5 attempts, which costs nothing on a green build. Alternatives, heavier: warm the image build from the CI host's Gradle cache, or a mirror ahead of Central in `settings.gradle.kts` (a supply-chain change; verification metadata still pins every artifact).
-
 - [new] **Don't log a client's cancelled response as an ERROR.** When the browser goes away mid-response (a tab closed while `/logo-light.svg` streams), `ErrorHandling.respondInternalError` logs `Unhandled exception ... Response was cancelled` at ERROR with a stack trace; it is noise that hides real errors. Classify a cancelled or closed response channel as a debug line (seen at sync point S3, 2026-11-30).
 
 ## 1.0.0 checkup follow-ups

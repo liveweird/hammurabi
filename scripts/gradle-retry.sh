@@ -9,7 +9,9 @@
 # HTTP 429 is its own case: Maven Central throttles the addresses GitHub's runners share, for minutes rather than seconds, so a
 # rate-limited attempt waits GRADLE_RETRY_RATE_LIMIT_PAUSE_SECONDS (default 60), doubling per rate-limited attempt up to four
 # times that (60, 120, 240, 240 s), and the command gets GRADLE_RETRY_RATE_LIMIT_ATTEMPTS attempts in all (default 5): at most
-# 11 minutes of waiting, inside the 25- and 30-minute limits of the jobs that call this.
+# 11 minutes of waiting per call, inside the 25- and 30-minute limits of the jobs that call this. (The Dockerfile calls it twice; the
+# first call only fetches the Gradle distribution, which does not come from Maven Central.) Wrap commands that only resolve or
+# package, never one that runs tests: a signature anywhere in the output counts.
 #
 #   scripts/gradle-retry.sh ./gradlew --no-daemon :server:installDist
 #

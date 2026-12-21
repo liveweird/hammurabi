@@ -11,9 +11,10 @@ detekt = "1.23.8"
 # JSON functions are now bound parameters); Hammurabi uses none of them, the full suite passed on it.
 # 1.6.0 (2026-10-24): R2DBC DAO + bug fixes, no breaking changes listed, no transitive moves; full suite passed twice.
 # 1.6.1 passed the full Docker-backed suite, including the R2DBC concurrency regressions.
-exposed = "1.6.1"
-# 13.13.0 (2026-12 round): a plain minor, the full Docker-backed suite (every migration) passed on it.
-flyway = "13.13.0"
+# 1.6.2 (2026-12-21): bug fixes only (MySQL literals, metadata queries, encrypted columns), none in code we use; full suite passed twice.
+exposed = "1.6.2"
+# 13.13.0 (2026-12 round) and 13.14.0 (2026-12-21): plain minors, the full Docker-backed suite (every migration) passed on each.
+flyway = "13.14.0"
 # Kotlin 2.5.0 (2026-12 round): the 2.4.x -> 2.5 step compiled `core` and `server` with the detekt 1.23.8 rule sets (no type
 # resolution) and the Kover 0.9.11 floors unchanged; the new compiler's unused-return-value and opt-in warnings are warnings only.
 # The kotlin stdlib/reflect alignment family follows this pin (`checkDependencyAlignment`).
@@ -68,10 +69,10 @@ scram = "3.4"
 # lifts every flavour to the -jre fix; server/build.gradle.kts carries the matching buildscript constraint.
 guava = "33.8.0-jre"
 
-# Jackson 2.23.x (2.22.4 -> 2.23.0, 2026-12 round): the jackson-bom platform pins the whole com.fasterxml.jackson family to it
+# Jackson 2.23.x (2.22.4 -> 2.23.0, 2026-12 round; 2.23.1 on 2026-12-21): the jackson-bom platform pins the whole com.fasterxml.jackson family to it
 # (jackson-annotations is versioned by minor only, "2.23") and checkDependencyAlignment guards the family. (Flyway 13 itself rides Jackson 3 — a separate
 # package, coexisting; checkDependencyAlignment logs it.)
-jackson = "2.23.0"
+jackson = "2.23.1"
 # swagger-parser-v3 only (OpenAPI 3.x): the `swagger-parser` aggregator drags in the Swagger 2.0
 # converter that this test-only OpenAPI-conformance/spec-validation harness never needs. 2.1.49 (2026-12 round) is a patch of the
 # same line (swagger-core 2.2.53 -> 2.2.55 transitively); the OpenAPI conformance gate passed on it.

@@ -14,14 +14,14 @@ detekt = "1.23.8"
 # 1.6.2 (2026-12-21): bug fixes only (MySQL literals, metadata queries, encrypted columns), none in code we use; full suite passed twice.
 exposed = "1.6.2"
 # 13.13.0 (2026-12 round) and 13.14.0 (2026-12-21): plain minors, the full Docker-backed suite (every migration) passed on each.
-flyway = "13.14.0"
+flyway = "13.15.0"
 # Kotlin 2.5.0 (2026-12 round): the 2.4.x -> 2.5 step compiled `core` and `server` with the detekt 1.23.8 rule sets (no type
 # resolution) and the Kover 0.9.11 floors unchanged; the new compiler's unused-return-value and opt-in warnings are warnings only.
 # The kotlin stdlib/reflect alignment family follows this pin (`checkDependencyAlignment`).
 kotlin = "2.5.0"
 kover = "0.9.11"
 # 1.6.8 (2026-12 round): patch line of 1.6; the audit/log-capture tests (`LogCapture`) passed unchanged.
-logback = "1.6.8"
+logback = "1.6.10"
 opentelemetry = "1.68.0"
 # Netty alignment (2026-09-04, Lettuce): Ktor's engine ships Netty 4.2 while r2dbc-postgresql 1.1.2
 # asks for reactor-netty 1.1.22 (built on 4.1.112) — Gradle lifted the shared modules to 4.2 and left
@@ -39,11 +39,11 @@ netty = "4.2.22.Final"
 # pair; `:server:checkDependencyAlignment` fails on drift.
 opentelemetry-ktor = "2.34.0-alpha"
 opentelemetry-semconv = "1.45.0"
-r2dbc-postgresql = "1.1.3.RELEASE"
+r2dbc-postgresql = "1.1.4.RELEASE"
 # Bounded pooling over the plain R2DBC factory (`infra/db/Database.kt`, `.claude/docs/persistence.md`
 # "Connection pool"), ported from Lettuce; r2dbc-spi 1.0.0.RELEASE is already transitive via
 # r2dbc-postgresql.
-r2dbc-pool = "1.0.2.RELEASE"
+r2dbc-pool = "1.0.3.RELEASE"
 # Reactor alignment (ported from Lettuce): reactor-core, reactor-pool and reactor-netty legitimately
 # carry DIFFERENT version numbers, so no one-version-per-family rule fits them. The Reactor BOM IS
 # upstream's pairing table: the platform pins every io.projectreactor* module to its release train,
@@ -56,7 +56,7 @@ r2dbc-pool = "1.0.2.RELEASE"
 # reactor-pool 1.2.8 -> 1.3.0. Its removed deprecated APIs and the `Forwarded` header changes concern reactor-netty-http's
 # server, which this build does not run; every reactor.* reference of r2dbc-postgresql 1.1.3 and r2dbc-pool 1.0.2 resolves
 # against the new jars (checked at the bytecode level) and the full suite passed on it.
-reactor-bom = "2026.0.0"
+reactor-bom = "2026.0.1"
 swagger-request-validator = "3.0.0"
 testcontainers = "2.0.5"
 # Runtime security floor (Trivy scan, 2026-09-24): scram-client is a transitive implementation

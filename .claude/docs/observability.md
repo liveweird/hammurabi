@@ -51,12 +51,9 @@ to be a routine denial path).
 
 **Spans carry an exception's type only.** The Ktor instrumentation records the RAW throwable of a failed request (`Span.recordException`: `exception.message` and `exception.stacktrace` with every "Caused by" message). `core`'s `getOpenTelemetry` wraps whichever exporter `OTEL_TRACES_EXPORTER` selects in `ScrubbedSpanExporter` (`addSpanExporterCustomizer`), which drops those two attributes from every span event, empties a span status description and drops the request's query string (`url.query`, with the full-URL spellings `url.full`, `http.url`, `http.target`: it holds what a user typed into a search or a filter); `exception.type` and every other attribute stay. Pinned by `ScrubbedSpanExporterTest` (the wrapper, and the real `getOpenTelemetry` wiring through a test-only exporter SPI). The OTel logs appender needs no wrapper: the 500 catch-all hands it the scrubbed throwable.
 
-**Database connection guards (WARN logs, no audit event; `persistence.md` "Connection pool").** Logger
-`ch.nokillswit.infra.db.LeakedSocketGuard`: `closed the socket of a broken database connection the driver had left open (backend pid
-<pid>; its transaction rolls back)` each time the guard disposes a socket r2dbc-postgresql gave up on without closing (the r2dbc-postgresql
-1.1.3 driver bug; it follows the driver's own `Connection Error` ERROR, e.g. "Response queue is full"); `leaked-socket guard disabled:
-r2dbc-postgresql internals not found` once at boot (pool setup), if a driver upgrade renamed the internals it reads. A pooled session
-the server ends under `idle_in_transaction_session_timeout` surfaces in Hammurabi only as a generic connection-closed error on its next
+**Broken database connections (no audit event; `persistence.md` "Connection pool").** A connection r2dbc-postgresql gives up on
+after a protocol-level error shows as the driver's own `Connection Error` ERROR (e.g. "Response queue is full"); the driver closes its
+socket and the pool replaces it. A pooled session the server ends under `idle_in_transaction_session_timeout` surfaces in Hammurabi only as a generic connection-closed error on its next
 statement (in its own request or job); the `FATAL 25P03` naming the idle timeout is in the PostgreSQL log alone.
 
 **Audit trail.** Security-relevant events are structured INFO logs on the dedicated
@@ -275,7 +272,7 @@ design is multi-process-safe (two replicas, a rolling deploy) and kept that way 
   (the image's `HAMMURABI_BUILD_VERSION`/`HAMMURABI_BUILD_COMMIT`, stamped with `--build-arg`; null outside the image), the available processors,
   the heap maximum and the container memory limit. The `ops` tables hold only numbers and these labels.
 - **Seams** (lower layers publish, `telemetry/` reads; nothing imports it — `PackageBoundaryTest`): `plugins/Monitoring.kt`'s `MetricRegistryKey`
-  and `infra/db/Database.kt`'s `PoolStatsKey` (pinned present for r2dbc-pool 1.0.2 by `PoolStatsTest`); `OutboundStatsKey` (`infra/outbound/`, published by `configureToadie`); the test seams are
+  and `infra/db/Database.kt`'s `PoolStatsKey` (pinned present for r2dbc-pool 1.0.3 by `PoolStatsTest`); `OutboundStatsKey` (`infra/outbound/`, published by `configureToadie`); the test seams are
   `TelemetryOverridesKey` (clock, probes, identity, first-tick delay) and `TelemetrySamplerKey` (the running sampler).
 - **Read API (ADMIN; `TelemetryRoutes.kt`, `TelemetryReads.kt`, `TelemetryCurrent.kt`, `TelemetryHistory.kt`, `TelemetryWire.kt`; `authorization.md`).** Two GETs, registered with the feature
   routes, every statement under a 5 s `queryTimeout`. `GET /api/v1/telemetry/current` answers `{generatedAt, sampleIntervalSeconds, processes[], storage, requests, outbound[]}`:

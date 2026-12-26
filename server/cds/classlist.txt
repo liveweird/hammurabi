@@ -754,10 +754,6 @@ ch/nokillswit/infra/db/FtsRank
 ch/nokillswit/infra/db/FtsSegment
 ch/nokillswit/infra/db/FtsVector
 ch/nokillswit/infra/db/InsertRow
-ch/nokillswit/infra/db/LeakedSocketClosingConnection
-ch/nokillswit/infra/db/LeakedSocketClosingConnectionFactory
-ch/nokillswit/infra/db/LeakedSockets
-ch/nokillswit/infra/db/LeakedSockets$Handles
 ch/nokillswit/infra/db/Links
 ch/nokillswit/infra/db/LockingKt
 ch/nokillswit/infra/db/LockingKt$lockingTransaction$2
@@ -11412,9 +11408,6 @@ sun/util/spi/CalendarProvider
 @lambda-proxy ch/nokillswit/infra/db/EventLog$listFor$2 invoke (Lch/nokillswit/infra/db/EventLog;I)Lkotlin/jvm/functions/Function0; ()Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/EventLog$listFor$2 invokeSuspend$lambda$0 (Lch/nokillswit/infra/db/EventLog;I)Lorg/jetbrains/exposed/v1/core/Op; ()Lorg/jetbrains/exposed/v1/core/Op;
 @lambda-proxy ch/nokillswit/infra/db/EventLog$listFor$2 invoke (Lch/nokillswit/infra/db/EventLog;I)Lkotlin/jvm/functions/Function0; ()Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/EventLog$listFor$2 invokeSuspend$lambda$1 (Lch/nokillswit/infra/db/EventLog;I)Lorg/jetbrains/exposed/v1/core/Op; ()Lorg/jetbrains/exposed/v1/core/Op;
 @lambda-proxy ch/nokillswit/infra/db/FtsKt invoke ()Lkotlin/jvm/functions/Function1; (Ljava/lang/Object;)Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/FtsKt ftsQueryText$lambda$0 (Lio/r2dbc/spi/Row;)Ljava/lang/String; (Lio/r2dbc/spi/Row;)Ljava/lang/String;
-@lambda-proxy ch/nokillswit/infra/db/LeakedSocketClosingConnection accept (Lch/nokillswit/infra/db/LeakedSocketClosingConnection;)Ljava/util/function/Consumer; (Ljava/lang/Object;)V REF_invokeStatic ch/nokillswit/infra/db/LeakedSocketClosingConnection close$lambda$0 (Lch/nokillswit/infra/db/LeakedSocketClosingConnection;Lreactor/core/publisher/SignalType;)V (Lreactor/core/publisher/SignalType;)V
-@lambda-proxy ch/nokillswit/infra/db/LeakedSocketClosingConnectionFactory apply ()Ljava/util/function/Function; (Ljava/lang/Object;)Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/LeakedSocketClosingConnectionFactory create$lambda$0 (Ljava/lang/Object;)Lch/nokillswit/infra/db/LeakedSocketClosingConnection; (Ljava/lang/Object;)Lch/nokillswit/infra/db/LeakedSocketClosingConnection;
-@lambda-proxy ch/nokillswit/infra/db/LeakedSockets invoke ()Lkotlin/jvm/functions/Function0; ()Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/LeakedSockets handles_delegate$lambda$0 ()Lch/nokillswit/infra/db/LeakedSockets$Handles; ()Lch/nokillswit/infra/db/LeakedSockets$Handles;
 @lambda-proxy ch/nokillswit/infra/db/MultiRowInsertKt invoke (Lkotlin/jvm/internal/Ref$ObjectRef;Ljava/util/List;Lkotlin/jvm/internal/Ref$IntRef;Lkotlin/jvm/functions/Function2;Ljava/util/LinkedHashSet;Ljava/lang/String;)Lkotlin/jvm/functions/Function0; ()Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/MultiRowInsertKt insertRowsIgnoringConflicts$lambda$5 (Lkotlin/jvm/internal/Ref$ObjectRef;Ljava/util/List;Lkotlin/jvm/internal/Ref$IntRef;Lkotlin/jvm/functions/Function2;Ljava/util/LinkedHashSet;Ljava/lang/String;)Ljava/util/Map; ()Ljava/util/Map;
 @lambda-proxy ch/nokillswit/infra/db/MultiRowInsertKt invoke (Lorg/jetbrains/exposed/v1/r2dbc/R2dbcTransaction;)Lkotlin/jvm/functions/Function1; (Ljava/lang/Object;)Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/MultiRowInsertKt insertRowsIgnoringConflicts$lambda$4 (Lorg/jetbrains/exposed/v1/r2dbc/R2dbcTransaction;Lorg/jetbrains/exposed/v1/core/Column;)Ljava/lang/CharSequence; (Lorg/jetbrains/exposed/v1/core/Column;)Ljava/lang/CharSequence;
 @lambda-proxy ch/nokillswit/infra/db/ScalarSubquery invoke (Lch/nokillswit/infra/db/ScalarSubquery;)Lkotlin/jvm/functions/Function1; (Ljava/lang/Object;)Ljava/lang/Object; REF_invokeStatic ch/nokillswit/infra/db/ScalarSubquery toQueryBuilder$lambda$0 (Lch/nokillswit/infra/db/ScalarSubquery;Lorg/jetbrains/exposed/v1/core/QueryBuilder;)Lkotlin/Unit; (Lorg/jetbrains/exposed/v1/core/QueryBuilder;)Lkotlin/Unit;

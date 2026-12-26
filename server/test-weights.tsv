@@ -57,6 +57,7 @@ ch.nokillswit.AuthAuditIdentityTest	1.9
 ch.nokillswit.BackgroundScopeTest	0.7
 ch.nokillswit.BlocklistOutageTest	0.4
 ch.nokillswit.BootstrapTest	5.2
+ch.nokillswit.BrokenConnectionTest	5.5
 ch.nokillswit.CallerPrincipalTest	0.0
 ch.nokillswit.CatchingFailuresTest	0.0
 ch.nokillswit.CdsClassListTest	0.2
@@ -95,7 +96,6 @@ ch.nokillswit.JsonCeilingTest	0.0
 ch.nokillswit.JvmMemoryFlagsTest	0.2
 ch.nokillswit.JvmProbeTest	0.0
 ch.nokillswit.LatencyCollectorTest	2.1
-ch.nokillswit.LeakedSocketGuardTest	5.5
 ch.nokillswit.LensFilterNamesMigrationTest	0.8
 ch.nokillswit.LensTest	4.5
 ch.nokillswit.LocalizedEmailTest	0.0

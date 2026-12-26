@@ -74,7 +74,7 @@ data class PoolSnapshot(val acquired: Int, val idle: Int, val pendingAcquire: In
 /**
  * The pool's live figures, for the telemetry sampler (`telemetry/`, which sits above `infra/` and so reads them through this
  * key): a function, because the numbers change per call. Null when the pool reports no metrics (pinned present for
- * r2dbc-pool 1.0.2 by `PoolStatsTest`) - the sampler then simply records none.
+ * r2dbc-pool 1.0.3 by `PoolStatsTest`) - the sampler then simply records none.
  */
 val PoolStatsKey = AttributeKey<() -> PoolSnapshot?>("PoolStats")
 
@@ -163,10 +163,10 @@ internal const val PREPARED_STATEMENT_CACHE_QUERIES = 256
  * sent as a startup parameter, so it is the session default — it also overrides an `ALTER ROLE/DATABASE … SET` of the same
  * setting — and no `SET` ever touches it): the server ends a session that sits idle INSIDE a transaction for longer, rolling the
  * transaction back and releasing its locks. It is the backstop for a session whose client stopped talking to it with a
- * transaction open — the r2dbc-postgresql socket leak `LeakedSocketGuard.kt` closes is the one seen, a
+ * transaction open — r2dbc-postgresql 1.1.3's socket leak after a protocol error (fixed in 1.1.4) was the one seen, a
  * frozen request thread or a coroutine stuck mid-transaction are the others. An idle gap inside a transaction can never be longer than
  * the transaction, and no transaction spans an outbound call or a mail send, and every one is a few statements, so 5 minutes is
- * far beyond any legitimate gap. It ends only an IDLE session — one stuck `active` (in `ClientWrite`) is the guard's job.
+ * far beyond any legitimate gap. It ends only an IDLE session, never one stuck `active` (in `ClientWrite`).
  */
 internal val DEFAULT_IDLE_IN_TRANSACTION_TIMEOUT: Duration = Duration.ofMinutes(5)
 
@@ -220,22 +220,20 @@ internal fun connectPooledDatabase(
             .option(PostgresqlConnectionFactoryProvider.PREPARED_STATEMENT_CACHE_QUERIES, PREPARED_STATEMENT_CACHE_QUERIES)
             .build()
     }
-    LeakedSockets.checkSupported()
     // The decorators sit below the pool: the remembered statement timeout belongs to one physical connection
-    // (StatementTimeoutCache.kt), and the pool's destroy of a broken connection must reach the socket guard (LeakedSocketGuard.kt).
-    // The detaching one ends the subscriber chain reactor-netty keeps on each channel at its bridge, so it never reaches the pool's
-    // borrower and the creating caller's frame (DetachingConnectionFactory.kt); it is OUTERMOST so an
-    // orphan it closes is the decorated connection, whose close reaches the socket guard.
+    // (StatementTimeoutCache.kt). The detaching one ends the subscriber chain reactor-netty keeps on each channel at its bridge, so
+    // it never reaches the pool's borrower and the creating caller's frame (DetachingConnectionFactory.kt); it is OUTERMOST so an
+    // orphan it closes is the decorated connection, whose close runs through the statement-timeout cache.
     val rawFactory = DetachingConnectionFactory(
         StatementTimeoutCachingConnectionFactory(
-            LeakedSocketClosingConnectionFactory(ConnectionFactories.get(withIdleInTransactionTimeout(cached, idleInTransactionTimeout))),
+            ConnectionFactories.get(withIdleInTransactionTimeout(cached, idleInTransactionTimeout)),
         ),
     )
     val pool = ConnectionPool(
         ConnectionPoolConfiguration.builder(rawFactory)
             .maxSize(maxSize)
             .initialSize(initialSize)
-            // r2dbc-pool 1.0.2 builds create() as `Mono.defer { acquire.timeout(maxAcquireTime) }.retry(acquireRetry)`
+            // r2dbc-pool 1.0.3 builds create() as `Mono.defer { acquire.timeout(maxAcquireTime) }.retry(acquireRetry)`
             // with acquireRetry defaulting to 1, so the effective acquire deadline is ~2x maxAcquireTime (the
             // retried waiter re-queues). Kept deliberately: the same retry transparently replaces a connection that
             // fails LOCAL validation (closed by a Postgres/pod restart). `.claude/docs/persistence.md`.

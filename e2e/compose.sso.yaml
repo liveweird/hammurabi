@@ -48,7 +48,7 @@ services:
       - "127.0.0.1:19091:19091"
   stub-idp:
     # Same image and digest as the fake Toadie and the Dockerfile's node stage (scripts/check-toolchain-pins.mjs keeps all of them in step).
-    image: node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    image: node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
     container_name: hammurabi-sso-e2e-stub-idp
     network_mode: "service:app"
     depends_on:

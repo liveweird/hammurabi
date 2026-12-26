@@ -24,7 +24,7 @@ private val log = LoggerFactory.getLogger("ch.nokillswit.infra.db.DetachingConne
  * This decorator subscribes to the real `create()` with a [DetachingBridge] that forwards the one connection, error or completion
  * to the pool and then drops the pool's subscriber, and offers the driver an EMPTY Reactor context, so what the channel retains ends
  * at the bridge. It sits OUTERMOST on the raw factory so that a connection the bridge closes as an orphan is the fully decorated one
- * (its close reaches the socket guard). `PooledConnectionPinTest` pins it with weak references.
+ * (its close runs through every decorator below it). `PooledConnectionPinTest` pins it with weak references.
  */
 internal class DetachingConnectionFactory(
     private val delegate: ConnectionFactory,

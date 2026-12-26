@@ -88,7 +88,7 @@ go through R2DBC.
   rolled-back SET, the aborted-transaction canary, a budget enforced again after a cancelled statement, and the skip with its limit.
 - **Sizing.** Size it as `maxSize × replicas + 1` (Flyway's short-lived JDBC connection, `infra/db/Flyway.kt`) well under
   the server's `max_connections`. `maxAcquireTimeSeconds` is a per-attempt deadline, and the effective
-  bound is about 2× the setting. r2dbc-pool 1.0.2's `ConnectionPool` builds `create()` as
+  bound is about 2× the setting. r2dbc-pool 1.0.3's `ConnectionPool` builds `create()` as
   `Mono.defer { acquire.flatMap(…).timeout(maxAcquireTime) }.retry(acquireRetry)` and the builder default is
   `acquireRetry = 1`: the timeout is an ordinary error to `retry`, so a timed-out waiter is
   re-queued at the BACK of the acquire queue for a second full deadline before the failure surfaces. Hammurabi keeps the
@@ -111,19 +111,19 @@ go through R2DBC.
   reactor module resolves to a version other than the BOM's. Move the `reactor-bom` catalog line together with the `netty` pin.
   Covered by `ConnectionPoolTest` (bounded concurrency, a saturated pool's acquire timeout, its ~2× deadline, disposal on
   `ApplicationStopped` and on a later module's failed startup, and the config range-check cases) and `checkDependencyAlignment`'s own Reactor guard.
-- **A backend left holding its transaction.** Two defences, both on every pooled connection
-  (built in `connectPooledDatabase`, so the test pool has them too). (1) `infra/db/LeakedSocketGuard.kt`: r2dbc-postgresql 1.1.3
-  never closes the socket after a protocol-level connection error ("Response queue is full"). The backend then keeps its transaction
-  and locks for the life of the process — `idle in transaction`, or `active` in `ClientWrite`, which no server timeout ends. A decorator
-  on the RAW factory (below the pool, beside the statement-timeout cache) disposes the netty channel after the driver's close when the
-  client is closed but the channel is open; the pool's release validation (`LOCAL`) fails such a connection at once and destroys it. It
-  reads two private driver fields by reflection; `LeakedSocketGuardTest` pins them AND the driver bug on an unguarded connection (red
-  after an upgrade = the upstream fix landed, delete the guard). (2) `idle_in_transaction_session_timeout`, sent as a startup parameter
+- **A backend left holding its transaction.** (1) The driver closes the socket of a connection it gave up on after a protocol-level
+  error ("Response queue is full"), so the backend ends and its transaction rolls back; the pool's release validation (`LOCAL`) fails
+  such a connection at once and destroys it. r2dbc-postgresql 1.1.3 left that socket OPEN (the backend kept its transaction and locks
+  for the life of the process — `idle in transaction`, or `active` in `ClientWrite`, which no server timeout ends), and
+  `infra/db/LeakedSocketGuard.kt` disposed it; 1.1.4 fixed it (pgjdbc/r2dbc-postgresql#759) and the guard was deleted on 2026-12-26.
+  `BrokenConnectionTest` pins the fix on a bare driver connection and through the pool (red after an upgrade = the leak is back:
+  restore the guard from git history). (2) `idle_in_transaction_session_timeout`, on every pooled connection (built in
+  `connectPooledDatabase`, so the test pool has it too), sent as a startup parameter
   (`postgres.pool.idleInTransactionTimeoutSeconds`, `POSTGRES_POOL_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS`, default 300, 0..86400, 0 = off;
   an operator's own `options=` key in the URL wins): the server ends any pooled session idle inside a transaction for longer — the
   backstop for a client that stopped talking with a transaction open (a coroutine stuck mid-transaction). No transaction may span an
   outbound call or a mail send. It is a different setting from the statement timeout, so the "only `queryTimeout`" rule is untouched.
-  `LeakedSocketGuardTest` pins both.
+  `BrokenConnectionTest` pins the timeout and its merge with an operator's `options=` too.
 - **A pooled connection must not pin the frame that created it.** reactor-netty keeps the subscriber
   chain of the `create()` that opened a channel on the channel (`ChannelOperations.listener`) for the channel's whole life
   (`maxIdleTimeSeconds` of idleness, never while the connection is reused). Through r2dbc-pool's allocator, the pool's borrower and
@@ -132,7 +132,7 @@ go through R2DBC.
   bridge: it subscribes to the real `create()` with a `DetachingBridge`, which forwards the one connection / error / completion to the
   pool and then DROPS the pool's subscriber. It offers the driver an EMPTY Reactor context (reactor-netty copies the subscriber context
   into the observer at connect time and keeps the copy for the channel's life). It is the OUTERMOST decorator of the raw factory in
-  `connectPooledDatabase` so that a connection it closes is the decorated one (the close reaches the socket guard). It honours demand,
+  `connectPooledDatabase` so that a connection it closes is the decorated one (the close runs through every decorator below it). It honours demand,
   delivers exactly once and CLOSES a connection nobody owns (it arrived after a cancel): never a leaked socket.
   `PooledConnectionPinTest` proves it with weak references on a fresh pool (a 16 MiB array held across the query, the function returned,
   the connection idle, `System.gc()` must clear it); its callers run on `Dispatchers.IO` (a test that runs the query directly on the

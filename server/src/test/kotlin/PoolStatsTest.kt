@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 /**
  * `infra/db/Database.kt`'s `PoolStatsKey`: the telemetry sampler reads r2dbc-pool's `PoolMetrics` through it. This PINS that
- * `ConnectionPool.getMetrics()` is present with r2dbc-pool 1.0.2 - an upgrade that dropped it would silently blank the
+ * `ConnectionPool.getMetrics()` is present with r2dbc-pool 1.0.3 - an upgrade that dropped it would silently blank the
  * pool section of the panel - and that the figures move with the pool.
  */
 class PoolStatsTest {
@@ -31,7 +31,7 @@ class PoolStatsTest {
             options, maxSize = 3, initialSize = 1, maxAcquireTime = Duration.ofSeconds(10), maxIdleTime = Duration.ofMinutes(1),
         )
         try {
-            assertTrue(pool.metrics.isPresent, "r2dbc-pool 1.0.2 exposes PoolMetrics")
+            assertTrue(pool.metrics.isPresent, "r2dbc-pool 1.0.3 exposes PoolMetrics")
             suspendTransaction(database) { exec("SELECT 1") }
             val idle = assertNotNull(pool.snapshot())
             assertEquals(0, idle.acquired)
